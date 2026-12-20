@@ -34,6 +34,7 @@ pub(crate) mod text_field;
 mod titlebar;
 mod toolbar;
 mod transfer;
+mod welcome;
 
 pub use connection_form::{ConnectionForm, FormAction};
 pub use text_field::DetailInput;

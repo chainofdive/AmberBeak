@@ -106,7 +106,7 @@ pub struct Prefs {
     #[serde(default = "default_detail_width_px")]
     pub detail_width_px: u32,
     /// Blur the desktop through the titlebar and sidebar, with the content
-    /// in a rounded card on top. On unless the user turns it off.
+    /// in a rounded card on top. Off by default to reduce idle work.
     #[serde(default = "default_translucent")]
     pub translucent: bool,
     /// How strongly the theme tints the glass, 0–100.
@@ -140,7 +140,7 @@ fn default_detail_width_px() -> u32 {
 }
 
 pub fn default_translucent() -> bool {
-    true
+    false
 }
 
 /// Heavy enough that the theme, not the desktop, sets the chrome's colour --

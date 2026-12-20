@@ -137,6 +137,12 @@ impl ConnectionForm {
         Self::from_config(ConnectionConfig::new(Driver::Postgres), false)
     }
 
+    pub(crate) fn for_driver(driver: Driver) -> Self {
+        let mut form = Self::from_config(ConnectionConfig::new(driver), false);
+        form.fields[0].select_all();
+        form
+    }
+
     pub fn editing(config: ConnectionConfig) -> Self {
         Self::from_config(config, true)
     }
@@ -433,6 +439,46 @@ fn field_value(config: &ConnectionConfig, field: Field) -> String {
 }
 
 impl DbUi {
+    fn pick_connection_file(&self, field: Field, cx: &mut Context<Self>) {
+        let Some(form) = self.modal.as_ref() else {
+            return;
+        };
+        let id = form.config.id;
+        let chosen = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Choose".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = chosen.await else {
+                return;
+            };
+            let Some(path) = paths.first() else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                let Some(form) = this
+                    .modal
+                    .as_mut()
+                    .filter(|f| f.config.id == id && f.shows(field))
+                else {
+                    return;
+                };
+                let Some(path) = path.to_str() else {
+                    form.set_message(false, "Choose a file with a UTF-8 path.");
+                    cx.notify();
+                    return;
+                };
+                form.set_text(field, path);
+                form.focus(field);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub(crate) fn render_modal(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = &self.theme;
         let Some(form) = self.modal.as_ref() else {
@@ -605,6 +651,15 @@ impl DbUi {
                                 }),
                             ),
                     );
+                let row = row.when(engine.is_file_based() && field == Field::Database, |row| {
+                    row.child(
+                        super::button("pick-db-file", "Browse…", theme, false).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.pick_connection_file(Field::Database, cx)
+                            }),
+                        ),
+                    )
+                });
                 (field.is_ssh(), row)
             })
             .partition(|(is_ssh, _)| *is_ssh);

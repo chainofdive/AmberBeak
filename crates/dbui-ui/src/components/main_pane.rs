@@ -21,6 +21,9 @@ impl DbUi {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        if self.workspace.is_empty() && self.tabs.active().is_none() {
+            return self.render_welcome(cx);
+        }
         let busy = matches!(self.status, Status::Busy(_));
         div()
             .relative()

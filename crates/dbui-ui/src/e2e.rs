@@ -120,6 +120,23 @@ fn clear_field() -> String {
 }
 
 #[gpui::test]
+fn welcome_choices_start_with_the_right_profile(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    for driver in Driver::ALL {
+        view.update(cx, |view, cx| view.new_profile(driver, cx));
+        cx.simulate_keystrokes(&typing("local"));
+        view.update(cx, |view, _| {
+            let config = view.modal.take().unwrap().to_config();
+            assert_eq!(config.driver, driver);
+            assert_eq!(config.name, "local");
+            assert_eq!(config.port, driver.default_port());
+            assert_eq!(config.database, driver.default_database());
+            assert!(view.workspace.is_empty());
+        });
+    }
+}
+
+#[gpui::test]
 fn cmd_n_opens_the_connection_sheet(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
     view.update(cx, |view, _| assert!(view.modal.is_none()));
@@ -8211,9 +8228,14 @@ fn the_glass_settings_run_from_the_palette(cx: &mut TestAppContext) {
 
     let (view, cx) = open(cx);
     let tint = view.update(cx, |view, _| {
-        assert!(view.translucent, "on by default");
+        assert!(!view.translucent, "off by default");
         view.glass_opacity_pct
     });
+
+    view.update(cx, |view, cx| view.open_palette(PaletteKind::Actions, cx));
+    cx.simulate_keystrokes(&typing("toggle translucent"));
+    cx.simulate_keystrokes("enter");
+    view.update(cx, |view, _| assert!(view.translucent, "turned on"));
 
     view.update(cx, |view, cx| view.open_palette(PaletteKind::Actions, cx));
     cx.simulate_keystrokes(&typing("decrease glass tint"));
@@ -8222,11 +8244,6 @@ fn the_glass_settings_run_from_the_palette(cx: &mut TestAppContext) {
         assert_eq!(view.glass_opacity_pct, tint - 5, "one notch down");
         assert!(describe(&view.status).contains("Glass tint"), "and said so");
     });
-
-    view.update(cx, |view, cx| view.open_palette(PaletteKind::Actions, cx));
-    cx.simulate_keystrokes(&typing("toggle translucent"));
-    cx.simulate_keystrokes("enter");
-    view.update(cx, |view, _| assert!(!view.translucent, "turned off"));
 }
 
 /// The guard behind the two tests above: `handle_palette_key`'s own Enter arm
