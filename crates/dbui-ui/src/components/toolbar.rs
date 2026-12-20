@@ -120,11 +120,14 @@ impl DbUi {
         let structure_active = pane == TablePane::Structure;
 
         div()
+            .debug_selector(|| "result-toolbar".into())
             .flex()
+            .flex_wrap()
             .items_center()
-            .gap_2()
-            .px_3()
-            .h(metrics::toolbar_height())
+            .gap_1p5()
+            .px_2()
+            .py(metrics::scaled(5.))
+            .min_h(metrics::toolbar_height())
             .flex_shrink_0()
             .bg(theme.panel)
             .border_b_1()
@@ -185,58 +188,66 @@ impl DbUi {
                     .on_click(cx.listener(|this, _, _window, cx| this.add_row(cx))),
                 )
             })
-            .child(div().flex_1().min_w(px(0.)))
+            // Let the duplicate summary give up space to the controls. The
+            // status bar below the grid still shows the full row range.
             .child(
                 div()
-                    .flex_shrink_0()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .truncate()
+                    .text_right()
                     .text_color(theme.text_muted)
                     .text_size(metrics::text_size_small())
                     .child(summary),
             )
-            // Reloading is about the result, so it sits with the controls that
-            // page through it rather than in the tab strip it used to.
-            //
-            // Stopping shares the slot: a run in flight is the one time a
-            // reload makes no sense, and stopping it is what is wanted.
-            .child(if stoppable {
-                icon_button("stop-query", stop_icon(theme.danger), theme, false)
-                    .on_click(cx.listener(|this, _, _window, cx| this.stop_query(cx)))
-            } else {
-                icon_button(
-                    "refresh-result",
-                    motion::spin(
-                        "refresh-result-spin",
-                        RefreshIcon::new(theme.text_muted),
-                        self.result_refreshes,
-                    ),
-                    theme,
-                    false,
-                )
-                .on_click(cx.listener(|this, _, _window, cx| this.refresh_result(cx)))
-            })
-            .when(paging, |bar| {
-                let draft = page_size_draft.expect("table tab has page size draft");
-                bar.child(page_button(
-                    "toolbar-page-prev",
-                    "‹",
-                    theme,
-                    at_start,
-                    cx.listener(|this, _, _window, cx| this.page(false, cx)),
-                ))
-                .child(page_button(
-                    "toolbar-page-next",
-                    "›",
-                    theme,
-                    at_end,
-                    cx.listener(|this, _, _window, cx| this.page(true, cx)),
-                ))
-                .child(self.render_page_size(
-                    draft,
-                    page_size_focused,
-                    page_limit,
-                    cx,
-                ))
-            })
+            // Keep paging together on the next line when the user narrows
+            // the window or opens the row inspector.
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .flex_shrink_0()
+                    .child(if stoppable {
+                        icon_button("stop-query", stop_icon(theme.danger), theme, false)
+                            .on_click(cx.listener(|this, _, _window, cx| this.stop_query(cx)))
+                    } else {
+                        icon_button(
+                            "refresh-result",
+                            motion::spin(
+                                "refresh-result-spin",
+                                RefreshIcon::new(theme.text_muted),
+                                self.result_refreshes,
+                            ),
+                            theme,
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _, _window, cx| this.refresh_result(cx)))
+                    })
+                    .when(paging, |bar| {
+                        let draft = page_size_draft.expect("table tab has page size draft");
+                        bar.child(page_button(
+                            "toolbar-page-prev",
+                            "‹",
+                            theme,
+                            at_start,
+                            cx.listener(|this, _, _window, cx| this.page(false, cx)),
+                        ))
+                        .child(page_button(
+                            "toolbar-page-next",
+                            "›",
+                            theme,
+                            at_end,
+                            cx.listener(|this, _, _window, cx| this.page(true, cx)),
+                        ))
+                        .child(self.render_page_size(
+                            draft,
+                            page_size_focused,
+                            page_limit,
+                            cx,
+                        ))
+                    }),
+            )
     }
 
     /// Rows per page: a field you can type into, wearing a select's chevron.
@@ -273,6 +284,7 @@ impl DbUi {
             .collect();
 
         div()
+            .debug_selector(|| "rows-per-page".into())
             .relative()
             .flex_shrink_0()
             .flex()

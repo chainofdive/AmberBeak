@@ -7272,6 +7272,9 @@ impl Render for DbUi {
         if window.focused(cx).is_none() {
             window.focus(&self.focus_handle);
         }
+        if !self.workspace.is_empty() || self.modal.is_some() || self.tabs.active().is_some() {
+            crate::load_bundled_fonts(cx);
+        }
         window.set_rem_size(metrics::rem_size());
         let glass = self.translucent && !window.is_fullscreen();
         let vibrancy = glass.then_some(self.theme.is_light);

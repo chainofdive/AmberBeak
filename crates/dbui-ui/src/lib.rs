@@ -99,7 +99,6 @@ pub fn run() {
         if activate {
             cx.activate(true);
         }
-        load_bundled_fonts(cx);
         // Bind before set_menus so the menu bar can show the key equivalents.
         cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
         cx.bind_keys(key_bindings());
@@ -392,7 +391,16 @@ const BUNDLED_FONTS: [&[u8]; 4] = [
     include_bytes!("../assets/fonts/GeistMono-BoldItalic.otf"),
 ];
 
-pub(crate) fn load_bundled_fonts(cx: &App) {
+struct EditorFonts;
+impl gpui::Global for EditorFonts {}
+
+// Delay registering the four editor faces while showing the connection
+// picker. The first form, restored workspace or editor needs them.
+fn load_bundled_fonts(cx: &mut App) {
+    if cx.has_global::<EditorFonts>() {
+        return;
+    }
+    cx.set_global(EditorFonts);
     let blobs = BUNDLED_FONTS
         .iter()
         .map(|bytes| std::borrow::Cow::Borrowed(*bytes))

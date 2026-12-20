@@ -66,7 +66,6 @@ fn open_with(
     redirect_config_dir();
     let runtime = DbRuntime::new().expect("runtime");
     cx.update(|cx| {
-        crate::load_bundled_fonts(cx);
         // The same bindings `run()` installs. Without them a test only ever
         // reaches `on_key`, while the real window dispatches the action first
         // -- so a shortcut handled in both places would be tested in the one
@@ -11810,4 +11809,36 @@ fn hangul_stop_and_rerun_postgres(cx: &mut TestAppContext) {
 #[gpui::test]
 fn hangul_stop_and_rerun_mysql(cx: &mut TestAppContext) {
     hangul_stop_and_rerun(cx, Driver::MySql);
+}
+
+#[gpui::test]
+fn paging_controls_fit_beside_the_row_inspector(cx: &mut TestAppContext) {
+    let _lock = layout_lock();
+    let (view, cx) = open_table_with_rows(cx, 50);
+    for width in [1200., 1040., 900., 800., 1440.] {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(780.)));
+        view.update(cx, |ui, cx| {
+            ui.detail_open = true;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let bar = cx.debug_bounds("result-toolbar").unwrap();
+        let size = cx.debug_bounds("rows-per-page").unwrap();
+        assert!(size.size.width >= gpui::px(80.));
+        assert!(
+            size.left() >= bar.left() && size.right() <= bar.right(),
+            "page control outside toolbar at {width}: {size:?} vs {bar:?}"
+        );
+        assert!(size.top() >= bar.top() && size.bottom() <= bar.bottom());
+    }
+}
+
+#[gpui::test]
+fn welcome_loads_editor_fonts_only_when_opening_a_form(cx: &mut TestAppContext) {
+    let (_view, cx) = open(cx);
+    cx.run_until_parked();
+    cx.update(|_, cx| assert!(!cx.has_global::<crate::EditorFonts>()));
+    cx.simulate_keystrokes("secondary-n");
+    cx.run_until_parked();
+    cx.update(|_, cx| assert!(cx.has_global::<crate::EditorFonts>()));
 }

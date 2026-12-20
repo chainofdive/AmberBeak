@@ -38,6 +38,7 @@ bundle: build
 	mkdir -p "$(APP)/Contents/MacOS" "$(RES)"
 	sed 's/__VERSION__/$(VERSION)/g' packaging/Info.plist.in >"$(APP)/Contents/Info.plist"
 	install -m 755 "$(CARGO_TARGET_DIR)/release/duckdb-desktop" "$(BIN)"
+	/usr/bin/strip -x "$(BIN)"
 ifeq ($(ICON),lagoon)
 	cp packaging/DuckDB.icns "$(RES)/DuckDB.icns"
 else
