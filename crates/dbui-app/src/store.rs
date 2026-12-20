@@ -2,7 +2,7 @@
 //!
 //! [`ConnectionConfig::password`] is `skip_serializing`, so
 //! `connections.json` holds hosts and usernames and nothing that grants
-//! access on its own. Passwords are stored under the service name `dbui`,
+//! access on its own. Passwords are stored under the service name `com.chainofdive.duckdb.desktop`,
 //! keyed by connection id, and hydrated back into memory on load. An SSH
 //! tunnel's password is a second secret beside the first, under its own
 //! account, and goes through exactly the same rules.
@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-const KEYCHAIN_SERVICE: &str = "dbui";
+const KEYCHAIN_SERVICE: &str = "com.chainofdive.duckdb.desktop";
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -27,10 +27,10 @@ pub enum StoreError {
     Parse { path: PathBuf, message: String },
 }
 
-/// Environment variable pointing dbui at a different configuration directory.
-pub const CONFIG_DIR_VAR: &str = "DBUI_CONFIG_DIR";
+/// Environment variable pointing DuckDB at a different configuration directory.
+pub const CONFIG_DIR_VAR: &str = "DUCKDB_DESKTOP_CONFIG_DIR";
 
-/// `~/.config/dbui` (or the platform equivalent), unless [`CONFIG_DIR_VAR`]
+/// `~/.config/duckdb-desktop` (or the platform equivalent), unless [`CONFIG_DIR_VAR`]
 /// says otherwise.
 ///
 /// The override is what lets a second profile exist side by side — and what
@@ -53,14 +53,18 @@ pub fn write_atomic(path: &Path, text: &str) -> Result<(), StoreError> {
         std::fs::create_dir_all(parent).map_err(|error| write_error(parent, error))?;
     }
 
-    // The pid keeps two processes from renaming each other's half-written file
-    // into place.
-    let temp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-    std::fs::write(&temp, text).map_err(|error| write_error(&temp, error))?;
-    std::fs::rename(&temp, path).map_err(|error| {
-        let _ = std::fs::remove_file(&temp);
-        write_error(path, error)
-    })
+    // Use a unique, private file in the same directory. Multiple windows
+    // (and concurrent tests) may be saving the same path at once.
+    use std::io::Write as _;
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(|e| write_error(path, e))?;
+    temp.write_all(text.as_bytes())
+        .map_err(|e| write_error(path, e))?;
+    temp.persist(path).map_err(|e| write_error(path, e.error))?;
+    Ok(())
 }
 
 pub fn config_dir() -> Result<PathBuf, StoreError> {
@@ -70,15 +74,15 @@ pub fn config_dir() -> Result<PathBuf, StoreError> {
         }
     }
     let base = dirs::config_dir().ok_or(StoreError::NoConfigDir)?;
-    Ok(base.join("dbui"))
+    Ok(base.join("duckdb-desktop"))
 }
 
-/// `~/.config/dbui/connections.json` (or the platform equivalent).
+/// `~/.config/duckdb-desktop/connections.json` (or the platform equivalent).
 pub fn connections_path() -> Result<PathBuf, StoreError> {
     Ok(config_dir()?.join("connections.json"))
 }
 
-/// `~/.config/dbui/prefs.json` — UI preferences like the active theme.
+/// `~/.config/duckdb-desktop/prefs.json` — UI preferences like the active theme.
 pub fn prefs_path() -> Result<PathBuf, StoreError> {
     Ok(config_dir()?.join("prefs.json"))
 }
@@ -274,9 +278,9 @@ pub fn save(path: &Path, configs: &[ConnectionConfig]) -> Result<(), StoreError>
     if is_unloaded(path) {
         return Err(StoreError::Write {
             path: path.to_path_buf(),
-            message: "it could not be read when dbui started, and saving would \
+            message: "it could not be read when DuckDB started, and saving would \
                       discard the connections it holds -- repair or move the \
-                      file, then restart dbui"
+                      file, then restart DuckDB"
                 .into(),
         });
     }

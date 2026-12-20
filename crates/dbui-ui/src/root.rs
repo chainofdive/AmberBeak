@@ -456,8 +456,6 @@ pub struct DbUi {
     pub(crate) sidebar_cursor: Option<SidebarItem>,
     /// Theme id to restore if the theme picker is dismissed.
     pub(crate) theme_prev: Option<String>,
-    /// Where the self-update flow has got to; drawn as a status-bar chip.
-    pub(crate) update: crate::update::UpdateState,
     /// Height of the expanded change bubble's diff area, dragged by its top
     /// edge. A one-key edit needs three lines and a rewritten blob needs
     /// thirty, and only the person looking at it knows which this is.
@@ -784,7 +782,6 @@ impl DbUi {
             palette: None,
             sidebar_cursor: None,
             theme_prev: None,
-            update: crate::update::UpdateState::default(),
             sidebar_width: SIDEBAR_WIDTH_DEFAULT,
             titlebar_drag: false,
             sidebar_drag: None,
@@ -2922,12 +2919,21 @@ impl DbUi {
         }
     }
 
+    fn active_is_production(&self) -> bool {
+        self.workspace
+            .active()
+            .is_some_and(|e| e.config.environment.confirms_writes())
+    }
+
     /// Add statements to the history and write it out.
     ///
     /// Recorded when they are *sent*, not when they land: a statement that
     /// errored is often the one most worth getting back, and one that never
     /// returns is worth seeing too. The outcome is folded in when it arrives.
     fn record_history(&mut self, statements: &[String]) {
+        if self.active_is_production() {
+            return;
+        }
         let connection = self.workspace.active_id();
         let at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -2949,6 +2955,9 @@ impl DbUi {
 
     /// Mark the most recent history entry as having failed.
     fn record_history_failure(&mut self, sql: &str) {
+        if self.active_is_production() {
+            return;
+        }
         if let Some(entry) = self
             .history
             .entries
@@ -6051,6 +6060,15 @@ impl DbUi {
             .open_ids()
             .iter()
             .map(|id| {
+                // A production session may contain SQL literals and filters.
+                // Remember only the connection, never those buffers.
+                if self
+                    .workspace
+                    .get(*id)
+                    .is_some_and(|e| e.config.environment.confirms_writes())
+                {
+                    return SavedConnectionTab::new(*id);
+                }
                 let (tabs, active_tab) = if active_id == Some(*id) {
                     self.tabs.to_saved()
                 } else {

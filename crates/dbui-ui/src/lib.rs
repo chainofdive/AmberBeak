@@ -19,7 +19,6 @@ mod tabs;
 mod text_diff;
 mod text_input;
 mod theme;
-mod update;
 
 #[cfg(target_os = "macos")]
 mod mac_window;
@@ -41,7 +40,7 @@ pub fn run() {
         Ok(runtime) => runtime,
         // Nothing can work without it, and there is no window yet to say so in.
         Err(error) => {
-            eprintln!("dbui: could not start the database runtime: {error}");
+            eprintln!("DuckDB: could not start the database runtime: {error}");
             std::process::exit(1);
         }
     };
@@ -64,6 +63,14 @@ pub fn run() {
         .map(|path| session::load(&path))
         .unwrap_or_default();
     last_session.prune(&saved.iter().map(|config| config.id).collect::<Vec<_>>());
+    for tab in &mut last_session.tabs {
+        if saved
+            .iter()
+            .any(|c| c.id == tab.connection && c.environment.confirms_writes())
+        {
+            *tab = dbui_app::SavedConnectionTab::new(tab.connection);
+        }
+    }
 
     Application::new().run(move |cx: &mut App| {
         cx.activate(true);
@@ -75,9 +82,10 @@ pub fn run() {
 
         let bounds = Bounds::centered(None, size(px(1200.), px(780.)), cx);
         let options = WindowOptions {
+            app_id: Some("com.chainofdive.duckdb.desktop".into()),
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
-                title: Some("dbui".into()),
+                title: Some("DuckDB".into()),
                 // We draw our own titlebar; see `components::titlebar`.
                 appears_transparent: true,
                 traffic_light_position: Some(point(px(14.), px(12.))),
@@ -129,10 +137,6 @@ pub fn run() {
                     async {}
                 })
                 .detach();
-                // Ask GitHub whether there is anything newer. Fire-and-forget:
-                // it resolves into the status-bar chip, and a machine that is
-                // offline never hears about it.
-                view.check_for_update(cx);
                 view
             })
         })
@@ -208,8 +212,8 @@ pub(crate) fn key_bindings() -> Vec<KeyBinding> {
 fn menus() -> Vec<Menu> {
     vec![
         Menu {
-            name: "dbui".into(),
-            items: vec![MenuItem::action("Quit dbui", Quit)],
+            name: "DuckDB".into(),
+            items: vec![MenuItem::action("Quit DuckDB", Quit)],
         },
         Menu {
             name: "Connection".into(),
@@ -358,6 +362,6 @@ pub(crate) fn load_bundled_fonts(cx: &App) {
         .map(|bytes| std::borrow::Cow::Borrowed(*bytes))
         .collect();
     if let Err(error) = cx.text_system().add_fonts(blobs) {
-        eprintln!("dbui: could not register bundled fonts: {error}");
+        eprintln!("DuckDB: could not register bundled fonts: {error}");
     }
 }

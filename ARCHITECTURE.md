@@ -3,7 +3,7 @@
 The workspace is four crates in a line. Dependencies point one way only:
 
 ```
-dbui  ──▶  dbui-ui  ──▶  dbui-app  ──▶  dbui-driver  ──▶  dbui-domain
+duckdb-desktop  ──▶  dbui-ui  ──▶  dbui-app  ──▶  dbui-driver  ──▶  dbui-domain
 (bin)      (gpui)        (use cases)    (sqlx)            (no deps)
 ```
 

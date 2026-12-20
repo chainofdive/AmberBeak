@@ -9,9 +9,9 @@ members = [
 ]
 
 [workspace.package]
-version = "0.6.0"
+version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.94"
 license = "MIT"
 
 # The dependency graph is a straight line inward: ui -> app -> driver -> domain.
@@ -23,7 +23,7 @@ dbui-driver = { path = "crates/dbui-driver" }
 dbui-app = { path = "crates/dbui-app" }
 dbui-ui = { path = "crates/dbui-ui" }
 
-gpui = "0.2"
+gpui = { version = "=0.2.2", features = ["runtime_shaders"] }
 
 # `tls-rustls-ring` keeps the TLS stack in Rust; a native-tls build would drag
 # in OpenSSL and make the release build depend on the host's copy of it.

@@ -104,7 +104,10 @@ pub async fn dump(
     let mut report = DumpReport::default();
     let mut w = Writer { out };
 
-    w.line(&format!("-- dbui dump · {}", driver.server_version()))?;
+    w.line(&format!(
+        "-- DuckDB desktop dump · {}",
+        driver.server_version()
+    ))?;
     w.line(&format!("-- Schemas: {}", schemas.join(", ")))?;
     w.line("-- Runs top to bottom on an empty database: types and sequences, tables and")?;
     w.line("-- their rows, foreign keys, then functions, views and triggers.")?;

@@ -14,7 +14,7 @@ use dbui_domain::{ConnectionId, SortKey};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-/// `~/.config/dbui/session.json` (or the platform equivalent).
+/// `~/.config/duckdb-desktop/session.json` (or the platform equivalent).
 pub fn session_path() -> Result<PathBuf, StoreError> {
     Ok(crate::store::config_dir()?.join("session.json"))
 }

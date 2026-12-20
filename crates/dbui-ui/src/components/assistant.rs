@@ -61,6 +61,12 @@ impl DbUi {
             cx.notify();
             return;
         };
+        if entry.config.environment.confirms_writes() {
+            self.status =
+                Status::error("The external assistant is disabled on production connections");
+            cx.notify();
+            return;
+        }
         let id = entry.config.id;
         let config = entry.config.clone();
         if self

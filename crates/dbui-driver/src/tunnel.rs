@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 /// Set on the `ssh` child, and so on the askpass helper it runs: the secret to
 /// answer with. The environment rather than the command line, because every
 /// user on the machine can read another process's arguments with `ps`.
-const ASKPASS_SECRET_VAR: &str = "DBUI_SSH_ASKPASS_SECRET";
+const ASKPASS_SECRET_VAR: &str = "DUCKDB_DESKTOP_SSH_ASKPASS_SECRET";
 
 /// How long `ssh` gets to authenticate and open the forward.
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
@@ -178,7 +178,7 @@ exit "$status"
     command
         .arg("-c")
         .arg(LEASH)
-        .arg("dbui-ssh")
+        .arg("duckdb-desktop-ssh")
         .arg(program)
         .stdin(Stdio::piped());
     command
@@ -269,7 +269,7 @@ struct Askpass {
 impl Askpass {
     const SCRIPT: &'static str = "#!/bin/sh\n\
         case \"$1\" in\n\
-        *[Pp]assword*|*[Pp]assphrase*|*PIN*) printf '%s\\n' \"$DBUI_SSH_ASKPASS_SECRET\" ;;\n\
+        *[Pp]assword*|*[Pp]assphrase*|*PIN*) printf '%s\\n' \"$DUCKDB_DESKTOP_SSH_ASKPASS_SECRET\" ;;\n\
         esac\n";
 
     fn write() -> std::io::Result<Self> {
@@ -278,7 +278,7 @@ impl Askpass {
 
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "dbui-askpass-{}-{}",
+            "duckdb-desktop-askpass-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));

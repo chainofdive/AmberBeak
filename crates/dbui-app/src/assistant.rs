@@ -102,7 +102,7 @@ pub fn decide(mode: AccessMode, config: &ConnectionConfig, sql: &str) -> Decisio
     }
     if config.read_only {
         return Decision::Refuse(
-            "This connection is marked read only in dbui, so statements that may write are \
+            "This connection is marked read only in DuckDB, so statements that may write are \
              refused. Nothing was run."
                 .into(),
         );
@@ -439,7 +439,7 @@ async fn drive(
             .await
             .ok_or_else(|| NOT_FOUND.to_string())?,
     };
-    let scratch = std::env::temp_dir().join("dbui-assistant");
+    let scratch = std::env::temp_dir().join("duckdb-desktop-assistant");
     let _ = std::fs::create_dir_all(&scratch);
 
     let mut child = command(&claude, &system_prompt(shared))
@@ -493,9 +493,9 @@ async fn drive(
     })
 }
 
-const NOT_FOUND: &str = "Claude Code isn't installed, or dbui can't find it. Install it \
+const NOT_FOUND: &str = "Claude Code isn't installed, or DuckDB can't find it. Install it \
      (npm install -g @anthropic-ai/claude-code), run `claude` once to sign in, then try again. \
-     Set DBUI_CLAUDE_PATH if it lives somewhere unusual.";
+     Set DUCKDB_DESKTOP_CLAUDE_PATH if it lives somewhere unusual.";
 
 fn command(claude: &Path, prompt: &str) -> Command {
     let mcp = json!({"mcpServers": {SERVER: {"type": "sdk", "name": SERVER}}});
@@ -527,7 +527,7 @@ fn system_prompt(shared: &Shared) -> String {
     let config = &shared.config;
     let driver = shared.driver.as_ref();
     format!(
-        "You are the assistant built into dbui, a desktop database client. You are connected to \
+        "You are the assistant built into DuckDB, a desktop database client. You are connected to \
          the connection \"{name}\": a {engine} database ({version}), database \"{database}\".\n\
          \n\
          Use the dbui tools to answer: list_tables and describe_table for structure, run_query \
@@ -607,7 +607,7 @@ fn handle_control(shared: &Arc<Shared>, message: &Json) {
             let response = if tool.starts_with(TOOL_PREFIX) {
                 json!({"behavior": "allow", "updatedInput": request["input"]})
             } else {
-                json!({"behavior": "deny", "message": "Only dbui's database tools are available."})
+                json!({"behavior": "deny", "message": "Only DuckDB's database tools are available."})
             };
             shared.reply(&request_id, response);
         }
@@ -621,7 +621,7 @@ fn handle_control(shared: &Arc<Shared>, message: &Json) {
         }
         _ => shared.write(json!({
             "type": "control_response",
-            "response": {"subtype": "error", "request_id": request_id, "error": "Not supported by dbui"},
+            "response": {"subtype": "error", "request_id": request_id, "error": "Not supported by DuckDB"},
         })),
     }
 }
@@ -888,7 +888,7 @@ const EXECUTABLES: &[&str] = &["claude"];
 /// The user's own `claude`. A GUI app launched from the Dock does not get the
 /// shell's `PATH`, so the usual install locations are searched as well.
 pub fn locate_claude() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("DBUI_CLAUDE_PATH") {
+    if let Some(path) = std::env::var_os("DUCKDB_DESKTOP_CLAUDE_PATH") {
         let path = PathBuf::from(path);
         return path.is_file().then_some(path);
     }

@@ -1,13 +1,13 @@
 [package]
-name = "dbui"
+name = "duckdb-desktop"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "A TablePlus-style database editor for PostgreSQL and MySQL."
+description = "DuckDB, an independent PostgreSQL, MySQL and SQLite desktop client."
 
 [[bin]]
-name = "dbui"
+name = "duckdb-desktop"
 path = "src/main.rs"
 
 [dependencies]

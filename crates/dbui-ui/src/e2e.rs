@@ -4072,9 +4072,14 @@ fn production_lets_reads_through(cx: &mut TestAppContext) {
     let (view, cx, _db) = open_connected(cx, "editor-production-read");
     view.update(cx, |view, cx| {
         tag_production(view);
+        let before = view.history.entries.len();
         view.put_sql_in_editor("SELECT count(*) FROM members", cx);
         view.run_query(cx);
         assert!(view.production_guard.is_none());
+        assert_eq!(view.history.entries.len(), before);
+        let snapshot = view.session_snapshot();
+        assert_eq!(snapshot.tabs.len(), 1);
+        assert!(snapshot.tabs[0].tabs.is_empty());
     });
     settle(&view, cx, |view| !matches!(view.status, Status::Busy(_)));
 }
