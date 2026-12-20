@@ -1,0 +1,64 @@
+<img src="packaging/icons/Lagoon.svg" alt="오리와 데이터베이스 아이콘" width="112">
+
+# DuckDB 데스크톱 클라이언트
+
+PostgreSQL, MySQL, SQLite를 다루는 무료 데스크톱 앱입니다. [dbui v0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e)을 기반으로 Rust와 GPUI를 사용합니다. [분석용 데이터베이스 DuckDB](https://duckdb.org/)와는 독립된 프로젝트이며 `.duckdb` 파일은 지원하지 않습니다.
+
+**개발 미리보기** · [English](README.md) · [검증 결과](docs/VALIDATION.md) · [MIT 라이선스](LICENSE)
+
+별도 앱 계정이나 유료 등급이 없고 연결 수와 탭 수에 과금하지 않습니다. 처음에는 개발용 DB에서 접속과 저장을 확인하세요.
+
+## Mac에서 실행하기
+
+Xcode 명령줄 도구, Rust 안정 버전, Python 3.9 이상을 준비합니다. 개발에는 Rust 1.100.0을 사용했습니다.
+
+```sh
+git clone https://github.com/chainofdive/DuckDB.git
+cd DuckDB
+make bundle
+open build/DuckDB.app
+```
+
+현재 Mac의 CPU에 맞춰 빌드합니다. 기본 앱은 로컬용 임시 서명을 사용합니다. 다른 기기에 배포하려면 [패키징 안내](RELEASING.md)를 확인하세요. 기존 dbui와 설정, 키체인 항목, 업데이트 경로가 분리됩니다. 기존 연결을 자동으로 가져오지 않습니다.
+
+기본 아이콘은 오리와 데이터베이스를 합친 **Lagoon**입니다. [세 가지 디자인](RELEASING.md#app-icons)을 비교하고 `make bundle ICON=grid` 또는 `make bundle ICON=prompt`로 다른 아이콘을 사용할 수 있습니다.
+
+Windows에서는 MSVC 빌드 도구가 필요합니다. Linux 의존성은 [빌드 설정](.github/workflows/desktop.yml)을 참고하세요. 두 플랫폼에서 `cargo run --release --locked -p duckdb-desktop`으로 실행할 수 있습니다. Windows에서 SSH 터널을 지정한 연결은 차단됩니다.
+
+## 첫 연결과 조회
+
+1. 시작 화면에서 DB 종류를 선택합니다. PostgreSQL과 MySQL은 호스트, 포트, 사용자, 비밀번호와 DB 이름을 입력합니다. SQLite는 **Browse…**로 파일을 고릅니다.
+2. **Test**로 접속을 확인하고 **Save & Connect**를 누릅니다. 서버 인증서와 호스트 이름을 확인하려면 **Verify host**를 선택하고 필요한 CA 파일을 지정합니다. **Preferred**는 암호화되지 않은 연결로 전환될 수 있습니다.
+3. 왼쪽에서 테이블을 선택하면 기본 500행을 먼저 읽습니다. 하단의 **Count rows**를 누르면 정확한 전체 건수를 조회합니다. 셀을 더블클릭해 수정한 뒤 하단의 **Staged changes**에서 변경 내역을 확인합니다.
+4. 다른 세션이 같은 셀을 수정했거나 삭제할 행이 바뀌면 일괄 저장을 중단합니다. 서버 값과 내 변경을 확인하고 최신 데이터를 기준으로 다시 편집하세요.
+
+| 작업 | macOS | Windows · Linux |
+|---|---|---|
+| 새 연결 | ⌘N | Ctrl+N |
+| 테이블 찾기 | ⌘P | Ctrl+P |
+| 새 SQL 탭 | ⌘E | Ctrl+E |
+| 선택한 SQL 또는 현재 구문 실행 | ⌘Return | Ctrl+Enter |
+| 실행 중인 쿼리 중지 | ⌘. | Ctrl+. |
+| 실행 계획 조회 | ⌘⌥E | Ctrl+Alt+E |
+| 세션과 잠금 대기 확인 | ⌘⌥A | Ctrl+Alt+A |
+| 현재 탭의 변경 저장 | ⌘S | Ctrl+S |
+| 명령 검색 | ⌘⇧P | Ctrl+Shift+P |
+
+## 작업에 맞는 메뉴 고르기
+
+- SQL 결과 탭의 **Export**는 화면에 불러온 결과만 저장합니다. SQL 탭은 최대 10,000행까지 표시합니다. 전체 데이터가 필요하면 **Query → Run to CSV**를 사용하세요. 이 명령은 쿼리를 새로 한 번 실행하므로 직전 결과와 값이 달라질 수 있습니다.
+- **Structure**에서 변경 SQL을 검토합니다. MySQL은 스키마를 변경하는 도중 오류가 발생해도 앞선 구문이 이미 적용될 수 있습니다. 다시 시도하기 전에 반영된 결과를 확인하세요.
+- **Connection → Server Activity**에서 실행 중인 세션과 차단 관계를 확인합니다. 표시 정보와 취소 권한은 서버 설정에 따라 달라집니다. 취소 직전에 대상이 바뀌면 취소가 거부될 수 있습니다.
+- **Query → Explain Query**는 추정 계획을 요청합니다. `EXPLAIN ANALYZE`를 SQL 편집기에서 직접 실행하면 대상 SQL도 실행될 수 있습니다.
+
+## 운영 연결과 AWS
+
+운영 연결에는 **Production** 태그를 지정하세요. 자동 SQL 기록, SQL 탭의 내용 복원, 외부 도우미를 끄고 변경 작업에 추가 확인을 요청합니다. 수동으로 저장한 쿼리와 내보낸 파일은 별도로 관리해야 합니다. 읽기 전용 권한은 DB 계정에도 적용하세요.
+
+일반 비밀번호 접속에는 AWS 도구가 필요 없습니다. RDS·Aurora IAM 접속에는 [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html), 접속 권한이 있는 프로필, 실제 DB 엔드포인트와 인증서가 필요합니다. **AWS IAM**을 선택하고 프로필과 리전을 입력하세요. IAM Identity Center를 쓴다면 **SSO login**을 눌러 브라우저에서 인증합니다. [연결 절차와 검증 범위](docs/AWS.md)를 참고하세요.
+
+설정은 운영체제의 설정 폴더 아래 `duckdb-desktop`에 저장됩니다. 별도 설정을 원하면 `DUCKDB_DESKTOP_CONFIG_DIR`에 경로를 지정하세요. 해당 경로에 따라 자격 증명 저장 공간도 분리됩니다. 앱을 삭제해도 설정은 남습니다. 비밀번호가 필요 없으면 앱에서 해당 연결을 먼저 삭제하세요.
+
+## 라이선스
+
+원본과 변경한 소스는 [MIT](LICENSE), 번들 글꼴 Geist Mono는 [SIL OFL](crates/dbui-ui/assets/fonts/OFL.txt)을 따릅니다. 외부 라이브러리는 개별 라이선스가 적용됩니다. Mac 앱의 `Contents/Resources/ThirdPartyNotices.txt`에 의존성 고지를 포함합니다.
