@@ -90,16 +90,23 @@ pub enum TlsMode {
     #[default]
     Prefer,
     Require,
+    VerifyIdentity,
 }
 
 impl TlsMode {
-    pub const ALL: [TlsMode; 3] = [TlsMode::Disable, TlsMode::Prefer, TlsMode::Require];
+    pub const ALL: [TlsMode; 4] = [
+        TlsMode::Disable,
+        TlsMode::Prefer,
+        TlsMode::Require,
+        TlsMode::VerifyIdentity,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             TlsMode::Disable => "Disabled",
             TlsMode::Prefer => "Preferred",
             TlsMode::Require => "Required",
+            TlsMode::VerifyIdentity => "Verify host",
         }
     }
 }
@@ -215,7 +222,7 @@ impl fmt::Display for ConnectionId {
 ///
 /// Kept whole while switched off, so unticking the box to try a direct
 /// connection does not throw away what was typed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SshConfig {
     #[serde(default)]
     pub enabled: bool,
@@ -282,7 +289,7 @@ impl Default for SshConfig {
 }
 
 /// Everything needed to open a connection, plus the name shown in the sidebar.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConnectionConfig {
     /// `default` so a hand-written or hand-merged file that leaves the id out
     /// still loads; the loader mints the real one once it knows what is taken.
@@ -301,6 +308,11 @@ pub struct ConnectionConfig {
     pub database: String,
     #[serde(default)]
     pub tls: TlsMode,
+    /// Optional PEM trust roots in addition to the built-in public roots.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ca_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iam: Option<crate::RdsIam>,
     /// Refuse every write through this connection.
     ///
     /// The app can `DROP`, `TRUNCATE` and commit batch deletes, and the
@@ -327,6 +339,25 @@ pub struct ConnectionConfig {
     pub group: String,
 }
 
+impl fmt::Debug for SshConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SshConfig")
+            .field("enabled", &self.enabled)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for ConnectionConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ConnectionConfig")
+            .field("id", &self.id)
+            .field("driver", &self.driver)
+            .field("tls", &self.tls)
+            .field("iam", &self.iam.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
 impl ConnectionConfig {
     /// A blank connection pre-filled with the engine's conventional defaults.
     pub fn new(driver: Driver) -> Self {
@@ -344,6 +375,8 @@ impl ConnectionConfig {
             password: String::new(),
             database: driver.default_database().into(),
             tls: TlsMode::default(),
+            ca_path: String::new(),
+            iam: None,
             read_only: false,
             query_timeout_secs: 0,
             ssh: SshConfig::default(),
@@ -386,6 +419,22 @@ impl ConnectionConfig {
         let mut problems = Vec::new();
         if self.name.trim().is_empty() {
             problems.push("Name is required");
+        }
+
+        if let Some(iam) = &self.iam {
+            if self.driver.is_file_based() {
+                problems.push("IAM is available only for PostgreSQL and MySQL");
+            }
+            if self.tls != TlsMode::VerifyIdentity {
+                problems.push("IAM requires TLS with host verification");
+            }
+            problems.extend(iam.validate(&self.host, &self.username));
+        }
+        if self.uses_ssh() && self.tls == TlsMode::VerifyIdentity {
+            problems.push("Use a direct connection for TLS host verification");
+        }
+        if !self.ca_path.is_empty() && self.tls != TlsMode::VerifyIdentity {
+            problems.push("A CA file requires TLS host verification");
         }
 
         // A file-based engine has no host, port or user to check -- demanding

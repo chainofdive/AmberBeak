@@ -5975,8 +5975,9 @@ impl DbUi {
         }
 
         self.modal = None;
-        self.persist_connections();
-        self.connect(id, cx);
+        if self.persist_connections() {
+            self.connect(id, cx);
+        }
         cx.notify();
     }
 
@@ -5993,6 +5994,10 @@ impl DbUi {
             return;
         }
 
+        if form.testing {
+            return;
+        }
+        let tested = config.clone();
         form.testing = true;
         form.set_message(true, "Testing…");
 
@@ -6000,8 +6005,17 @@ impl DbUi {
         cx.spawn(async move |this, cx| {
             let landed = task.await;
             this.update(cx, |this, cx| {
-                if let Some(form) = this.modal.as_mut() {
+                if let Some(form) = this
+                    .modal
+                    .as_mut()
+                    .filter(|form| form.testing && form.to_config().id == tested.id)
+                {
                     form.testing = false;
+                    if form.to_config() != tested {
+                        form.set_message(false, "Settings changed. Test again.");
+                        cx.notify();
+                        return;
+                    }
                     match landed {
                         Some(Ok(version)) => {
                             form.set_message(true, format!("Connected — {version}"))
@@ -6048,12 +6062,14 @@ impl DbUi {
         }
     }
 
-    fn persist_connections(&mut self) {
+    fn persist_connections(&mut self) -> bool {
         let configs = self.workspace.configs();
         let result = store::connections_path().and_then(|path| store::save(&path, &configs));
         if let Err(error) = result {
-            self.status = Status::error(format!("Could not save connections: {error}"));
+            self.status = Status::error(error.to_string());
+            return false;
         }
+        true
     }
 
     // -- the session --------------------------------------------------------

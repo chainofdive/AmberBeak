@@ -21,7 +21,9 @@ On macOS install the Xcode command line tools and run `make bundle` for a locall
 ## Start here
 
 - Create a connection with **⌘N**. Use the sidebar to browse tables, filter rows and inspect keys.
+- See [RDS and Aurora IAM](docs/AWS.md) for AWS CLI v2 profiles, SSO login and verified TLS. Password profiles work without the AWS CLI.
 - Open a query with **⌘E**, run it with **⌘Return** and stop it with **⌘.**. Open the command palette with **⌘⇧P**.
+- **Export** saves the displayed SQL result without re-executing it. **Run to CSV** starts one new query for the full result and writes it in batches. Table counts are on demand.
 - Review staged grid edits before **⌘S**. Read the SQL preview before applying schema changes. Some engines commit DDL immediately.
 - Tag sensitive connections as **Production**. Automatic query history and editor restoration are disabled for those profiles. Explicitly saved SQL and exports still contain whatever you save. Use database permissions to enforce read-only access.
 - The optional assistant invokes an external Claude CLI only on request. Database information can leave your machine. It is disabled for Production connections.

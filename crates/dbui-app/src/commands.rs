@@ -17,6 +17,11 @@ use tokio::sync::watch;
 
 pub type Outcome<T> = Result<T, DriverError>;
 
+/// Launch AWS CLI's browser sign-in only after an explicit user action.
+pub fn sso_login(runtime: &DbRuntime, profile: String) -> Task<Outcome<()>> {
+    runtime.spawn(async move { dbui_driver::sso_login(&profile).await })
+}
+
 /// Open a connection and read its catalog in one trip.
 pub fn connect(
     runtime: &DbRuntime,

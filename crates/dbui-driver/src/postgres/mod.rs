@@ -3,6 +3,7 @@
 mod catalog;
 mod decode;
 
+use crate::auth::{ClientPool, Refresh};
 use crate::error::{DriverError, Result};
 use crate::port::{DatabaseDriver, QueryToken, RowBatch, RowUpdate};
 use crate::sessions::{Lease, SessionId, Sessions};
@@ -15,7 +16,7 @@ use dbui_domain::{
     ServerSession, SortKey, Table, TableRef, TlsMode, TransactionState, Value,
 };
 use futures_util::{StreamExt as _, TryStreamExt as _};
-use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions, PgSslMode};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use sqlx::{AssertSqlSafe, Column as _, Row as _, SqlSafeStr as _, TypeInfo as _};
 use std::time::{Duration, Instant};
 
@@ -71,7 +72,7 @@ fn object_kind(kind: &str) -> Option<ObjectKind> {
 }
 
 pub struct PostgresDriver {
-    pool: PgPool,
+    pool: ClientPool<sqlx::Postgres>,
     server_version: String,
     /// Connections kept with their session ids, for statements that may have
     /// to be cancelled. See `sessions`.
@@ -94,9 +95,15 @@ impl PostgresDriver {
                 TlsMode::Disable => PgSslMode::Disable,
                 TlsMode::Prefer => PgSslMode::Prefer,
                 TlsMode::Require => PgSslMode::Require,
+                TlsMode::VerifyIdentity => PgSslMode::VerifyFull,
             });
-
-        if !config.password.is_empty() {
+        if !config.ca_path.is_empty() {
+            options = options.ssl_root_cert(&config.ca_path);
+        }
+        let (refresh, token) = Refresh::start(config).await?;
+        if let Some(token) = token {
+            options = options.password(&token);
+        } else if !config.password.is_empty() {
             options = options.password(&config.password);
         }
         if !config.database.is_empty() {
@@ -136,7 +143,10 @@ impl PostgresDriver {
             .unwrap_or_else(|_| "PostgreSQL".to_string());
 
         Ok(Self {
-            pool,
+            pool: ClientPool::new(pool, refresh, |pool, token| {
+                let options = pool.connect_options().as_ref().clone().password(token);
+                pool.set_connect_options(options);
+            }),
             sessions: Sessions::new(),
             #[cfg(unix)]
             tunnel: None,
@@ -157,7 +167,10 @@ impl PostgresDriver {
         if !set.columns.is_empty() || !set.rows.is_empty() {
             return;
         }
-        let prepared = Executor::prepare(&self.pool, AssertSqlSafe(sql.to_string()).into_sql_str());
+        let Ok(pool) = self.pool.ready().await else {
+            return;
+        };
+        let prepared = Executor::prepare(pool, AssertSqlSafe(sql.to_string()).into_sql_str());
         if let Ok(statement) = prepared.await {
             set.columns = statement
                 .columns()
@@ -186,7 +199,7 @@ impl PostgresDriver {
         let rows = sqlx::query(catalog::FOREIGN_KEYS)
             .bind(&table.schema)
             .bind(&table.name)
-            .fetch_all(&self.pool)
+            .fetch_all(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::catalog(&error))?;
 
@@ -218,7 +231,7 @@ impl DatabaseDriver for PostgresDriver {
 
     async fn ping(&self) -> Result<()> {
         sqlx::query("SELECT 1")
-            .execute(&self.pool)
+            .execute(self.pool.ready().await?)
             .await
             .map(|_| ())
             .map_err(|error| DriverError::query("SELECT 1", &error))
@@ -226,7 +239,7 @@ impl DatabaseDriver for PostgresDriver {
 
     async fn catalog(&self) -> Result<Catalog> {
         let schema_rows = sqlx::query(catalog::SCHEMAS)
-            .fetch_all(&self.pool)
+            .fetch_all(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::catalog(&error))?;
 
@@ -240,7 +253,7 @@ impl DatabaseDriver for PostgresDriver {
             .collect();
 
         let relation_rows = sqlx::query(catalog::RELATIONS)
-            .fetch_all(&self.pool)
+            .fetch_all(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::catalog(&error))?;
 
@@ -274,7 +287,7 @@ impl DatabaseDriver for PostgresDriver {
         // Best effort: `prokind` is Postgres 11 and `pg_sequences` 10, and a
         // server older than either still has tables worth listing.
         let object_rows = sqlx::query(catalog::OBJECTS)
-            .fetch_all(&self.pool)
+            .fetch_all(self.pool.ready().await?)
             .await
             .unwrap_or_default();
         let objects = object_rows
@@ -300,7 +313,7 @@ impl DatabaseDriver for PostgresDriver {
     async fn stream_query(&self, sql: &str, sink: &mut crate::stream::RowSink<'_>) -> Result<u64> {
         let rows = sqlx::query(AssertSqlSafe(sql.to_string()))
             .persistent(false)
-            .fetch(&self.pool);
+            .fetch(self.pool.ready().await?);
         crate::stream::drain(
             rows,
             sql,
@@ -317,7 +330,7 @@ impl DatabaseDriver for PostgresDriver {
             async move {
                 sqlx::query_scalar::<_, Option<String>>(sql)
                     .bind(name)
-                    .fetch_all(&self.pool)
+                    .fetch_all(self.pool.ready().await?)
                     .await
                     .map(|rows| rows.into_iter().flatten().collect::<Vec<String>>())
                     .map_err(|error| DriverError::query(sql, &error))
@@ -340,14 +353,14 @@ impl DatabaseDriver for PostgresDriver {
     async fn sequence_position(&self, sequence: &DbObject) -> Result<Option<String>> {
         sqlx::query_scalar::<_, String>(catalog::SEQUENCE_POSITION)
             .bind(&sequence.key)
-            .fetch_optional(&self.pool)
+            .fetch_optional(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::query(catalog::SEQUENCE_POSITION, &error))
     }
 
     async fn server_sessions(&self) -> Result<Vec<ServerSession>> {
         let rows = sqlx::query(catalog::SESSIONS)
-            .fetch_all(&self.pool)
+            .fetch_all(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::query(catalog::SESSIONS, &error))?;
         Ok(rows
@@ -376,7 +389,7 @@ impl DatabaseDriver for PostgresDriver {
         };
         let done: bool = sqlx::query_scalar(sql)
             .bind(id)
-            .fetch_one(&self.pool)
+            .fetch_one(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::query(sql, &error))?;
         if done {
@@ -404,7 +417,7 @@ impl DatabaseDriver for PostgresDriver {
         };
         let text: Option<String> = sqlx::query_scalar(sql)
             .bind(&object.key)
-            .fetch_optional(&self.pool)
+            .fetch_optional(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::query(sql, &error))?
             .flatten();
@@ -425,7 +438,7 @@ impl DatabaseDriver for PostgresDriver {
         let rows = sqlx::query(catalog::COLUMNS)
             .bind(&table.schema)
             .bind(&table.name)
-            .fetch_all(&self.pool)
+            .fetch_all(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::catalog(&error))?;
 
@@ -570,6 +583,8 @@ impl DatabaseDriver for PostgresDriver {
 
         let mut tx = self
             .pool
+            .ready()
+            .await?
             .begin()
             .await
             .map_err(|error| DriverError::query("BEGIN", &error))?;
@@ -597,7 +612,7 @@ impl DatabaseDriver for PostgresDriver {
         let rows = sqlx::query(catalog::INDEXES)
             .bind(&table.schema)
             .bind(&table.name)
-            .fetch_all(&self.pool)
+            .fetch_all(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::catalog(&error))?;
         Ok(crate::port::group_indexes(
@@ -631,7 +646,7 @@ impl DatabaseDriver for PostgresDriver {
         };
         sqlx::query("SELECT pg_cancel_backend($1)")
             .bind(session as i32)
-            .execute(&self.pool)
+            .execute(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::query("pg_cancel_backend", &error))?;
         Ok(true)

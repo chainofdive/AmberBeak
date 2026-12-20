@@ -77,6 +77,9 @@ jobs:
           "DBUI_PG_PASSWORD=root" >> $env:GITHUB_ENV
       - name: Test workspace
         run: cargo test --workspace --locked --no-fail-fast
+      - name: Verify TLS and simulated password rotation
+        if: runner.os == 'Linux'
+        run: scripts/test-tls.sh
       - name: Remove disposable Linux volumes
         if: always() && runner.os == 'Linux'
         run: docker compose down -v

@@ -3,6 +3,7 @@
 mod catalog;
 mod decode;
 
+use crate::auth::{ClientPool, Refresh};
 use crate::error::{DriverError, Result};
 use crate::port::{DatabaseDriver, QueryToken, RowBatch, RowUpdate};
 use crate::sessions::{Lease, SessionId, Sessions};
@@ -15,12 +16,12 @@ use dbui_domain::{
     ServerSession, SortKey, Table, TableRef, TlsMode, TransactionState, Value,
 };
 use futures_util::{StreamExt as _, TryStreamExt as _};
-use sqlx::mysql::{MySqlConnectOptions, MySqlPool, MySqlPoolOptions, MySqlSslMode};
+use sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions, MySqlSslMode};
 use sqlx::{AssertSqlSafe, Column as _, Row as _, SqlSafeStr as _, TypeInfo as _};
 use std::time::{Duration, Instant};
 
 pub struct MySqlDriver {
-    pool: MySqlPool,
+    pool: ClientPool<sqlx::MySql>,
     server_version: String,
     /// Connections kept with their session ids, for statements that may have
     /// to be cancelled. See `sessions`.
@@ -43,9 +44,15 @@ impl MySqlDriver {
                 TlsMode::Disable => MySqlSslMode::Disabled,
                 TlsMode::Prefer => MySqlSslMode::Preferred,
                 TlsMode::Require => MySqlSslMode::Required,
+                TlsMode::VerifyIdentity => MySqlSslMode::VerifyIdentity,
             });
-
-        if !config.password.is_empty() {
+        if !config.ca_path.is_empty() {
+            options = options.ssl_ca(&config.ca_path);
+        }
+        let (refresh, token) = Refresh::start(config).await?;
+        if let Some(token) = token {
+            options = options.password(&token).enable_cleartext_plugin(true);
+        } else if !config.password.is_empty() {
             options = options.password(&config.password);
         }
         // Unlike Postgres, MySQL is content to connect with no database
@@ -82,7 +89,10 @@ impl MySqlDriver {
             .unwrap_or_else(|_| "MySQL".to_string());
 
         Ok(Self {
-            pool,
+            pool: ClientPool::new(pool, refresh, |pool, token| {
+                let options = pool.connect_options().as_ref().clone().password(token);
+                pool.set_connect_options(options);
+            }),
             sessions: Sessions::new(),
             #[cfg(unix)]
             tunnel: None,
@@ -98,7 +108,10 @@ impl MySqlDriver {
         if !set.columns.is_empty() || !set.rows.is_empty() {
             return;
         }
-        let prepared = Executor::prepare(&self.pool, AssertSqlSafe(sql.to_string()).into_sql_str());
+        let Ok(pool) = self.pool.ready().await else {
+            return;
+        };
+        let prepared = Executor::prepare(pool, AssertSqlSafe(sql.to_string()).into_sql_str());
         if let Ok(statement) = prepared.await {
             set.columns = statement
                 .columns()
@@ -129,7 +142,7 @@ impl MySqlDriver {
             .bind(&table.name)
             .bind(&table.schema)
             .bind(&table.name)
-            .fetch_all(&self.pool)
+            .fetch_all(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::catalog(&error))?;
 
@@ -161,7 +174,7 @@ impl DatabaseDriver for MySqlDriver {
 
     async fn ping(&self) -> Result<()> {
         sqlx::query("SELECT 1")
-            .execute(&self.pool)
+            .execute(self.pool.ready().await?)
             .await
             .map(|_| ())
             .map_err(|error| DriverError::query("SELECT 1", &error))
@@ -169,7 +182,7 @@ impl DatabaseDriver for MySqlDriver {
 
     async fn catalog(&self) -> Result<Catalog> {
         let schema_rows = sqlx::query(catalog::SCHEMAS)
-            .fetch_all(&self.pool)
+            .fetch_all(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::catalog(&error))?;
 
@@ -183,7 +196,7 @@ impl DatabaseDriver for MySqlDriver {
             .collect();
 
         let relation_rows = sqlx::query(catalog::RELATIONS)
-            .fetch_all(&self.pool)
+            .fetch_all(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::catalog(&error))?;
 
@@ -215,7 +228,7 @@ impl DatabaseDriver for MySqlDriver {
         // Vitess keyspace that does not answer for them, still has a tree
         // of tables worth showing.
         let objects = sqlx::query(catalog::OBJECTS)
-            .fetch_all(&self.pool)
+            .fetch_all(self.pool.ready().await?)
             .await
             .map(|rows| {
                 rows.iter()
@@ -246,7 +259,7 @@ impl DatabaseDriver for MySqlDriver {
     async fn stream_query(&self, sql: &str, sink: &mut crate::stream::RowSink<'_>) -> Result<u64> {
         let rows = sqlx::query(AssertSqlSafe(sql.to_string()))
             .persistent(false)
-            .fetch(&self.pool);
+            .fetch(self.pool.ready().await?);
         crate::stream::drain(
             rows,
             sql,
@@ -270,7 +283,7 @@ impl DatabaseDriver for MySqlDriver {
             TableRef::new(&table.schema, &table.name).quoted(Driver::MySql)
         );
         let row = sqlx::query(AssertSqlSafe(sql.clone()))
-            .fetch_one(&self.pool)
+            .fetch_one(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::query(&sql, &error))?;
         let text = row
@@ -288,7 +301,7 @@ impl DatabaseDriver for MySqlDriver {
 
     async fn server_sessions(&self) -> Result<Vec<ServerSession>> {
         let rows = sqlx::query(catalog::SESSIONS)
-            .fetch_all(&self.pool)
+            .fetch_all(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::query(catalog::SESSIONS, &error))?;
         Ok(rows
@@ -318,7 +331,7 @@ impl DatabaseDriver for MySqlDriver {
             format!("KILL QUERY {id}")
         };
         sqlx::query(AssertSqlSafe(sql.clone()))
-            .execute(&self.pool)
+            .execute(self.pool.ready().await?)
             .await
             .map(|_| ())
             .map_err(|error| DriverError::query(&sql, &error))
@@ -342,7 +355,7 @@ impl DatabaseDriver for MySqlDriver {
             Driver::MySql.quote_identifier(&object.name)
         );
         let row = sqlx::query(AssertSqlSafe(sql.clone()))
-            .fetch_one(&self.pool)
+            .fetch_one(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::query(&sql, &error))?;
         // The third column in all three: `Create Function`, `Create
@@ -379,7 +392,7 @@ impl DatabaseDriver for MySqlDriver {
         let rows = sqlx::query(catalog::COLUMNS)
             .bind(&table.schema)
             .bind(&table.name)
-            .fetch_all(&self.pool)
+            .fetch_all(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::catalog(&error))?;
 
@@ -528,6 +541,8 @@ impl DatabaseDriver for MySqlDriver {
 
         let mut tx = self
             .pool
+            .ready()
+            .await?
             .begin()
             .await
             .map_err(|error| DriverError::query("BEGIN", &error))?;
@@ -555,7 +570,7 @@ impl DatabaseDriver for MySqlDriver {
         let rows = sqlx::query(catalog::INDEXES)
             .bind(&table.schema)
             .bind(&table.name)
-            .fetch_all(&self.pool)
+            .fetch_all(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::catalog(&error))?;
         Ok(crate::port::group_indexes(
@@ -594,7 +609,7 @@ impl DatabaseDriver for MySqlDriver {
         // for a statement to be smuggled in through.
         let kill = format!("KILL QUERY {session}");
         sqlx::query(AssertSqlSafe(kill.clone()))
-            .execute(&self.pool)
+            .execute(self.pool.ready().await?)
             .await
             .map_err(|error| DriverError::query(kill, &error))?;
         Ok(true)

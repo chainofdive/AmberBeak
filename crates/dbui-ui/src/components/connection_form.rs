@@ -4,7 +4,7 @@ use super::{button_with_focus, caption, motion};
 use crate::root::DbUi;
 use crate::text_input::{self, TextInput};
 use crate::theme::{metrics, Theme};
-use dbui_app::domain::{ConnectionConfig, Driver, Environment, TlsMode};
+use dbui_app::domain::{ConnectionConfig, Driver, Environment, RdsIam, TlsMode};
 use gpui::{
     canvas, div, prelude::*, px, AnyElement, App, Context, Keystroke, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, SharedString,
@@ -18,7 +18,10 @@ pub enum Field {
     Port,
     Username,
     Password,
+    Profile,
+    Region,
     Database,
+    CaPath,
     /// Seconds before a statement is stopped. Blank for no limit.
     Timeout,
     /// A folder in the connection list. Blank for none.
@@ -56,13 +59,16 @@ impl Field {
     }
 
     /// Tab order, which is also the order they are drawn in.
-    pub const ORDER: [Field; 13] = [
+    pub const ORDER: [Field; 16] = [
         Field::Name,
         Field::Host,
         Field::Port,
         Field::Username,
         Field::Password,
+        Field::Profile,
+        Field::Region,
         Field::Database,
+        Field::CaPath,
         Field::Timeout,
         Field::Group,
         Field::SshHost,
@@ -79,6 +85,9 @@ impl Field {
             Field::Port => "Port",
             Field::Username => "User",
             Field::Password => "Password",
+            Field::Profile => "Profile",
+            Field::Region => "Region",
+            Field::CaPath => "CA file",
             Field::Database => "Database",
             Field::Timeout => "Timeout",
             Field::Group => "Group",
@@ -93,6 +102,9 @@ impl Field {
     /// Shown faint in an empty field, for the one whose empty means something.
     fn placeholder(self) -> Option<&'static str> {
         match self {
+            Field::Profile => Some("AWS CLI profile"),
+            Field::Region => Some("ap-northeast-2"),
+            Field::CaPath => Some("Optional PEM bundle"),
             Field::Timeout => Some("None · seconds"),
             Field::Group => Some("None · e.g. Acme"),
             Field::SshUser => Some("From ~/.ssh/config"),
@@ -116,6 +128,7 @@ pub struct ConnectionForm {
     /// Tab order: fields first, then Cancel / Test / Save.
     focused: usize,
     pub testing: bool,
+    signing_in: bool,
     /// `(ok, text)` -- the result of the last Test, or a validation complaint.
     message: Option<(bool, String)>,
     /// Editing an existing connection rather than creating one. Only changes
@@ -158,6 +171,7 @@ impl ConnectionForm {
             fields,
             focused: 0,
             testing: false,
+            signing_in: false,
             message: None,
             editing,
         }
@@ -217,7 +231,20 @@ impl ConnectionForm {
             .parse()
             .unwrap_or_else(|_| config.driver.default_port());
         config.username = self.text(Field::Username).trim().to_string();
-        config.password = self.text(Field::Password).to_string();
+        config.password = if self.shows(Field::Password) {
+            self.text(Field::Password).to_string()
+        } else {
+            String::new()
+        };
+        config.iam = self.iam_enabled().then(|| RdsIam {
+            profile: self.text(Field::Profile).trim().to_string(),
+            region: self.text(Field::Region).trim().to_string(),
+        });
+        config.ca_path = if self.shows(Field::CaPath) {
+            self.text(Field::CaPath).trim().to_string()
+        } else {
+            String::new()
+        };
         config.database = self.text(Field::Database).trim().to_string();
         config.read_only = self.config.read_only;
         // Anything that is not a whole number of seconds is no limit, which
@@ -239,7 +266,41 @@ impl ConnectionForm {
 
     /// Whether `field` is drawn -- and so whether Tab may land in it.
     pub fn shows(&self, field: Field) -> bool {
-        field.applies_to(self.config.driver) && (!field.is_ssh() || self.ssh_enabled())
+        field.applies_to(self.config.driver)
+            && match field {
+                Field::Profile | Field::Region => self.iam_enabled(),
+                Field::Password => !self.iam_enabled(),
+                Field::CaPath => self.tls() == TlsMode::VerifyIdentity,
+                _ => !field.is_ssh() || self.ssh_enabled(),
+            }
+    }
+
+    fn iam_enabled(&self) -> bool {
+        self.config.iam.is_some() && !self.driver().is_file_based()
+    }
+
+    pub(crate) fn set_iam(&mut self, enabled: bool) {
+        if self.iam_enabled() == enabled || self.driver().is_file_based() {
+            return;
+        }
+        if enabled && self.ssh_enabled() {
+            self.set_message(
+                false,
+                "Turn off SSH before choosing direct IAM authentication.",
+            );
+            return;
+        }
+        self.message = None;
+        self.config.iam = enabled.then(RdsIam::default);
+        if enabled {
+            self.config.tls = TlsMode::VerifyIdentity;
+            self.focus(Field::Profile);
+            if let Some(input) = self.focused_input() {
+                input.select_all();
+            }
+        } else {
+            self.focus(Field::Password);
+        }
     }
 
     /// Whether the tunnel is switched on, for an engine that can use one.
@@ -250,6 +311,10 @@ impl ConnectionForm {
     /// Switching the tunnel off keeps what was typed in its fields, so
     /// trying a direct connection and coming back costs nothing.
     pub fn toggle_ssh(&mut self) {
+        if !self.config.ssh.enabled && self.tls() == TlsMode::VerifyIdentity {
+            self.set_message(false, "TLS host verification requires a direct connection.");
+            return;
+        }
         self.config.ssh.enabled = !self.config.ssh.enabled;
         if self.config.ssh.enabled {
             self.focus(Field::SshHost);
@@ -327,7 +392,16 @@ impl ConnectionForm {
     }
 
     pub fn set_tls(&mut self, tls: TlsMode) {
+        if self.iam_enabled() {
+            return;
+        }
         self.config.tls = tls;
+        if Field::ORDER
+            .get(self.focused)
+            .is_some_and(|f| !self.shows(*f))
+        {
+            self.focus(Field::Name);
+        }
     }
 
     pub fn environment(&self) -> Environment {
@@ -423,6 +497,17 @@ fn field_value(config: &ConnectionConfig, field: Field) -> String {
         Field::Port => config.port.to_string(),
         Field::Username => config.username.clone(),
         Field::Password => config.password.clone(),
+        Field::Profile => config
+            .iam
+            .as_ref()
+            .map(|i| i.profile.clone())
+            .unwrap_or_else(|| "default".into()),
+        Field::Region => config
+            .iam
+            .as_ref()
+            .map(|i| i.region.clone())
+            .unwrap_or_default(),
+        Field::CaPath => config.ca_path.clone(),
         Field::Database => config.database.clone(),
         // Blank rather than "0": the placeholder says what no limit means.
         Field::Timeout => match config.query_timeout_secs {
@@ -439,6 +524,49 @@ fn field_value(config: &ConnectionConfig, field: Field) -> String {
 }
 
 impl DbUi {
+    fn sign_in_sso(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self
+            .modal
+            .as_mut()
+            .filter(|f| f.iam_enabled() && !f.signing_in && !f.testing)
+        else {
+            return;
+        };
+        let profile = form.text(Field::Profile).trim().to_string();
+        let id = form.config.id;
+        form.signing_in = true;
+        form.set_message(true, "Complete AWS sign-in in your browser…");
+        let task = dbui_app::commands::sso_login(&self.runtime, profile.clone());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                let Some(form) = this
+                    .modal
+                    .as_mut()
+                    .filter(|f| f.config.id == id && f.signing_in)
+                else {
+                    return;
+                };
+                form.signing_in = false;
+                if !form.iam_enabled() || form.text(Field::Profile).trim() != profile {
+                    form.message = None;
+                } else {
+                    match result {
+                        Some(Ok(())) => {
+                            form.set_message(true, "Signed in. Test your database connection.")
+                        }
+                        Some(Err(e)) => form.set_message(false, e.to_string()),
+                        None => form.set_message(false, "SSO sign-in cancelled"),
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn pick_connection_file(&self, field: Field, cx: &mut Context<Self>) {
         let Some(form) = self.modal.as_ref() else {
             return;
@@ -651,15 +779,18 @@ impl DbUi {
                                 }),
                             ),
                     );
-                let row = row.when(engine.is_file_based() && field == Field::Database, |row| {
-                    row.child(
-                        super::button("pick-db-file", "Browse…", theme, false).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.pick_connection_file(Field::Database, cx)
-                            }),
-                        ),
-                    )
-                });
+                let row = row.when(
+                    (engine.is_file_based() && field == Field::Database) || field == Field::CaPath,
+                    |row| {
+                        row.child(
+                            super::button("pick-db-file", "Browse…", theme, false).on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.pick_connection_file(field, cx)
+                                }),
+                            ),
+                        )
+                    },
+                );
                 (field.is_ssh(), row)
             })
             .partition(|(is_ssh, _)| *is_ssh);
@@ -710,6 +841,50 @@ impl DbUi {
                     .child(driver.label())
             })));
 
+        let iam = form.iam_enabled();
+        let auth_choice = labelled(
+            "Auth",
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    super::button("auth-password", "Password", theme, !iam).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            if let Some(form) = this.modal.as_mut() {
+                                form.set_iam(false);
+                            }
+                            cx.notify();
+                        },
+                    )),
+                )
+                .child(
+                    super::button("auth-iam", "AWS IAM", theme, iam).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            if let Some(form) = this.modal.as_mut() {
+                                form.set_iam(true);
+                            }
+                            cx.notify();
+                        },
+                    )),
+                )
+                .when(iam, |buttons| {
+                    buttons.child(
+                        super::button(
+                            "aws-login",
+                            if form.signing_in {
+                                "Signing in…"
+                            } else {
+                                "SSO login"
+                            },
+                            theme,
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.sign_in_sso(cx))),
+                    )
+                }),
+            theme,
+        );
         let tls_choice = div()
             .flex()
             .items_center()
@@ -870,7 +1045,7 @@ impl DbUi {
                 .child(
                     div()
                         .id("modal-sheet")
-                        .w(metrics::scaled(420.))
+                        .w(metrics::scaled(500.)).max_w(gpui::relative(0.94))
                         // With the tunnel's fields open the sheet is taller than
                         // a small window. The fields scroll; the buttons stay.
                         .max_h(gpui::relative(0.92))
@@ -897,17 +1072,23 @@ impl DbUi {
                                 .pb_3()
                                 .child(div().text_size(metrics::scaled(15.)).child(title))
                                 .child(driver_choice)
+                                .when(!engine.is_file_based(),|sheet| sheet.child(auth_choice))
                                 .children(rows)
                                 .child(environment_choice)
                                 // A local file has no transport to encrypt, and no
                                 // server to tunnel to.
-                                .when(!engine.is_file_based(), |sheet| {
+                                .when(!engine.is_file_based() && !iam, |sheet| {
                                     sheet.child(tls_choice).child(ssh_choice).children(ssh_rows)
                                 })
                                 .child(read_only_choice)
                                 .child(caption(
-                                    "Passwords are kept in the system keychain, never in the \
-                                 connections file.",
+                                    if iam {
+                                        "Verified TLS · Use your RDS endpoint and AWS CLI v2 profile. Choose the RDS CA bundle if needed."
+                                    } else if form.tls()==TlsMode::Require && !engine.is_file_based() {
+                                        "Required encrypts traffic. Choose Verify host to check the server certificate."
+                                    } else {
+                                        "Passwords are kept in the system keychain when available."
+                                    },
                                     theme,
                                 )),
                         )
@@ -1129,4 +1310,51 @@ fn render_field_text(input: &TextInput, field: Field, focused: bool, theme: &The
         .child(text_input::caret_element(caret_color, px(16.)))
         .child(mask(after))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod iam_tests {
+    use super::*;
+
+    #[test]
+    fn iam_and_file_profiles_never_carry_a_password_or_downgrade_tls() {
+        for driver in [Driver::Postgres, Driver::MySql] {
+            let mut form = ConnectionForm::for_driver(driver);
+            form.set_text(Field::Password, "discarded");
+            form.set_iam(true);
+            assert!(!form.shows(Field::Password));
+            assert!(form.shows(Field::CaPath));
+            assert!(form.shows(Field::Region));
+            form.set_text(Field::Region, "ap-northeast-2");
+            form.set_text(
+                Field::Host,
+                "example.cluster-123.ap-northeast-2.rds.amazonaws.com",
+            );
+            form.set_text(Field::CaPath, "/testing/ca.pem");
+            form.set_tls(TlsMode::Disable);
+            form.toggle_ssh();
+            let config = form.to_config();
+            assert!(!config.uses_ssh());
+            assert!(config.password.is_empty());
+            assert!(config.validate().is_empty());
+            assert_eq!(config.tls, TlsMode::VerifyIdentity);
+            assert_eq!(config.iam.as_ref().unwrap().profile, "default");
+            assert_eq!(ConnectionForm::editing(config.clone()).to_config(), config);
+            form.set_driver(Driver::Sqlite);
+            let sqlite = form.to_config();
+            assert!(sqlite.password.is_empty());
+            assert!(sqlite.ca_path.is_empty());
+            assert!(sqlite.iam.is_none());
+        }
+    }
+
+    #[test]
+    fn choosing_iam_never_silently_bypasses_a_tunnel() {
+        let mut form = ConnectionForm::new();
+        form.toggle_ssh();
+        form.set_iam(true);
+        assert!(form.has_problem());
+        assert!(form.ssh_enabled());
+        assert!(!form.iam_enabled());
+    }
 }

@@ -159,7 +159,7 @@ impl<DB: SessionId> Sessions<DB> {
     /// fresh session as if the transaction were still there.
     pub(crate) async fn acquire_console(
         &self,
-        pool: &Pool<DB>,
+        pool: &crate::auth::ClientPool<DB>,
     ) -> Result<Lease<'_, DB>, ConsoleError> {
         let kept = self.console.lock().ok().and_then(|mut slot| slot.take());
         if let Some(mut idle) = kept {
@@ -183,7 +183,10 @@ impl<DB: SessionId> Sessions<DB> {
 
     /// A connection and its session id, from the cache if one is there and
     /// still good, otherwise fresh out of `pool`.
-    pub(crate) async fn acquire(&self, pool: &Pool<DB>) -> Result<Lease<'_, DB>, sqlx::Error> {
+    pub(crate) async fn acquire(
+        &self,
+        pool: &crate::auth::ClientPool<DB>,
+    ) -> Result<Lease<'_, DB>, sqlx::Error> {
         loop {
             let Some(mut idle) = self.idle.lock().ok().and_then(|mut idle| idle.pop()) else {
                 break;
@@ -207,10 +210,19 @@ impl<DB: SessionId> Sessions<DB> {
     }
 
     /// A connection straight out of `pool`, with its session id learned.
-    async fn fresh(&self, pool: &Pool<DB>) -> Result<Lease<'_, DB>, sqlx::Error> {
+    async fn fresh(
+        &self,
+        pool: &crate::auth::ClientPool<DB>,
+    ) -> Result<Lease<'_, DB>, sqlx::Error> {
         // Detached rather than held: the pool's own capacity stays for the
         // untracked calls, and this one is ours to keep or close.
-        let mut conn = pool.acquire().await?.detach();
+        let mut conn = pool
+            .ready()
+            .await
+            .map_err(|e| sqlx::Error::Configuration(Box::new(e)))?
+            .acquire()
+            .await?
+            .detach();
         let session = DB::session_id(&mut conn).await?;
         Ok(Lease {
             conn: Some(conn),
@@ -273,11 +285,15 @@ impl<DB: SessionId> Lease<'_, DB> {
     /// Not stopped when the stop would cost an open transaction; then the
     /// rest is read and thrown away. `false` when the connection did not come
     /// back ready, and should be closed rather than kept.
-    pub(crate) async fn cut_short(&mut self, pool: &Pool<DB>) -> bool {
+    pub(crate) async fn cut_short(&mut self, pool: &crate::auth::ClientPool<DB>) -> bool {
         let in_transaction =
             self.console && self.home.console_transaction() != TransactionState::Idle;
         if !in_transaction || DB::STOP_KEEPS_TRANSACTION {
-            DB::stop_session(pool, self.session).await;
+            if let Ok(pool) = pool.ready().await {
+                DB::stop_session(pool, self.session).await;
+            } else if !in_transaction {
+                return false;
+            }
         }
         // The first wait ends at the stopped statement's error; the second
         // is a clean round trip. A stop that landed late, on the first ping

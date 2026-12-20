@@ -12,6 +12,7 @@
 pub mod catalog;
 pub mod connection;
 pub mod ddl;
+mod iam;
 pub mod params;
 pub mod query;
 pub mod sql_split;
@@ -24,6 +25,7 @@ pub use catalog::{
 };
 pub use connection::{ConnectionConfig, ConnectionId, Driver, Environment, SshConfig, TlsMode};
 pub use ddl::{ColumnSpec, Index};
+pub use iam::RdsIam;
 pub use query::{
     order_for, ColumnInfo, Page, QueryOutcome, QueryResult, QueryStats, ResultSet, Row,
     ServerSession, SortKey, TransactionState,

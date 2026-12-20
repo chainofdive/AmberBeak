@@ -17,6 +17,8 @@ const KEYCHAIN_SERVICE: &str = "com.chainofdive.duckdb.desktop";
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
+    #[error("Settings saved, but the system keychain could not store a password. Unlock the keychain and save again.")]
+    SecretUnavailable,
     #[error("Could not locate a configuration directory for this user")]
     NoConfigDir,
     #[error("Could not read {path}: {message}")]
@@ -240,6 +242,10 @@ pub fn load(path: &Path) -> Result<Vec<ConnectionConfig>, StoreError> {
 
     for config in &mut configs {
         for secret in Secret::ALL {
+            if secret == Secret::Database && config.iam.is_some() {
+                config.password.clear();
+                continue;
+            }
             let value = match load_secret(config.id, secret) {
                 Ok(password) => {
                     set_secret_unread(config.id, secret, false);
@@ -295,9 +301,14 @@ pub fn save(path: &Path, configs: &[ConnectionConfig]) -> Result<(), StoreError>
     // makes permanent.
     write_atomic(path, &text)?;
 
+    let mut secret_failed = false;
     for config in configs {
         for secret in Secret::ALL {
-            let value = secret.field(config);
+            let value = if secret == Secret::Database && config.iam.is_some() {
+                ""
+            } else {
+                secret.field(config)
+            };
             match password_sync(value, secret_unread(config.id, secret)) {
                 PasswordSync::Keep => {}
                 PasswordSync::Delete => {
@@ -309,13 +320,19 @@ pub fn save(path: &Path, configs: &[ConnectionConfig]) -> Result<(), StoreError>
                     // our own gap.
                     if store_secret(config.id, secret, value).is_ok() {
                         set_secret_unread(config.id, secret, false);
+                    } else {
+                        secret_failed = true;
                     }
                 }
             }
         }
     }
 
-    Ok(())
+    if secret_failed {
+        Err(StoreError::SecretUnavailable)
+    } else {
+        Ok(())
+    }
 }
 
 /// What [`save`] should do with the keychain secret for one connection.
@@ -485,7 +502,23 @@ fn delete_password_at(connections: &Path, id: ConnectionId) -> bool {
 }
 
 fn secret_entry(id: ConnectionId, secret: Secret) -> keyring::Result<Entry> {
-    Entry::new(KEYCHAIN_SERVICE, &secret.account(id))
+    Entry::new(&keychain_service(), &secret.account(id))
+}
+
+/// A test run or a second profile must never overwrite the password of an
+/// unrelated connection that happens to have the same numeric id.
+fn keychain_service() -> String {
+    if cfg!(test) {
+        return format!("{KEYCHAIN_SERVICE}.tests.{}", std::process::id());
+    }
+    if let Some(dir) = std::env::var_os(CONFIG_DIR_VAR).filter(|dir| !dir.is_empty()) {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hasher = DefaultHasher::new();
+        let path = PathBuf::from(dir);
+        std::path::absolute(&path).unwrap_or(path).hash(&mut hasher);
+        return format!("{KEYCHAIN_SERVICE}.profile.{:016x}", hasher.finish());
+    }
+    KEYCHAIN_SERVICE.into()
 }
 
 #[cfg(test)]
@@ -546,8 +579,14 @@ mod tests {
         let id = config.id;
 
         // Keychain may be unavailable in some CI sandboxes; still verify JSON.
+        assert_ne!(keychain_service(), KEYCHAIN_SERVICE);
         let keychain_ok = store_password(id, &config.password).is_ok();
-        save(&path, std::slice::from_ref(&config)).unwrap();
+        let saved = save(&path, std::slice::from_ref(&config));
+        if keychain_ok {
+            saved.unwrap();
+        } else {
+            assert!(matches!(saved, Err(StoreError::SecretUnavailable)));
+        }
 
         let raw = std::fs::read_to_string(&path).unwrap();
         assert!(!raw.contains("hunter2"), "passwords must not reach disk");
@@ -761,4 +800,33 @@ mod tests {
         let ids: BTreeSet<ConnectionId> = configs.iter().map(|config| config.id).collect();
         assert_eq!(ids.len(), configs.len(), "an id was handed out twice");
     }
+}
+
+#[cfg(test)]
+#[test]
+fn iam_settings_do_not_store_or_restore_a_database_secret() {
+    use dbui_domain::{Driver, RdsIam, TlsMode};
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("connections.json");
+    let mut config = ConnectionConfig::new(Driver::MySql);
+    config.iam = Some(RdsIam {
+        profile: "example".into(),
+        region: "us-west-2".into(),
+    });
+    config.host = "example.cluster-123.us-west-2.rds.amazonaws.com".into();
+    config.password = "do-not-persist".into();
+    config.tls = TlsMode::VerifyIdentity;
+    config.ca_path = "bundle.pem".into();
+    assert!(!format!("{config:?}").contains("do-not-persist"));
+    save(&path, std::slice::from_ref(&config)).unwrap();
+    assert!(!std::fs::read_to_string(&path)
+        .unwrap()
+        .contains("do-not-persist"));
+    if let Ok(secret) = load_password(config.id) {
+        assert!(secret.is_empty());
+    }
+    let mut loaded = load(&path).unwrap();
+    config.password.clear();
+    assert_eq!(loaded.pop().unwrap(), config);
+    delete_password(config.id);
 }

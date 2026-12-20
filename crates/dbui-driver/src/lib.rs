@@ -5,6 +5,8 @@
 //! `Arc<dyn DatabaseDriver>` and cannot tell Postgres from MySQL except by
 //! asking.
 
+mod auth;
+pub use auth::sso_login;
 mod error;
 mod mysql;
 mod port;
@@ -32,6 +34,17 @@ use std::sync::Arc;
 /// The only place in the codebase that names a concrete adapter. Everything
 /// downstream holds the trait object.
 pub async fn connect(config: &ConnectionConfig) -> Result<Arc<dyn DatabaseDriver>> {
+    if config.iam.is_some()
+        || config.tls == dbui_domain::TlsMode::VerifyIdentity
+        || !config.ca_path.is_empty()
+    {
+        if let Some(problem) = config.validate().first() {
+            return Err(DriverError::Connect {
+                address: config.name.clone(),
+                message: (*problem).into(),
+            });
+        }
+    }
     if config.uses_ssh() {
         return connect_through_ssh(config).await;
     }

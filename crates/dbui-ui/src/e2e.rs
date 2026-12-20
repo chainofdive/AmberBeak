@@ -214,14 +214,18 @@ fn switching_to_a_file_engine_does_not_carry_the_database_over(cx: &mut TestAppC
         assert_eq!(form.to_config().database, "");
 
         // Nor is a path a database name on the way back.
-        form.field_mut(5)
+        form.focus(Field::Database);
+        form.focused_input()
             .expect("database field")
             .set_text("/tmp/app.db");
         form.set_driver(Driver::Postgres);
         assert_eq!(form.to_config().database, "postgres");
 
         // Between two servers, a name the user typed is theirs to keep.
-        form.field_mut(5).expect("database field").set_text("shop");
+        form.focus(Field::Database);
+        form.focused_input()
+            .expect("database field")
+            .set_text("shop");
         form.set_driver(Driver::MySql);
         assert_eq!(form.to_config().database, "shop");
     });
@@ -371,7 +375,7 @@ fn a_long_file_path_pans_instead_of_widening_the_sheet(cx: &mut TestAppContext) 
     view.update(cx, |view, _| {
         let form = view.modal.as_mut().unwrap();
         assert_eq!(form.to_config().database, path);
-        let field = form.field_mut(5).unwrap();
+        let field = form.focused_input().expect("File has focus");
         let box_width = field.hit_bounds_slot().get().expect("painted").size.width;
         let text_width = gpui::px(path.chars().count() as f32 * crate::text_input::char_width());
         assert!(box_width < text_width, "the path is longer than the box");
