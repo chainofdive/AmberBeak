@@ -49,6 +49,11 @@ use gpui::{
 
 /// Open the window and run until it closes.
 pub fn run() {
+    #[cfg(feature = "startup-probe")]
+    let probe = std::env::var("DUCKDB_STARTUP_PROBE").as_deref() == Ok("1")
+        && std::env::var_os(store::CONFIG_DIR_VAR).is_some_and(|p| !p.is_empty());
+    #[cfg(not(feature = "startup-probe"))]
+    let probe = false;
     let runtime = match DbRuntime::new() {
         Ok(runtime) => runtime,
         // Nothing can work without it, and there is no window yet to say so in.
@@ -86,7 +91,9 @@ pub fn run() {
     }
 
     Application::new().run(move |cx: &mut App| {
-        cx.activate(true);
+        if !probe {
+            cx.activate(true);
+        }
         load_bundled_fonts(cx);
         // Bind before set_menus so the menu bar can show the key equivalents.
         cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
@@ -95,6 +102,7 @@ pub fn run() {
 
         let bounds = Bounds::centered(None, size(px(1200.), px(780.)), cx);
         let options = WindowOptions {
+            focus: !probe,
             app_id: Some("com.chainofdive.duckdb.desktop".into()),
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
@@ -123,7 +131,27 @@ pub fn run() {
             cx.new(|cx| {
                 let focus = cx.focus_handle();
                 window.focus(&focus);
-                window.activate_window();
+                if !probe {
+                    window.activate_window();
+                }
+                #[cfg(feature = "startup-probe")]
+                if probe {
+                    let target = focus.clone();
+                    // Observe the first frame callback with the keyboard focus
+                    // installed. Do not move the foreground between samples.
+                    window.on_next_frame(move |window, cx| {
+                        assert!(target.is_focused(window));
+                        eprintln!("DUCKDB_FRAME_READY");
+                        let timer = cx
+                            .background_executor()
+                            .timer(std::time::Duration::from_millis(30500));
+                        cx.spawn(async move |cx| {
+                            timer.await;
+                            cx.update(|cx| cx.quit()).ok();
+                        })
+                        .detach();
+                    });
+                }
 
                 let mut view = DbUi::new(runtime, workspace, focus);
                 view.apply_theme_id(&theme_id);

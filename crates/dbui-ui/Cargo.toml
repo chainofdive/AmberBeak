@@ -6,6 +6,10 @@ rust-version.workspace = true
 license.workspace = true
 description = "GPUI front-end: window, layout, and input handling."
 
+[features]
+# Optional timings emitted by scripts/bench-macos.py. Excluded from bundles.
+startup-probe = []
+
 # Note what is absent: no sqlx, no tokio, no dbui-driver. The UI reaches the
 # database only through dbui-app's use cases.
 [dependencies]

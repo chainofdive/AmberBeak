@@ -556,6 +556,6 @@ pub mod metrics {
     /// Bundled Geist Mono (same as edui) so columns line up without depending
     /// on a system install.
     pub const MONO_FONT: &str = "Geist Mono";
-    /// UI chrome uses the same family so the app reads as one type system.
-    pub const UI_FONT: &str = "Geist Mono";
+    /// Buttons, labels and the connection list use the platform's UI face.
+    pub const UI_FONT: &str = ".SystemUIFont";
 }
