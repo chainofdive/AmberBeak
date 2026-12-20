@@ -1,12 +1,20 @@
 #!/bin/bash
-# Render the original vector icon with the macOS image tools.
+# Render a complete macOS iconset without changing any source artwork.
 set -euo pipefail
 cd "$(dirname "$0")"
+icon="${1:-lagoon}"
+case "$icon" in
+  grid)   source_file=icons/Grid.svg ;;
+  lagoon) source_file=icons/Lagoon.svg ;;
+  prompt) source_file=icons/Prompt.png ;;
+  *) echo "Choose grid, lagoon or prompt." >&2; exit 2 ;;
+esac
 dir="$(mktemp -d)"
 trap 'rm -rf "$dir"' EXIT
 setdir="$dir/DuckDB.iconset"
-mkdir "$setdir"
-sips -s format png DuckDB.svg --out "$dir/master.png" >/dev/null
+dest="../build/icons"
+mkdir -p "$setdir" "$dest"
+sips -s format png -Z 1024 "$source_file" --out "$dir/master.png" >/dev/null
 for size in 16 32 128 256 512; do
   for scale in 1 2; do
     suffix=""
@@ -15,4 +23,7 @@ for size in 16 32 128 256 512; do
       --out "$setdir/icon_${size}x${size}${suffix}.png" >/dev/null
   done
 done
-iconutil -c icns -o DuckDB.icns "$setdir"
+iconutil -c icns -o "$dest/$icon.icns" "$setdir"
+for size in 32 128 256; do
+  cp "$setdir/icon_${size}x${size}.png" "$dest/$icon-$size.png"
+done

@@ -1,3 +1,5 @@
+<img src="packaging/icons/Lagoon.svg" alt="DuckDB desktop icon" width="112">
+
 # DuckDB
 
 An independent desktop client for **PostgreSQL, MySQL and SQLite**, built with Rust and GPUI. This is a community fork of [JosueRhea/dbui](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e). It is unaffiliated with the [DuckDB analytical database](https://duckdb.org/) and does not open its database files.

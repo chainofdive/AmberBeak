@@ -8,6 +8,7 @@ RES := $(APP)/Contents/Resources
 BIN := $(APP)/Contents/MacOS/DuckDB
 BUNDLE_ID := com.chainofdive.duckdb.desktop
 SIGN_ID ?= -
+ICON ?= lagoon
 ARCH := $(shell uname -m)
 ZIP := build/DuckDB-$(VERSION)-macos-$(ARCH).zip
 
@@ -30,14 +31,20 @@ lint:
 	cargo clippy --workspace --all-targets --locked
 
 icon:
-	packaging/icon.sh
+	packaging/icon.sh "$(ICON)"
 
 bundle: build
 	test "$$(uname -s)" = Darwin
 	mkdir -p "$(APP)/Contents/MacOS" "$(RES)"
 	sed 's/__VERSION__/$(VERSION)/g' packaging/Info.plist.in >"$(APP)/Contents/Info.plist"
 	install -m 755 "$(CARGO_TARGET_DIR)/release/duckdb-desktop" "$(BIN)"
-	cp packaging/DuckDB.icns LICENSE "$(RES)/"
+ifeq ($(ICON),lagoon)
+	cp packaging/DuckDB.icns "$(RES)/DuckDB.icns"
+else
+	packaging/icon.sh "$(ICON)"
+	cp "build/icons/$(ICON).icns" "$(RES)/DuckDB.icns"
+endif
+	cp LICENSE "$(RES)/"
 	cp crates/dbui-ui/assets/fonts/OFL.txt "$(RES)/GeistMono-OFL.txt"
 	codesign --force --options runtime --identifier "$(BUNDLE_ID)" --sign "$(SIGN_ID)" "$(APP)"
 	$(MAKE) verify

@@ -6,7 +6,16 @@ Run tests against isolated PostgreSQL and MySQL instances as described in the [R
 
 1. Run `make bundle` to build for the current CPU. This installs no certificates and leaves the application in `build/DuckDB.app`. The default signature is ad hoc. Keychain access may require approval again after a rebuild.
 2. Run `make verify` to check the property list, identity and signature. Launch with `open build/DuckDB.app`.
-3. Run `make zip-app` for a local archive and SHA-256 checksum. The command never publishes or uploads anything. `make icon` regenerates the icon from its source SVG.
+3. Run `make zip-app` for a local archive and SHA-256 checksum. The command never publishes or uploads anything.
+
+### App icons
+
+| Grid | Lagoon (default) | Prompt |
+|:---:|:---:|:---:|
+| <img src="packaging/icons/Grid.svg" width="104" alt="Grid and terminal"> | <img src="packaging/icons/Lagoon.svg" width="104" alt="Duck on a database"> | <img src="packaging/icons/Prompt.png" width="104" alt="Duck with terminal prompt"> |
+| `make bundle ICON=grid` | `make bundle` | `make bundle ICON=prompt` |
+
+The build selects the icon before signing. Run `make icon ICON=lagoon` to regenerate the ICNS file under `build/icons`. The bundled default is a copy of that file. Grid and Lagoon are SVG designs. Prompt is an AI-generated alternative.
 
 Use the app identifier `com.chainofdive.duckdb.desktop`. Keep settings and credentials separate from dbui and the independent DuckDB engine. Removing the application bundle leaves user data intact.
 
