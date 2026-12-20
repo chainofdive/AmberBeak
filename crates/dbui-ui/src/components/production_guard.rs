@@ -23,6 +23,11 @@ pub enum GuardedWrite {
     Commit { changes: usize },
     /// Statements from the SQL editor, at least one of which writes.
     Statements(Vec<String>),
+    /// A structure preview tied to the connection on which it was reviewed.
+    Schema {
+        target: dbui_app::domain::ConnectionId,
+        statements: Vec<String>,
+    },
     /// A file of statements, from Run SQL File.
     Script {
         name: String,
@@ -46,6 +51,14 @@ impl ProductionGuard {
             GuardedWrite::Commit { changes } => format!(
                 "{changes} staged change{} will be committed.",
                 if *changes == 1 { "" } else { "s" }
+            ),
+            GuardedWrite::Schema { statements, .. } => format!(
+                "Change the schema with {} statement(s). {}",
+                statements.len(),
+                statements
+                    .first()
+                    .map(|s| first_line(s))
+                    .unwrap_or_default()
             ),
             GuardedWrite::Script { name, statements } => format!(
                 "{name}: {} statement{}, run in order.",
@@ -72,7 +85,9 @@ impl ProductionGuard {
     pub fn confirm_label(&self) -> &'static str {
         match self.write {
             GuardedWrite::Commit { .. } => "Commit to Production",
-            GuardedWrite::Statements(_) | GuardedWrite::Script { .. } => "Run on Production",
+            GuardedWrite::Schema { .. }
+            | GuardedWrite::Statements(_)
+            | GuardedWrite::Script { .. } => "Run on Production",
         }
     }
 }
@@ -225,6 +240,21 @@ impl DbUi {
         };
         self.production_confirmed = true;
         match guard.write {
+            GuardedWrite::Schema { target, statements } => {
+                let same = self.workspace.active_id() == Some(target)
+                    && self
+                        .active_driver_kind()
+                        .and_then(|driver| self.schema_sheet.as_ref()?.statements(driver).ok())
+                        .as_ref()
+                        == Some(&statements);
+                if same {
+                    self.run_schema_sheet(cx);
+                } else {
+                    self.status = crate::root::Status::error(
+                        "Connection or SQL changed. Review the preview again.",
+                    );
+                }
+            }
             GuardedWrite::Commit { .. } => self.save_pending_edits(cx),
             GuardedWrite::Statements(statements) => self.dispatch_statements(statements, cx),
             GuardedWrite::Script { name, statements } => self.run_script(name, statements, cx),

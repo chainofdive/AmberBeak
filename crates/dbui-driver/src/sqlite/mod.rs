@@ -316,6 +316,39 @@ impl DatabaseDriver for SqliteDriver {
         .await
     }
 
+    async fn apply_ddl(&self, statements: &[String]) -> Result<usize> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DriverError::query("BEGIN", &e))?;
+        for (i, sql) in statements.iter().enumerate() {
+            if let Err(error) = sqlx::query(AssertSqlSafe(sql.clone()))
+                .persistent(false)
+                .execute(&mut *tx)
+                .await
+            {
+                tx.rollback()
+                    .await
+                    .map_err(|e| DriverError::query("ROLLBACK", &e))?;
+                return Err(DriverError::Schema {
+                    statement: sql.clone(),
+                    completed: 0,
+                    message: format!(
+                        "Statement {} of {} failed. Rolled back the schema change. {}",
+                        i + 1,
+                        statements.len(),
+                        DriverError::query(sql, &error)
+                    ),
+                });
+            }
+        }
+        tx.commit()
+            .await
+            .map_err(|e| DriverError::query("COMMIT", &e))?;
+        Ok(statements.len())
+    }
+
     async fn apply_changes(&self, table: &TableRef, batch: &RowBatch) -> Result<u64> {
         if batch.is_empty() {
             return Ok(0);

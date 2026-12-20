@@ -2054,3 +2054,26 @@ both_engines!(
         other.close().await;
     }
 );
+
+both_engines!(
+    schema_failure_reports_the_applied_prefix,
+    |fx: Fixture| async move {
+        let table = fx.people();
+        let name = table.quoted(fx.driver());
+        let add = format!("ALTER TABLE {name} ADD COLUMN added_once INT");
+        let skipped = format!("ALTER TABLE {name} ADD COLUMN should_not_run INT");
+        let err = fx
+            .apply_ddl(&[add.clone(), add.clone(), skipped])
+            .await
+            .unwrap_err();
+        let applied = usize::from(fx.driver() == Driver::MySql);
+        assert!(
+            matches!(err,DriverError::Schema{completed,..} if completed==applied),
+            "{err}"
+        );
+        assert_eq!(err.statement(), Some(add.as_str()));
+        let columns = fx.columns(&table).await.unwrap();
+        assert_eq!(columns.iter().any(|c| c.name == "added_once"), applied == 1);
+        assert!(!columns.iter().any(|c| c.name == "should_not_run"));
+    }
+);

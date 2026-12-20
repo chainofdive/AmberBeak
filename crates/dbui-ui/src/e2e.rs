@@ -11699,3 +11699,28 @@ fn exact_count_is_opt_in_and_does_not_replace_the_loaded_page(cx: &mut TestAppCo
         assert_eq!(grid_column(ui, 1), ["Ada"]);
     });
 }
+
+#[gpui::test]
+fn production_ddl_previews_again_before_execution(cx: &mut TestAppContext) {
+    let (view, cx, db) = open_connected(cx, "production-schema");
+    open_members_structure(&view, cx);
+    view.update(cx, |view, cx| {
+        tag_production(view);
+        view.add_column_sheet(cx);
+    });
+    cx.simulate_keystrokes(&typing("reviewed"));
+    cx.simulate_keystrokes("tab");
+    cx.simulate_keystrokes(&typing("TEXT"));
+    cx.simulate_keystrokes("enter");
+    view.update(cx, |view, _| assert!(view.production_guard.is_some()));
+    cx.simulate_keystrokes("escape");
+    view.update(cx, |view, _| {
+        assert!(view.production_guard.is_none());
+        assert!(view.schema_sheet.is_some());
+    });
+    let count = "SELECT count(*) FROM pragma_table_info('members') WHERE name='reviewed'";
+    assert_eq!(read_back(&db.path, count)[0][0], "0");
+    cx.simulate_keystrokes("enter enter");
+    settle_sheet(&view, cx);
+    assert_eq!(read_back(&db.path, count)[0][0], "1");
+}

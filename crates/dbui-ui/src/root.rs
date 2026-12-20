@@ -6278,7 +6278,7 @@ impl DbUi {
 
         // The structure sheet is modal the same way: a DDL statement is not
         // something to be set off from underneath it.
-        if self.schema_sheet.is_some() {
+        if self.schema_sheet.is_some() && self.production_guard.is_none() {
             self.handle_schema_sheet_key(keystroke, cx);
             return;
         }
@@ -7583,8 +7583,8 @@ impl Render for DbUi {
             .children(er_diagram)
             .children(param_sheet)
             .children(activity)
-            .children(production_guard)
             .children(schema_sheet)
+            .children(production_guard)
             // Over everything: it is the pointer's, and the pointer can be
             // anywhere.
             .children(drag_ghost)

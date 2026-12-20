@@ -24,6 +24,13 @@ pub enum DriverError {
     #[error("Could not read the database catalog: {0}")]
     Catalog(String),
 
+    #[error("{message}")]
+    Schema {
+        statement: String,
+        completed: usize,
+        message: String,
+    },
+
     #[error("Conflict · {0} · No changes saved")]
     Conflict(String),
 
@@ -84,6 +91,7 @@ impl DriverError {
     pub fn statement(&self) -> Option<&str> {
         match self {
             DriverError::Query { statement, .. }
+            | DriverError::Schema { statement, .. }
             | DriverError::Cancelled { statement }
             | DriverError::TransactionLost { statement }
             | DriverError::TimedOut { statement, .. } => Some(statement),

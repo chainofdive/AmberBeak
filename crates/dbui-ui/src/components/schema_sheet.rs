@@ -64,6 +64,9 @@ pub(crate) struct SchemaSheet {
     /// Which text field has the keyboard, counting every field in order.
     pub focused: usize,
     pub running: bool,
+    /// Do not resend already committed DDL after a partial failure.
+    pub needs_review: bool,
+    pub connection: Option<dbui_app::domain::ConnectionId>,
     pub error: Option<String>,
 }
 
@@ -106,6 +109,8 @@ impl SchemaSheet {
             new_columns,
             focused: 0,
             running: false,
+            needs_review: false,
+            connection: None,
             error: None,
         }
     }
@@ -216,7 +221,9 @@ impl DbUi {
         if self.refuse_if_read_only("Changing a table", cx) {
             return;
         }
-        self.schema_sheet = Some(SchemaSheet::new(table, kind));
+        let mut sheet = SchemaSheet::new(table, kind);
+        sheet.connection = self.workspace.active_id();
+        self.schema_sheet = Some(sheet);
         cx.notify();
     }
 
@@ -282,6 +289,9 @@ impl DbUi {
     }
 
     pub(crate) fn close_schema_sheet(&mut self, cx: &mut Context<Self>) {
+        if self.schema_sheet.as_ref().is_some_and(|s| s.running) {
+            return;
+        }
         self.schema_sheet = None;
         cx.notify();
     }
@@ -295,10 +305,14 @@ impl DbUi {
         ) else {
             return;
         };
+        let owner = self.workspace.active_id();
         let task = commands::fetch_indexes(&self.runtime, driver, table);
         cx.spawn(async move |this, cx| {
             let landed = task.await;
             this.update(cx, |this, cx| {
+                if this.workspace.active_id() != owner {
+                    return;
+                }
                 if let Some(WorkspaceTab::Table { indexes, .. }) = this.tabs.get_mut(tab_id) {
                     // A table the engine will not list indexes for still
                     // shows its columns; the index list just says none.
@@ -329,9 +343,17 @@ impl DbUi {
         let Some(sheet) = self.schema_sheet.as_mut() else {
             return;
         };
-        if sheet.running {
+        if sheet.running || sheet.needs_review {
             return;
         }
+        let Some(target) = sheet
+            .connection
+            .filter(|id| self.workspace.active_id() == Some(*id))
+        else {
+            sheet.error = Some("Connection changed. Reopen the structure editor.".into());
+            cx.notify();
+            return;
+        };
         let statements = match sheet.statements(driver.driver()) {
             Ok(statements) => statements,
             Err(problem) => {
@@ -340,6 +362,22 @@ impl DbUi {
                 return;
             }
         };
+        if statements.is_empty() {
+            return;
+        }
+        if self.hold_for_production(
+            super::production_guard::GuardedWrite::Schema {
+                target,
+                statements: statements.clone(),
+            },
+            cx,
+        ) {
+            return;
+        }
+        let Some(sheet) = self.schema_sheet.as_mut() else {
+            return;
+        };
+        let changed = sheet.table.clone();
         sheet.running = true;
         sheet.error = None;
         let created = matches!(sheet.kind, SheetKind::CreateTable)
@@ -351,7 +389,13 @@ impl DbUi {
         let task = commands::run_ddl(&self.runtime, driver, statements);
         cx.spawn(async move |this, cx| {
             let landed = task.await;
-            this.update(cx, |this, cx| match landed {
+            this.update(cx, |this, cx| {
+                if this.workspace.active_id()!=Some(target) {
+                    this.schema_sheet=None;
+                    this.status=Status::info("Connection changed. Refresh the original structure to check the result.");
+                    cx.notify(); return;
+                }
+                match landed {
                 Some(Ok(_)) => {
                     this.schema_sheet = None;
                     this.status = Status::info(format!("Done: {}", title.to_lowercase()));
@@ -363,15 +407,23 @@ impl DbUi {
                             this.set_table_pane(TablePane::Structure, cx);
                         }
                         None => {
-                            this.refresh_result(cx);
-                            this.load_indexes(cx);
+                            if this.structure_table().as_ref()==Some(&changed) {
+                                this.load_active_table(cx);
+                                this.load_indexes(cx);
+                            }
                         }
                     }
                 }
                 Some(Err(error)) => {
                     if let Some(sheet) = this.schema_sheet.as_mut() {
                         sheet.running = false;
+                        sheet.needs_review=matches!(&error,dbui_app::DriverError::Schema{completed,..} if *completed>0);
                         sheet.error = Some(error.to_string());
+                    }
+                    this.refresh_catalog_quietly(cx);
+                    if this.structure_table().as_ref()==Some(&changed) {
+                        this.load_active_table(cx);
+                        this.load_indexes(cx);
                     }
                     this.status = Status::error(error.to_string());
                     cx.notify();
@@ -379,8 +431,12 @@ impl DbUi {
                 None => {
                     if let Some(sheet) = this.schema_sheet.as_mut() {
                         sheet.running = false;
+                        sheet.needs_review=true;
+                        sheet.error=Some("Unknown result. Reopen and check the table before retrying.".into());
                     }
+                    this.refresh_catalog_quietly(cx);
                     cx.notify();
+                }
                 }
             })
             .ok();
@@ -421,7 +477,7 @@ impl DbUi {
             }
             _ => {}
         }
-        if sheet.running {
+        if sheet.running || sheet.needs_review {
             return;
         }
         let focused = sheet.focused;
@@ -439,7 +495,9 @@ impl DbUi {
         let driver = self.active_driver_kind().unwrap_or(Driver::Postgres);
         let preview = sheet.statements(driver);
         let destructive = sheet.is_destructive();
-        let can_run = preview.is_ok() && !sheet.running;
+        let can_run = preview.as_ref().is_ok_and(|sql| !sql.is_empty())
+            && !sheet.running
+            && !sheet.needs_review;
 
         let labelled = |label: &'static str, field: AnyElement| {
             div()
@@ -729,6 +787,8 @@ impl DbUi {
                             )
                             .children(body)
                             .child(caption("SQL", theme))
+                            .when(driver==Driver::MySql,|sheet|sheet.child(div().text_size(metrics::text_size_small())
+                                .text_color(theme.warning).child("MySQL commits DDL immediately. Earlier statements can remain applied.")))
                             .child(
                                 div()
                                     .p_2()
@@ -757,7 +817,7 @@ impl DbUi {
                                     .flex()
                                     .justify_end()
                                     .gap_2()
-                                    .child(button("sheet-cancel", "Cancel", theme, false).on_click(
+                                    .child(button("sheet-cancel", if sheet.needs_review {"Close"} else {"Cancel"}, theme, false).on_click(
                                         cx.listener(|this, _, _, cx| this.close_schema_sheet(cx)),
                                     ))
                                     .child(run),

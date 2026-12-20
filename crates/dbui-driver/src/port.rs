@@ -92,6 +92,21 @@ pub trait DatabaseDriver: Send + Sync {
         }
     }
 
+    /// Apply the exact preview. MySQL DDL can commit after each statement.
+    /// The PostgreSQL and SQLite adapters use one transaction instead.
+    async fn apply_ddl(&self, statements: &[String]) -> Result<usize> {
+        for (i, sql) in statements.iter().enumerate() {
+            if let Err(error) = self.execute(sql).await {
+                return Err(DriverError::Schema {
+                    statement:sql.clone(),
+                    completed:i,
+                    message:format!("Statement {} of {} failed. {i} completed before the error. Check the refreshed schema before retrying. {error}",i+1,statements.len())
+                });
+            }
+        }
+        Ok(statements.len())
+    }
+
     /// Every client connection to the server, for the activity panel.
     async fn server_sessions(&self) -> Result<Vec<ServerSession>> {
         Err(DriverError::message(

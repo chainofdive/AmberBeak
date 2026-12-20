@@ -542,23 +542,20 @@ pub fn fetch_definition(
     runtime.spawn(async move { driver.definition(&object).await })
 }
 
-/// Run the statements a structure change is made of, in order, stopping at
-/// the first that fails. Resolves to how many ran.
-///
-/// Not in a transaction: MySQL commits DDL implicitly, so wrapping it would
-/// promise an all-or-nothing that one of the three engines cannot keep. A
-/// change is usually one statement anyway; when it is several, the error
-/// says which one stopped it.
+/// Submit the preview to the adapter with the appropriate DDL semantics.
 pub fn run_ddl(
     runtime: &DbRuntime,
     driver: Arc<dyn DatabaseDriver>,
     statements: Vec<String>,
 ) -> Task<Outcome<usize>> {
     runtime.spawn(async move {
-        for sql in &statements {
-            driver.execute(sql).await?;
+        if driver.editor_transaction() != dbui_domain::TransactionState::Idle {
+            return Err(DriverError::message(
+                "",
+                "Finish the SQL editor transaction before changing the schema.",
+            ));
         }
-        Ok(statements.len())
+        driver.apply_ddl(&statements).await
     })
 }
 
