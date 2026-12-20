@@ -23,6 +23,8 @@ mod highlight;
 mod ime;
 mod json_format;
 mod markdown;
+#[cfg(feature = "startup-probe")]
+mod probe;
 mod root;
 mod row_export;
 mod sql_complete;
@@ -54,6 +56,9 @@ pub fn run() {
         && std::env::var_os(store::CONFIG_DIR_VAR).is_some_and(|p| !p.is_empty());
     #[cfg(not(feature = "startup-probe"))]
     let probe = false;
+    // The grid benchmark needs a visible display link. An idle startup
+    // benchmark can run unfocused without taking over the desktop.
+    let activate = !probe || std::env::var_os("DUCKDB_GRID_PROBE").is_some();
     let runtime = match DbRuntime::new() {
         Ok(runtime) => runtime,
         // Nothing can work without it, and there is no window yet to say so in.
@@ -91,7 +96,7 @@ pub fn run() {
     }
 
     Application::new().run(move |cx: &mut App| {
-        if !probe {
+        if activate {
             cx.activate(true);
         }
         load_bundled_fonts(cx);
@@ -102,7 +107,7 @@ pub fn run() {
 
         let bounds = Bounds::centered(None, size(px(1200.), px(780.)), cx);
         let options = WindowOptions {
-            focus: !probe,
+            focus: activate,
             app_id: Some("com.chainofdive.duckdb.desktop".into()),
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
@@ -131,26 +136,14 @@ pub fn run() {
             cx.new(|cx| {
                 let focus = cx.focus_handle();
                 window.focus(&focus);
-                if !probe {
+                if activate {
                     window.activate_window();
                 }
                 #[cfg(feature = "startup-probe")]
                 if probe {
                     let target = focus.clone();
-                    // Observe the first frame callback with the keyboard focus
-                    // installed. Do not move the foreground between samples.
-                    window.on_next_frame(move |window, cx| {
-                        assert!(target.is_focused(window));
-                        eprintln!("DUCKDB_FRAME_READY");
-                        let timer = cx
-                            .background_executor()
-                            .timer(std::time::Duration::from_millis(30500));
-                        cx.spawn(async move |cx| {
-                            timer.await;
-                            cx.update(|cx| cx.quit()).ok();
-                        })
-                        .detach();
-                    });
+                    let root = cx.entity();
+                    window.on_next_frame(move |window, cx| probe::start(target, root, window, cx));
                 }
 
                 let mut view = DbUi::new(runtime, workspace, focus);

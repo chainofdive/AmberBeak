@@ -19,6 +19,7 @@ def sample(binary):
     with tempfile.TemporaryDirectory(prefix="duckdb-startup-") as scratch:
         env = dict(os.environ, DUCKDB_DESKTOP_CONFIG_DIR=scratch,
                    DUCKDB_STARTUP_PROBE="1")
+        env.pop("DUCKDB_GRID_PROBE", None)
         before = time.perf_counter()
         with subprocess.Popen([binary], stderr=subprocess.PIPE, env=env, bufsize=0) as process:
             try:
