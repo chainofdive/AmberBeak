@@ -136,6 +136,46 @@ impl<W: std::io::Write> ExportWriter<W> {
                 .collect(),
             None => (0..columns.len()).collect(),
         });
+        if self.format == RowFormat::Csv {
+            // CSV does not need structured values or a clone of every cell.
+            if !self.started {
+                self.out.write_all(
+                    csv_line(picks.iter().map(|&i| columns[i].name.clone())).as_bytes(),
+                )?;
+                self.started = true;
+            }
+            for row in rows {
+                for (index, &i) in picks.iter().enumerate() {
+                    if index != 0 {
+                        self.out.write_all(b",")?;
+                    }
+                    let value = row.get(i).unwrap_or(&Value::Null);
+                    let owned;
+                    let text = match value {
+                        Value::Null => "",
+                        Value::Text(s)
+                        | Value::Decimal(s)
+                        | Value::Json(s)
+                        | Value::Temporal(s)
+                        | Value::Uuid(s) => s.as_str(),
+                        _ => {
+                            owned = value.to_text();
+                            &owned
+                        }
+                    };
+                    if text.contains([',', '"', '\n', '\r']) {
+                        self.out.write_all(b"\"")?;
+                        self.out.write_all(text.replace('"', "\"\"").as_bytes())?;
+                        self.out.write_all(b"\"")?;
+                    } else {
+                        self.out.write_all(text.as_bytes())?;
+                    }
+                }
+                self.out.write_all(b"\n")?;
+            }
+            self.rows += rows.len() as u64;
+            return Ok(());
+        }
         let columns: Vec<ColumnInfo> = picks.iter().map(|&at| columns[at].clone()).collect();
         let rows: Vec<Vec<Value>> = rows
             .iter()
@@ -150,16 +190,7 @@ impl<W: std::io::Write> ExportWriter<W> {
         let first = !self.started;
         self.started = true;
         match self.format {
-            RowFormat::Csv => {
-                if first {
-                    self.out
-                        .write_all(csv_line(columns.iter().map(|c| c.name.clone())).as_bytes())?;
-                }
-                for row in &rows {
-                    self.out
-                        .write_all(csv_line(row.iter().map(cell_text)).as_bytes())?;
-                }
-            }
+            RowFormat::Csv => unreachable!("handled before projecting rows"),
             RowFormat::Tsv => {
                 let text = tsv(&columns, &rows);
                 // The header is the first line of every page's rendering;

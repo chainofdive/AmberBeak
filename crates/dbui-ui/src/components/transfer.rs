@@ -14,29 +14,70 @@ use crate::root::{DbUi, Status};
 use crate::row_export::{self, ExportWriter, RowFormat};
 use crate::tabs::WorkspaceTab;
 use dbui_app::commands;
-use dbui_app::domain::{ColumnInfo, Value};
+use dbui_app::domain::{self, ColumnInfo, Driver, TableRef, Value};
 use gpui::{Context, PathPromptOptions};
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
+use tempfile::{NamedTempFile, TempPath};
 
-/// An export on its way to a file.
+/// Write next to the destination so an aborted export cannot destroy the
+/// previous file. The temporary file is removed on drop, including errors.
 struct FileSink {
-    writer: ExportWriter<BufWriter<File>>,
+    writer: Option<ExportWriter<BufWriter<File>>>,
+    temp: Option<TempPath>,
     path: PathBuf,
+}
+
+impl FileSink {
+    fn new(
+        path: &Path,
+        format: RowFormat,
+        driver: Driver,
+        table: Option<TableRef>,
+        shown: Option<Vec<String>>,
+    ) -> Result<Self, String> {
+        let dir = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let (file, temp) = NamedTempFile::new_in(dir)
+            .map_err(|e| format!("Could not create a file in {}: {e}", dir.display()))?
+            .into_parts();
+        Ok(Self {
+            writer: Some(ExportWriter::new(
+                BufWriter::new(file),
+                format,
+                driver,
+                table,
+                shown,
+            )),
+            temp: Some(temp),
+            path: path.to_path_buf(),
+        })
+    }
 }
 
 impl dbui_app::PageSink for FileSink {
     fn page(&mut self, columns: &[ColumnInfo], rows: Vec<Vec<Value>>) -> Result<(), String> {
         self.writer
+            .as_mut()
+            .ok_or("Export already finished")?
             .page(columns, &rows)
             .map_err(|error| format!("Could not write {}: {error}", self.path.display()))
     }
 
     fn finish(&mut self) -> Result<(), String> {
-        self.writer
+        let mut writer = self.writer.take().ok_or("Export already finished")?;
+        writer
             .finish()
-            .map_err(|error| format!("Could not write {}: {error}", self.path.display()))
+            .map_err(|e| format!("Could not finish {}: {e}", self.path.display()))?;
+        drop(writer);
+        self.temp
+            .take()
+            .ok_or("Export already finished")?
+            .persist(&self.path)
+            .map_err(|e| format!("Could not replace {}: {e}", self.path.display()))
     }
 }
 
@@ -70,6 +111,7 @@ impl DbUi {
                 return;
             }
         };
+        let before = self.export_source();
         let suggested = format!("{name}.{}", format.extension());
         let chosen = cx.prompt_for_new_path(&start_directory(), Some(&suggested));
         cx.spawn(async move |this, cx| {
@@ -77,8 +119,15 @@ impl DbUi {
             let Ok(Ok(Some(path))) = chosen.await else {
                 return;
             };
-            this.update(cx, |this, cx| this.export_to_path(path, format, cx))
-                .ok();
+            this.update(cx, |this, cx| {
+                if this.export_source() != before {
+                    this.status = Status::info("The active result changed. Choose Export again.");
+                    cx.notify();
+                    return;
+                }
+                this.export_to_path(path, format, cx)
+            })
+            .ok();
         })
         .detach();
     }
@@ -91,15 +140,6 @@ impl DbUi {
         format: RowFormat,
         cx: &mut Context<Self>,
     ) {
-        let file = match File::create(&path) {
-            Ok(file) => file,
-            Err(error) => {
-                self.status =
-                    Status::error(format!("Could not create {}: {error}", path.display()));
-                cx.notify();
-                return;
-            }
-        };
         let driver_kind = self
             .active_driver_kind()
             .unwrap_or(dbui_app::domain::Driver::Postgres);
@@ -115,18 +155,21 @@ impl DbUi {
                 .map(|(_, info)| info.name.clone())
                 .collect()
         });
-        let writer = ExportWriter::new(
-            BufWriter::new(file),
+        let sink = match FileSink::new(
+            &path,
             format,
             driver_kind,
             tab.table_ref().cloned(),
-            shown,
-        );
-        let sink = FileSink {
-            writer,
-            path: path.clone(),
+            tab.table_ref().and(shown),
+        ) {
+            Ok(sink) => sink,
+            Err(message) => {
+                self.status = Status::error(message);
+                cx.notify();
+                return;
+            }
         };
-
+        let mut capped = false;
         let task = match tab {
             WorkspaceTab::Table {
                 table,
@@ -152,27 +195,112 @@ impl DbUi {
                 let Some(view) = tab.result() else {
                     return;
                 };
-                // Cut off at the editor's cap: the file gets every row, read
-                // again from the server, not just the ones on screen.
-                if let (true, crate::root::ResultSource::Query { sql }, Some(driver)) = (
-                    view.set.truncated,
-                    &view.source,
-                    self.workspace.active_driver(),
-                ) {
-                    let task = commands::export_query(&self.runtime, driver, sql.clone(), sink);
-                    self.finish_export(path, task, cx);
-                    return;
-                }
-                commands::export_rows(
-                    &self.runtime,
-                    view.set.columns.clone(),
-                    view.set.rows.iter().map(|row| row.0.clone()).collect(),
-                    sink,
-                )
+                // A result can come from volatile SQL or a statement with
+                // side effects. Export always uses the displayed snapshot.
+                capped = view.set.truncated;
+                let shown = tab.display_columns();
+                let columns = shown.iter().map(|(_, col)| (*col).clone()).collect();
+                let rows = view
+                    .set
+                    .rows
+                    .iter()
+                    .map(|row| {
+                        shown
+                            .iter()
+                            .map(|(index, _)| row.0.get(*index).cloned().unwrap_or(Value::Null))
+                            .collect()
+                    })
+                    .collect();
+                commands::export_rows(&self.runtime, columns, rows, sink)
             }
         };
+        self.finish_export(path, task, capped, cx);
+    }
 
-        self.finish_export(path, task, cx);
+    fn export_source(
+        &self,
+    ) -> (
+        Option<domain::ConnectionId>,
+        Option<crate::tabs::TabId>,
+        Option<u64>,
+    ) {
+        (
+            self.workspace.active_id(),
+            self.tabs.active_id(),
+            self.tabs
+                .active()
+                .and_then(|tab| tab.result())
+                .map(|view| view.arrival),
+        )
+    }
+
+    fn csv_statement(&self) -> Result<String, &'static str> {
+        if self.editor_transaction() != domain::TransactionState::Idle {
+            return Err("Finish the editor transaction first. Run to CSV uses a separate session.");
+        }
+        let statements = self.resolve_run_sql().unwrap_or_default();
+        let [sql] = statements.as_slice() else {
+            return Err("Select a single query to run to CSV");
+        };
+        if domain::writes(sql)
+            || !matches!(
+                domain::statement::describe(sql).verb.as_str(),
+                "SELECT" | "WITH" | "VALUES" | "TABLE"
+            )
+        {
+            return Err("Run to CSV accepts a single read query");
+        }
+        if !domain::params::names(self.sql_dialect(), sql).is_empty() {
+            return Err("Replace named parameters before running to CSV");
+        }
+        Ok(sql.clone())
+    }
+
+    /// A separate command, so the only path that executes SQL has a clear
+    /// intent to run it now, even if a previous result is still visible.
+    pub(crate) fn run_to_csv(&mut self, cx: &mut Context<Self>) {
+        let sql = match self.csv_statement() {
+            Ok(sql) => sql,
+            Err(e) => {
+                self.status = Status::error(e);
+                cx.notify();
+                return;
+            }
+        };
+        let source = self.export_source();
+        let chosen = cx.prompt_for_new_path(&start_directory(), Some("query.csv"));
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(path))) = chosen.await else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                if this.export_source() != source || this.csv_statement().as_ref() != Ok(&sql) {
+                    this.status =
+                        Status::info("The active query changed. Choose Run to CSV again.");
+                    cx.notify();
+                    return;
+                }
+                this.run_to_csv_path(path, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(crate) fn run_to_csv_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let result = (|| -> Result<_, String> {
+            let sql = self.csv_statement()?;
+            let driver = self.workspace.active_driver().ok_or("Not connected")?;
+            let sink = FileSink::new(&path, RowFormat::Csv, driver.driver(), None, None)?;
+            Ok(commands::export_query(&self.runtime, driver, sql, sink))
+        })();
+        match result {
+            Ok(task) => self.finish_export(path, task, false, cx),
+            Err(message) => {
+                self.status = Status::error(message);
+                cx.notify();
+            }
+        }
     }
 
     /// Say that an export is under way, and what came of it.
@@ -180,6 +308,7 @@ impl DbUi {
         &mut self,
         path: PathBuf,
         task: dbui_app::Task<Result<u64, String>>,
+        capped: bool,
         cx: &mut Context<Self>,
     ) {
         let file_name = display_name(&path);
@@ -191,7 +320,12 @@ impl DbUi {
                 this.status = match landed {
                     Some(Ok(rows)) => {
                         let plural = if rows == 1 { "row" } else { "rows" };
-                        Status::info(format!("Exported {rows} {plural} to {file_name}"))
+                        let limit = if capped {
+                            " · Preview only. Use Run to CSV for all rows."
+                        } else {
+                            ""
+                        };
+                        Status::info(format!("Exported {rows} {plural} to {file_name}{limit}"))
                     }
                     Some(Err(message)) => Status::error(message),
                     None => Status::error("The export stopped before it finished"),
@@ -537,4 +671,68 @@ fn display_name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().to_string())
         .unwrap_or_default()
+}
+
+/// An opt-in end-to-end measurement of the direct-to-file path. It creates
+/// no database objects and removes its scratch file even on assertion failure.
+#[cfg(test)]
+#[test]
+#[ignore = "requires local PostgreSQL and up to 260 MB of temporary space"]
+fn measure_streamed_csv() {
+    use std::io::{BufRead as _, BufReader};
+    let count: u64 = std::env::var("DUCKDB_CSV_ROWS")
+        .unwrap_or_else(|_| "1000000".into())
+        .parse()
+        .unwrap();
+    assert!((1..=1_000_000).contains(&count));
+    let mut config = domain::ConnectionConfig::new(Driver::Postgres);
+    config.host = "127.0.0.1".into();
+    config.port = std::env::var("DBUI_PG_PORT")
+        .unwrap_or_else(|_| "55432".into())
+        .parse()
+        .unwrap();
+    config.username = "postgres".into();
+    config.database = "dbui_test".into();
+    config.password = "dbui".into();
+    config.tls = domain::TlsMode::Disable;
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("stream.csv");
+    let runtime = dbui_app::DbRuntime::new().unwrap();
+    let mut fields = vec!["id".to_owned()];
+    for i in 1..=19 {
+        fields.push(format!("'abcdefghijkl' AS c{i}"));
+    }
+    let sql = format!(
+        "SELECT {} FROM generate_series(1, {count}) AS s(id)",
+        fields.join(", ")
+    );
+    let engine = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let db = engine.block_on(dbui_app::connect_driver(&config)).unwrap();
+    let sink = FileSink::new(&path, RowFormat::Csv, Driver::Postgres, None, None).unwrap();
+    eprintln!("CSV_CONNECTED pid={}", std::process::id());
+    let started = std::time::Instant::now();
+    let task = commands::export_query(&runtime, db.clone(), sql, sink);
+    let written = engine.block_on(task).unwrap().unwrap();
+    let elapsed = started.elapsed();
+    assert_eq!(written, count);
+    let bytes = std::fs::metadata(&path).unwrap().len();
+    eprintln!(
+        "CSV_DONE rows={written} columns=20 bytes={bytes} seconds={:.3}",
+        elapsed.as_secs_f64()
+    );
+    let mut input = BufReader::new(File::open(&path).unwrap());
+    let mut line = String::new();
+    input.read_line(&mut line).unwrap();
+    assert_eq!(line.trim_end().split(',').count(), 20);
+    let suffix = ",abcdefghijkl".repeat(19) + "\n";
+    for id in 1..=count {
+        line.clear();
+        input.read_line(&mut line).unwrap();
+        assert_eq!(line.strip_suffix(&suffix), Some(id.to_string().as_str()));
+    }
+    assert_eq!(input.read_line(&mut line).unwrap(), 0);
+    engine.block_on(db.close());
 }

@@ -4470,16 +4470,14 @@ fn the_schema_diagram_draws_and_opens_a_table(cx: &mut TestAppContext) {
     view.update(cx, |view, _| assert!(view.er_diagram.is_none()));
 }
 
-/// A result the editor cut off at its cap exports whole: the file has every
-/// row, read again from the server, not just the ten thousand on screen.
 #[gpui::test]
-fn a_capped_result_exports_every_row(cx: &mut TestAppContext) {
-    let (view, cx, _db) = open_connected(cx, "export-capped");
+fn a_capped_result_saves_exactly_the_random_values_in_the_grid(cx: &mut TestAppContext) {
+    let (view, cx, _db) = open_connected(cx, "snapshot-export");
     let csv = ScratchFile::new("all.csv");
     view.update(cx, |view, cx| {
         view.put_sql_in_editor(
             "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 12000) \
-             SELECT i, 'row ' || i AS label FROM n",
+             SELECT i, random() AS sample FROM n",
             cx,
         );
         view.run_query(cx);
@@ -4492,14 +4490,64 @@ fn a_capped_result_exports_every_row(cx: &mut TestAppContext) {
         assert!(set.truncated, "the editor stopped at its cap");
         assert_eq!(set.rows.len(), dbui_app::domain::ResultSet::QUERY_ROW_CAP);
     });
+    let before = view.update(cx, |view, _| grid_column(view, 1)[0].clone());
     view.update(cx, |view, cx| {
         view.export_to_path(csv.0.clone(), crate::row_export::RowFormat::Csv, cx)
     });
     let said = settle_export(&view, cx);
+    assert!(said.contains("Exported 10000 rows"), "{said}");
+    let text = std::fs::read_to_string(&csv.0).unwrap();
+    assert_eq!(
+        text.lines().count(),
+        10_001,
+        "a header and the displayed rows"
+    );
+    let first = text.lines().nth(1).unwrap();
+    assert!(said.contains("Preview only"));
+    assert_eq!(first, format!("1,{before}"));
+    assert!(text.lines().last().unwrap().starts_with("10000,"));
+}
+
+#[gpui::test]
+fn run_to_csv_streams_all_rows_without_loading_a_grid(cx: &mut TestAppContext) {
+    let (view, cx, _db) = open_connected(cx, "export-direct");
+    let csv = ScratchFile::new("direct.csv");
+    view.update(cx, |ui, cx| {
+        ui.put_sql_in_editor(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 12000)
+             SELECT i, '주문 ' || i AS label FROM n",
+            cx,
+        );
+        ui.run_to_csv_path(csv.0.clone(), cx);
+    });
+    let said = settle_export(&view, cx);
     assert!(said.contains("Exported 12000 rows"), "{said}");
     let text = std::fs::read_to_string(&csv.0).unwrap();
-    assert_eq!(text.lines().count(), 12_001, "a header and every row");
-    assert!(text.lines().last().unwrap().starts_with("12000,"));
+    assert_eq!(text.lines().count(), 12_001);
+    assert_eq!(text.lines().last(), Some("12000,주문 12000"));
+    view.update(cx, |ui, _| {
+        assert!(ui.tabs.active().unwrap().result().is_none())
+    });
+}
+
+#[gpui::test]
+fn failed_csv_export_never_replaces_the_previous_file(cx: &mut TestAppContext) {
+    let (view, cx, _db) = open_connected(cx, "export-failure");
+    let file = ScratchFile::new("keep.csv");
+    std::fs::write(&file.0, "keep this").unwrap();
+    for sql in [
+        "DELETE FROM members",
+        "SELECT * FROM missing",
+        "SELECT :user_id",
+    ] {
+        view.update(cx, |ui, cx| {
+            ui.put_sql_in_editor(sql, cx);
+            ui.run_to_csv_path(file.0.clone(), cx);
+        });
+        settle(&view, cx, |ui| !matches!(ui.status, Status::Busy(_)));
+        view.update(cx, |ui, _| assert!(matches!(ui.status, Status::Error(_))));
+        assert_eq!(std::fs::read_to_string(&file.0).unwrap(), "keep this");
+    }
 }
 
 /// A pinned result stays put while the query tab runs the next one; ⌘E and

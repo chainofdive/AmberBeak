@@ -1516,6 +1516,7 @@ dependencies = [
  "objc",
  "pulldown-cmark",
  "serde_json",
+ "tempfile",
  "tokio",
  "unicode-width",
 ]

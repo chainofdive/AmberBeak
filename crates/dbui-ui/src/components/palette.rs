@@ -62,6 +62,7 @@ enum ActionId {
     OpenSql,
     RunQuery,
     RunAllQueries,
+    RunToCsv,
     ExplainQuery,
     PinResult,
     StopQuery,
@@ -260,6 +261,12 @@ const ACTIONS: &[ActionDef] = &[
         id: ActionId::RunQuery,
         label: "Run Query",
         shortcut: Some(shortcut!("⌘↵", "Ctrl+Enter")),
+        section: "Query",
+    },
+    ActionDef {
+        id: ActionId::RunToCsv,
+        label: "Run to CSV…",
+        shortcut: None,
         section: "Query",
     },
     ActionDef {
@@ -1024,7 +1031,10 @@ impl DbUi {
             // Nothing to step to with one tab open, or none.
             ActionId::NextConnection | ActionId::PrevConnection => self.workspace.open_count() > 1,
             ActionId::RefreshResult => connected && (is_table || is_sql),
-            ActionId::RunQuery | ActionId::RunAllQueries | ActionId::ClearSql => is_sql,
+            ActionId::RunQuery
+            | ActionId::RunAllQueries
+            | ActionId::RunToCsv
+            | ActionId::ClearSql => is_sql,
             ActionId::ExplainQuery => is_sql && connected,
             ActionId::PinResult => {
                 is_sql && self.tabs.active().and_then(|tab| tab.result()).is_some()
@@ -1171,6 +1181,7 @@ impl DbUi {
             ActionId::NextTab => self.next_tab(cx),
             ActionId::PrevTab => self.prev_tab(cx),
             ActionId::RunQuery => self.run_query(cx),
+            ActionId::RunToCsv => self.run_to_csv(cx),
             ActionId::RunAllQueries => self.run_all_queries(cx),
             ActionId::ExplainQuery => self.explain_query(cx),
             ActionId::PinResult => self.pin_result(cx),

@@ -7357,6 +7357,7 @@ impl Render for DbUi {
                 .on_action(
                     cx.listener(|this, _: &crate::PasteRows, _window, cx| this.paste_rows(cx)),
                 )
+                .on_action(cx.listener(|this, _: &crate::RunToCsv, _, cx| this.run_to_csv(cx)))
                 .on_action(cx.listener(|this, _: &crate::ExportCsv, _window, cx| {
                     this.export_rows(crate::row_export::RowFormat::Csv, cx)
                 }))
