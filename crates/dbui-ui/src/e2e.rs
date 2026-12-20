@@ -11459,3 +11459,108 @@ fn cmd_i_opens_the_assistant_and_its_prompt_takes_the_typing(cx: &mut TestAppCon
         assert_ne!(view.focus, Focus::Assistant);
     });
 }
+
+#[gpui::test]
+fn ime_hangul_selection_composition_is_one_undo_step(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler as _;
+    let (view, cx) = open_with(cx, saved_connections(1));
+    cx.simulate_keystrokes("secondary-e");
+    view.update_in(cx, |ui, window, cx| {
+        ui.replace_text_in_range(None, "🧊 old!", window, cx);
+        ui.replace_and_mark_text_in_range(Some(3..6), "ㅎ", Some(1..1), window, cx);
+        ui.replace_and_mark_text_in_range(None, "하", Some(1..1), window, cx);
+        ui.replace_and_mark_text_in_range(None, "한", Some(1..1), window, cx);
+        assert_eq!(ui.marked_text_range(window, cx), Some(3..4));
+        assert_eq!(
+            ui.selected_text_range(false, window, cx).unwrap().range,
+            4..4
+        );
+        ui.replace_text_in_range(None, "한", window, cx);
+        assert_eq!(sql_editor_text(ui), "🧊 한!");
+        assert_eq!(ui.marked_text_range(window, cx), None);
+        let mut actual = None;
+        assert_eq!(
+            ui.text_for_range(1..4, &mut actual, window, cx).as_deref(),
+            Some(" 한")
+        );
+        assert_eq!(actual, Some(2..4));
+    });
+    cx.simulate_keystrokes("secondary-z");
+    view.update(cx, |ui, _| assert_eq!(sql_editor_text(ui), "🧊 old!"));
+}
+
+#[gpui::test]
+fn ime_moves_a_final_consonant_and_does_not_run_a_query(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler as _;
+    let (view, cx, _db) = open_connected(cx, "ime-hangul");
+    view.update_in(cx, |ui, window, cx| {
+        ui.put_sql_in_editor("SELECT 1 -- ", cx);
+        ui.replace_and_mark_text_in_range(None, "각", Some(1..1), window, cx);
+        ui.replace_text_in_range(None, "가", window, cx);
+        ui.replace_and_mark_text_in_range(None, "가", Some(1..1), window, cx);
+        assert_eq!(sql_editor_text(ui), "SELECT 1 -- 가가");
+    });
+    cx.simulate_keystrokes("secondary-enter");
+    view.update(cx, |ui, _| {
+        assert!(ui.history.entries.iter().all(|e| !e.sql.contains("가가")));
+        assert!(!matches!(ui.status, Status::Busy(_)));
+        assert_eq!(sql_editor_text(ui), "SELECT 1 -- 가가");
+    });
+}
+
+#[gpui::test]
+fn ime_confirmation_never_saves_or_closes_the_cell(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler as _;
+    let (view, cx) = open_table_with_rows(cx, 3);
+    view.update_in(cx, |ui, window, cx| {
+        ui.begin_cell_edit(1, 1, cx);
+        ui.cell_editor.select_all();
+        ui.replace_and_mark_text_in_range(None, "주문", Some(2..2), window, cx);
+    });
+    cx.simulate_keystrokes("secondary-s enter");
+    view.update_in(cx, |ui, window, cx| {
+        assert_eq!(ui.editing_cell, Some((1, 1)));
+        assert_eq!(ui.cell_editor.text(), "주문");
+        assert!(ui.collect_batch_edits().is_empty());
+        ui.replace_and_mark_text_in_range(None, "서", Some(1..1), window, cx);
+    });
+    cx.simulate_keystrokes("escape");
+    view.update(cx, |ui, _| assert!(ui.editing_cell.is_some()));
+    cx.simulate_keystrokes("enter");
+    view.update(cx, |ui, _| {
+        assert_eq!(ui.collect_batch_edits()[0].changes[0].new_text, "주문서")
+    });
+}
+
+#[gpui::test]
+fn ime_composition_does_not_leak_between_fields_or_expose_passwords(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler as _;
+    let (view, cx) = open(cx);
+    cx.simulate_keystrokes("secondary-n secondary-a");
+    view.update_in(cx, |ui, window, cx| {
+        ui.replace_and_mark_text_in_range(None, "운영", Some(2..2), window, cx);
+        let form = ui.modal.as_mut().unwrap();
+        form.focus(Field::Password);
+        ui.replace_text_in_range(None, "hidden", window, cx);
+        assert_eq!(ui.modal.as_ref().unwrap().to_config().name, "운영");
+        assert_eq!(ui.modal.as_ref().unwrap().to_config().password, "hidden");
+        assert_eq!(ui.text_for_range(0..6, &mut None, window, cx), None);
+        assert_eq!(ui.marked_text_range(window, cx), None);
+    });
+}
+
+#[gpui::test]
+fn ime_sidebar_search_retains_focus_when_confirmed(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler as _;
+    let (view, cx, _db) = open_connected(cx, "ime-sidebar");
+    cx.simulate_keystrokes("secondary-shift-f");
+    view.update_in(cx, |ui, window, cx| {
+        assert_eq!(ui.focus, Focus::SidebarSearch);
+        ui.replace_and_mark_text_in_range(None, "주문", Some(2..2), window, cx);
+    });
+    cx.simulate_keystrokes("enter");
+    view.update(cx, |ui, _| {
+        assert_eq!(ui.focus, Focus::SidebarSearch);
+        assert_eq!(ui.sidebar_filter.text(), "주문");
+    });
+}

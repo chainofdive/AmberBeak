@@ -677,7 +677,7 @@ impl DbUi {
         self.persist_theme(cx);
     }
 
-    fn preview_selected_theme(&mut self) {
+    pub(crate) fn preview_selected_theme(&mut self) {
         let selected = self.palette.as_ref().map(|p| p.selected).unwrap_or(0);
         let rows = self.palette_rows(PaletteKind::Themes);
         if let Some(PaletteRow::Theme { id, .. }) = rows.get(selected) {

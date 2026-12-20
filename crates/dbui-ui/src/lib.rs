@@ -20,6 +20,7 @@ mod clock;
 mod components;
 mod er_layout;
 mod highlight;
+mod ime;
 mod json_format;
 mod markdown;
 mod root;

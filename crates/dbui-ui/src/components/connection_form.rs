@@ -372,6 +372,16 @@ impl ConnectionForm {
         handled
     }
 
+    pub(crate) fn focused_input(&mut self) -> Option<&mut TextInput> {
+        self.fields.get_mut(self.focused)
+    }
+
+    pub(crate) fn secret_focused(&self) -> bool {
+        Field::ORDER
+            .get(self.focused)
+            .is_some_and(|f| f.is_secret())
+    }
+
     pub fn field_mut(&mut self, index: usize) -> Option<&mut TextInput> {
         self.fields.get_mut(index)
     }

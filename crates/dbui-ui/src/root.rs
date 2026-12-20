@@ -381,6 +381,7 @@ pub struct DbUi {
     pub(crate) workspace: Workspace,
     pub(crate) theme: Theme,
     pub(crate) focus_handle: FocusHandle,
+    pub(crate) composition: Option<crate::ime::Composition>,
 
     pub(crate) focus: Focus,
     /// The front connection tab's table/SQL tabs. Every other connection's
@@ -754,6 +755,7 @@ impl DbUi {
             workspace,
             theme: Theme::default(),
             focus_handle,
+            composition: None,
             focus: Focus::Sidebar,
             tabs: Tabs::default(),
             stashed_tabs: HashMap::new(),
@@ -6161,7 +6163,8 @@ impl DbUi {
     /// drifting apart is how a shortcut starts firing underneath a panel that
     /// believes the keyboard is its own.
     fn keyboard_is_claimed(&self) -> bool {
-        self.palette.is_some()
+        self.composition.is_some()
+            || self.palette.is_some()
             || self.confirm.is_some()
             || self.production_guard.is_some()
             || self.activity.is_some()
@@ -6183,6 +6186,9 @@ impl DbUi {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.route_native_input(&event.keystroke, cx) {
+            return;
+        }
         // Every keystroke in the app arrives here, which makes this the one
         // place caps lock has to be put back into the typed character. See
         // [`crate::text_input::with_capslock`] for why it is missing.
@@ -7112,6 +7118,7 @@ impl Render for DbUi {
         let param_sheet = self.render_param_sheet(cx);
         let schema_sheet = self.render_schema_sheet(cx);
         let drag_ghost = self.render_drag_ghost();
+        let input = self.native_input_layer(cx);
 
         div()
             .size_full()
@@ -7130,6 +7137,7 @@ impl Render for DbUi {
             .text_size(metrics::text_size())
             .key_context("DbUi")
             .track_focus(&self.focus_handle)
+            .children(input)
             .on_key_down(cx.listener(Self::on_key))
             // The pointer leaves the 5px grab strip on the first frame of a
             // drag, so the tracking lives on the root instead.

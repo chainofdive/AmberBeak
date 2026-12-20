@@ -2,12 +2,13 @@
 //!
 //! GPUI ships no text input -- Zed's lives in Zed. This holds a `String`, a
 //! selection range in bytes, an undo stack, and the editing keys people expect.
-//! It does not do IME. The caret and selection are drawn by splitting the line
-//! rather than by measuring glyphs; mouse hit-testing uses monospace metrics.
+//! The platform IME uses UTF-16 ranges. Conversion and composition edits are
+//! kept here so the rest of the editor can use UTF-8 byte indices.
 
 use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use gpui::{
     div, point, px, size, App, Bounds, ClipboardItem, Keystroke, Pixels, Point, ScrollHandle, Size,
@@ -180,7 +181,7 @@ impl TextInput {
             let layout = self.layout();
             let line = layout.lines.get(layout.caret_line).copied().unwrap_or("");
             let col = layout.caret_column.min(line.len());
-            let col_chars = line[..col].chars().count() as f32;
+            let col_chars = line[..col].width() as f32;
             let line_h = f32::from(line_height);
             (
                 gutter + px(col_chars * char_w),
@@ -188,7 +189,7 @@ impl TextInput {
                 line_h,
             )
         } else {
-            let caret_chars = self.value[..self.cursor()].chars().count() as f32;
+            let caret_chars = self.value[..self.cursor()].width() as f32;
             (px(caret_chars * char_w), px(0.), 0.)
         };
 
@@ -230,7 +231,7 @@ impl TextInput {
             // Use a slightly generous advance so we pan before the real caret
             // disappears off the right edge (underestimates leave it stranded).
             let advance = char_w * 1.05;
-            let content_w = px(self.value.chars().count() as f32 * advance + 8.);
+            let content_w = px(self.value.width() as f32 * advance + 8.);
             let max_x = (content_w - viewport_w).max(px(0.));
             new_x = new_x.clamp(-max_x, px(0.));
             new_y = px(0.);
@@ -498,13 +499,80 @@ impl TextInput {
         if x <= 0.0 || char_width <= 0.0 {
             return range.start;
         }
-        let char_col = ((x / char_width) + 0.5) as usize;
-        for (chars, (byte_idx, _)) in line.char_indices().enumerate() {
-            if chars >= char_col {
+        let column = x / char_width;
+        let mut start = 0.;
+        for (byte_idx, ch) in line.char_indices() {
+            let width = ch.width().unwrap_or(1) as f32;
+            if column < start + width / 2. {
                 return range.start + byte_idx;
             }
+            start += width;
         }
         range.end
+    }
+
+    pub(crate) fn utf16_range(&self, bytes: Range<usize>) -> Range<usize> {
+        let start = self.value[..bytes.start].encode_utf16().count();
+        start..start + self.value[bytes].encode_utf16().count()
+    }
+
+    pub(crate) fn byte_range(&self, utf16: Range<usize>) -> Range<usize> {
+        Self::bytes_for(&self.value, utf16)
+    }
+
+    // Ranges from input methods may be out of date or split a surrogate
+    // pair. Round up to the next whole scalar before indexing a Rust string.
+    fn bytes_for(text: &str, range: Range<usize>) -> Range<usize> {
+        let mut units = 0;
+        let mut start = None;
+        for (i, c) in text.char_indices() {
+            if units >= range.start {
+                let first = *start.get_or_insert(i);
+                if units >= range.end {
+                    return first..i;
+                }
+            }
+            units += c.len_utf16();
+        }
+        start.unwrap_or(text.len())..text.len()
+    }
+
+    pub(crate) fn utf16_selection(&self) -> gpui::UTF16Selection {
+        gpui::UTF16Selection {
+            range: self.utf16_range(self.selection()),
+            reversed: self.selection_reversed,
+        }
+    }
+
+    /// Record one undo point for all intermediate forms of a syllable.
+    /// The selection supplied with marked text is relative to that text.
+    pub(crate) fn ime_replace(
+        &mut self,
+        explicit: Option<Range<usize>>,
+        marked: Option<Range<usize>>,
+        text: &str,
+        selected: Option<Range<usize>>,
+    ) -> Range<usize> {
+        let continuing = marked.is_some();
+        let range = explicit
+            .or(marked)
+            .map(|r| self.byte_range(r))
+            .unwrap_or_else(|| self.selection());
+        if !continuing {
+            self.push_undo();
+        }
+        let start = range.start;
+        self.value.replace_range(range, text);
+        let end = start + text.len();
+        self.selection = selected
+            .map(|r| {
+                let r = Self::bytes_for(text, r);
+                start + r.start..start + r.end
+            })
+            .unwrap_or(end..end);
+        self.selection_reversed = false;
+        self.goal_column = None;
+        self.utf16_range(start..end)
     }
 
     pub fn insert(&mut self, text: &str) {
@@ -1304,11 +1372,7 @@ pub fn editor_gutter() -> Pixels {
 /// Callers that draw the content have to size it the same way -- see the SQL
 /// editor, which scrolls exactly this box.
 pub fn content_size(text: &str, char_w: f32, line_height: Pixels, gutter: Pixels) -> Size<Pixels> {
-    let widest = text
-        .split('\n')
-        .map(|line| line.chars().count())
-        .max()
-        .unwrap_or(0);
+    let widest = text.split('\n').map(|line| line.width()).max().unwrap_or(0);
     let lines = text.split('\n').count();
     size(
         gutter + px(widest as f32 * char_w + char_w * 2.),

@@ -153,7 +153,7 @@ impl DbUi {
     /// The query changed: land on the first match at or after where the
     /// selection starts, so typing more of a word refines the match in place
     /// instead of hopping to the next one.
-    fn find_refresh(&mut self) {
+    pub(crate) fn find_refresh(&mut self) {
         let matches = self.find_matches();
         let Some(from) = self.active_editor().map(|editor| editor.selection().start) else {
             return;
