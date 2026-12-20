@@ -476,6 +476,37 @@ async fn a_select_returns_rows_and_a_write_returns_a_count() {
     assert_eq!(written.outcome, QueryOutcome::Affected(1));
 }
 
+#[tokio::test]
+async fn expressions_show_observed_types_and_keep_declared_types() {
+    let db = open("expressions").await;
+    let result = db
+        .execute("SELECT count(*) AS total FROM people")
+        .await
+        .expect("aggregate");
+    let QueryOutcome::Rows(set) = result.outcome else {
+        panic!("rows");
+    };
+    assert_eq!(set.columns[0].type_name, "INTEGER");
+    assert_eq!(set.rows[0].get(0), Some(&Value::Int(5)));
+
+    let result = db
+        .execute(
+            "SELECT CASE WHEN id > 1 THEN '주문' END AS label,
+                    CASE WHEN id > 1 THEN '주문' ELSE 1 END AS varied,
+                    NULL AS blank, active FROM people ORDER BY id",
+        )
+        .await
+        .expect("expressions");
+    let QueryOutcome::Rows(set) = result.outcome else {
+        panic!("rows");
+    };
+    assert_eq!(set.columns[0].type_name, "TEXT");
+    assert_eq!(set.columns[1].type_name, "MIXED");
+    assert_eq!(set.columns[2].type_name, "NULL");
+    assert_eq!(set.columns[3].type_name, "BOOLEAN");
+    assert_eq!(set.rows[0].get(0), Some(&Value::Null));
+}
+
 /// A query that matched nothing still has to carry its headers, or the grid
 /// looks broken rather than empty.
 #[tokio::test]

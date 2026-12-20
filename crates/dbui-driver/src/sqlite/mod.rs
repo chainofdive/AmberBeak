@@ -496,6 +496,7 @@ impl DatabaseDriver for SqliteDriver {
         let mut outcome = outcome.map_err(|error| DriverError::query(sql, &error))?;
         if let QueryOutcome::Rows(set) = &mut outcome {
             self.backfill_columns(set, sql).await;
+            label_expressions(set);
         }
 
         Ok(QueryResult {
@@ -566,6 +567,32 @@ impl SqliteDriver {
                     type_name: column.type_info().name().to_string(),
                 })
                 .collect();
+        }
+    }
+}
+
+/// SQLite reports NULL for expressions without a declared type, including
+/// COUNT(*). Label the storage classes actually visible in the query grid.
+/// Declared types, values and editable table metadata stay untouched.
+fn label_expressions(set: &mut ResultSet) {
+    for (index, column) in set.columns.iter_mut().enumerate() {
+        if !column.type_name.eq_ignore_ascii_case("NULL") {
+            continue;
+        }
+        let mut classes = set.rows.iter().filter_map(|row| match row.get(index)? {
+            Value::Int(_) => Some("INTEGER"),
+            Value::Float(_) => Some("REAL"),
+            Value::Text(_) => Some("TEXT"),
+            Value::Bytes(_) => Some("BLOB"),
+            _ => None,
+        });
+        if let Some(first) = classes.next() {
+            column.type_name = if classes.any(|class| class != first) {
+                "MIXED"
+            } else {
+                first
+            }
+            .into();
         }
     }
 }

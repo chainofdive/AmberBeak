@@ -40,17 +40,17 @@ impl DbUi {
                 .child(caption("No tab selected", theme));
         };
 
-        let base_summary = tab
-            .result()
-            .map(|view| view.summary.clone())
-            .unwrap_or_else(|| "No data".to_string());
-        // Only worth saying past one row: a single selected row is the row the
-        // detail sidebar is already describing.
+        // The status bar already shows the full range. Leave more room for
+        // paging when the inspector is open, and prioritize selection size.
         let selected = tab.selection().len();
         let summary: SharedString = if selected > 1 {
-            SharedString::from(format!("{base_summary} · {selected} selected"))
+            format!("{selected} selected").into()
+        } else if self.detail_open && tab.table_ref().is_some() {
+            "".into()
         } else {
-            SharedString::from(base_summary)
+            tab.result()
+                .map(|view| view.summary.clone().into())
+                .unwrap_or_else(|| "No data".into())
         };
 
         let (
@@ -194,11 +194,17 @@ impl DbUi {
                 div()
                     .flex_1()
                     .min_w(px(0.))
-                    .truncate()
-                    .text_right()
-                    .text_color(theme.text_muted)
-                    .text_size(metrics::text_size_small())
-                    .child(summary),
+                    .flex()
+                    .justify_end()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .min_w(px(0.))
+                            .truncate()
+                            .text_color(theme.text_muted)
+                            .text_size(metrics::text_size_small())
+                            .child(summary),
+                    ),
             )
             // Keep paging together on the next line when the user narrows
             // the window or opens the row inspector.
