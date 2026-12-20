@@ -28,7 +28,7 @@ On macOS install the Xcode command line tools and run `make bundle` for a locall
 - Tag sensitive connections as **Production**. Automatic query history and editor restoration are disabled for those profiles. Explicitly saved SQL and exports still contain whatever you save. Use database permissions to enforce read-only access.
 - The optional assistant invokes an external Claude CLI only on request. Database information can leave your machine. It is disabled for Production connections.
 
-The app uses the OS configuration directory under `duckdb-desktop` and the credential service `com.chainofdive.duckdb.desktop`. Set `DUCKDB_DESKTOP_CONFIG_DIR` to override the directory. This does not change the credential service. Upstream profiles are not imported automatically. No background updater runs.
+The app uses the OS configuration directory under `duckdb-desktop` and the credential service `com.chainofdive.duckdb.desktop`. Set `DUCKDB_DESKTOP_CONFIG_DIR` to select a separate configuration directory and a path-specific credential service. Upstream profiles are not imported automatically. No background updater runs.
 
 ## Development
 
