@@ -124,7 +124,7 @@ fn cmd_n_opens_the_connection_sheet(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
     view.update(cx, |view, _| assert!(view.modal.is_none()));
 
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
 
     view.update(cx, |view, _| assert!(view.modal.is_some()));
 }
@@ -147,7 +147,7 @@ fn shortcuts_survive_the_window_losing_focus(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, _| window.blur())
         .expect("window is open");
 
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
 
     view.update(cx, |view, _| {
         assert!(
@@ -161,7 +161,7 @@ fn shortcuts_survive_the_window_losing_focus(cx: &mut TestAppContext) {
 fn escape_closes_the_sheet(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
 
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
     view.update(cx, |view, _| assert!(view.modal.is_some()));
 
     cx.simulate_keystrokes("escape");
@@ -172,7 +172,7 @@ fn escape_closes_the_sheet(cx: &mut TestAppContext) {
 fn typing_reaches_the_focused_field(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
 
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
     // The Name field holds focus when the sheet opens.
     cx.simulate_keystrokes(&clear_field());
     cx.simulate_keystrokes(&typing("Prod"));
@@ -187,7 +187,7 @@ fn typing_reaches_the_focused_field(cx: &mut TestAppContext) {
 fn switching_to_a_file_engine_does_not_carry_the_database_over(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
 
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
     view.update(cx, |view, _| {
         let form = view.modal.as_mut().expect("sheet open");
         assert_eq!(form.to_config().database, "postgres");
@@ -215,7 +215,7 @@ fn switching_to_a_file_engine_does_not_carry_the_database_over(cx: &mut TestAppC
 #[gpui::test]
 fn tab_skips_the_fields_an_engine_hides(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
     view.update(cx, |view, cx| {
         view.modal.as_mut().unwrap().set_driver(Driver::Sqlite);
         cx.notify();
@@ -240,7 +240,7 @@ fn tab_skips_the_fields_an_engine_hides(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_sheet_files_a_connection_into_a_group(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
     view.update(cx, |view, _| {
         view.modal.as_mut().unwrap().focus(Field::Group)
     });
@@ -255,7 +255,7 @@ fn the_sheet_files_a_connection_into_a_group(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_ssh_tunnel_fields_open_with_the_toggle(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
     view.update(cx, |view, cx| {
         let form = view.modal.as_mut().unwrap();
         assert!(!form.shows(Field::SshHost), "hidden until asked for");
@@ -298,7 +298,7 @@ fn the_ssh_tunnel_fields_open_with_the_toggle(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_ssh_tunnel_without_a_host_is_refused(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
     view.update(cx, |view, cx| {
         view.modal.as_mut().unwrap().toggle_ssh();
         view.save_connection(cx);
@@ -311,7 +311,7 @@ fn an_ssh_tunnel_without_a_host_is_refused(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_file_engine_hides_the_tunnel(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
     view.update(cx, |view, _| {
         let form = view.modal.as_mut().unwrap();
         form.toggle_ssh();
@@ -326,7 +326,7 @@ fn a_file_engine_hides_the_tunnel(cx: &mut TestAppContext) {
 fn the_sheet_with_a_tunnel_draws(cx: &mut TestAppContext) {
     let _lock = layout_lock();
     let (view, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
     view.update(cx, |view, cx| {
         view.modal.as_mut().unwrap().toggle_ssh();
         cx.notify();
@@ -339,7 +339,7 @@ fn the_sheet_with_a_tunnel_draws(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_long_file_path_pans_instead_of_widening_the_sheet(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
     view.update(cx, |view, cx| {
         view.modal.as_mut().unwrap().set_driver(Driver::Sqlite);
         cx.notify();
@@ -373,11 +373,11 @@ fn a_long_file_path_pans_instead_of_widening_the_sheet(cx: &mut TestAppContext) 
 fn sheet_field_supports_select_all_copy_and_paste(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
 
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
     cx.simulate_keystrokes(&clear_field());
     cx.simulate_keystrokes(&typing("Prod"));
-    cx.simulate_keystrokes("cmd-a");
-    cx.simulate_keystrokes("cmd-c");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_keystrokes("secondary-c");
 
     let copied = cx
         .read_from_clipboard()
@@ -385,7 +385,7 @@ fn sheet_field_supports_select_all_copy_and_paste(cx: &mut TestAppContext) {
         .expect("clipboard after copy");
     assert_eq!(copied, "Prod");
 
-    cx.simulate_keystrokes("cmd-v");
+    cx.simulate_keystrokes("secondary-v");
     view.update(cx, |view, _| {
         let config = view.modal.as_ref().expect("sheet open").to_config();
         // Select-all then paste replaces with the same text.
@@ -393,7 +393,7 @@ fn sheet_field_supports_select_all_copy_and_paste(cx: &mut TestAppContext) {
     });
 
     cx.simulate_keystrokes("right");
-    cx.simulate_keystrokes("cmd-v");
+    cx.simulate_keystrokes("secondary-v");
     view.update(cx, |view, _| {
         let config = view.modal.as_ref().expect("sheet open").to_config();
         assert_eq!(config.name, "ProdProd");
@@ -403,7 +403,7 @@ fn sheet_field_supports_select_all_copy_and_paste(cx: &mut TestAppContext) {
 #[gpui::test]
 fn tab_walks_the_fields_and_wraps(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
 
     // Name -> Host. Typing after one tab must change the host, not the name.
     cx.simulate_keystrokes("tab");
@@ -435,7 +435,7 @@ fn tab_walks_the_fields_and_wraps(cx: &mut TestAppContext) {
 #[gpui::test]
 fn shift_tab_walks_backwards(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
 
     // From Name: Save → Test → Cancel → Group → Timeout → Database.
     cx.simulate_keystrokes("shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab");
@@ -453,7 +453,7 @@ fn shift_tab_walks_backwards(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_query_timeout_is_typed_in_seconds(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
 
     view.update(cx, |view, _| {
         let config = view.modal.as_ref().unwrap().to_config();
@@ -482,7 +482,7 @@ fn the_query_timeout_is_typed_in_seconds(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_password_is_typed_but_never_shown_in_the_config_summary(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
 
     // Name, Host, Port, User, then Password.
     cx.simulate_keystrokes("tab tab tab tab");
@@ -501,7 +501,7 @@ fn a_password_is_typed_but_never_shown_in_the_config_summary(cx: &mut TestAppCon
 #[gpui::test]
 fn an_unnamed_connection_is_refused_and_the_sheet_stays_open(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
 
     // Empty the Name field, then try to save with Enter.
     cx.simulate_keystrokes(&clear_field());
@@ -525,7 +525,7 @@ fn running_a_query_without_a_connection_says_so(cx: &mut TestAppContext) {
         view.focus = Focus::Editor;
         set_sql_editor_text(view, "SELECT 1");
     });
-    cx.simulate_keystrokes("cmd-enter");
+    cx.simulate_keystrokes("secondary-enter");
 
     view.update(cx, |view, _| match &view.status {
         Status::Error(message) => assert_eq!(message.as_ref(), "Not connected"),
@@ -541,7 +541,7 @@ fn an_empty_query_does_nothing_at_all(cx: &mut TestAppContext) {
         open_sql_editor(view, cx);
         view.focus = Focus::Editor;
     });
-    cx.simulate_keystrokes("cmd-enter");
+    cx.simulate_keystrokes("secondary-enter");
 
     view.update(cx, |view, _| {
         assert!(
@@ -586,14 +586,14 @@ fn enter_in_the_editor_is_a_newline_not_a_run(cx: &mut TestAppContext) {
 fn cmd_e_opens_the_sql_tab_and_cmd_k_clears_it(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
 
-    cx.simulate_keystrokes("cmd-e");
+    cx.simulate_keystrokes("secondary-e");
     view.update(cx, |view, _| {
         assert!(matches!(view.tabs.active(), Some(WorkspaceTab::Sql { .. })));
         assert_eq!(view.focus, Focus::Editor);
     });
 
     view.update(cx, |view, _| set_sql_editor_text(view, "SELECT 1"));
-    cx.simulate_keystrokes("cmd-k");
+    cx.simulate_keystrokes("secondary-k");
     view.update(cx, |view, _| assert!(sql_editor_text(view).is_empty()));
 }
 
@@ -610,7 +610,7 @@ fn sql_editor_selection(view: &DbUi) -> Option<String> {
 #[gpui::test]
 fn the_sql_editor_pairs_brackets_as_you_type(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-e");
+    cx.simulate_keystrokes("secondary-e");
     cx.simulate_keystrokes(&typing("SELECT count(*) FROM t WHERE a = 'x'"));
     view.update(cx, |view, _| {
         assert_eq!(
@@ -624,15 +624,15 @@ fn the_sql_editor_pairs_brackets_as_you_type(cx: &mut TestAppContext) {
 #[gpui::test]
 fn cmd_slash_toggles_a_line_comment(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-e");
+    cx.simulate_keystrokes("secondary-e");
     view.update(cx, |view, _| {
         set_sql_editor_text(view, "SELECT 1\nSELECT 2")
     });
-    cx.simulate_keystrokes("cmd-/");
+    cx.simulate_keystrokes("secondary-/");
     view.update(cx, |view, _| {
         assert_eq!(sql_editor_text(view), "SELECT 1\n-- SELECT 2")
     });
-    cx.simulate_keystrokes("cmd-/");
+    cx.simulate_keystrokes("secondary-/");
     view.update(cx, |view, _| {
         assert_eq!(sql_editor_text(view), "SELECT 1\nSELECT 2")
     });
@@ -644,7 +644,7 @@ fn cmd_slash_toggles_a_line_comment(cx: &mut TestAppContext) {
 #[gpui::test]
 fn cmd_f_finds_in_the_sql_editor(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-e");
+    cx.simulate_keystrokes("secondary-e");
     view.update(cx, |view, _| {
         set_sql_editor_text(view, "select a; SELECT b; select c");
         if let Some(WorkspaceTab::Sql { editor, .. }) = view.tabs.active_mut() {
@@ -652,7 +652,7 @@ fn cmd_f_finds_in_the_sql_editor(cx: &mut TestAppContext) {
         }
     });
 
-    cx.simulate_keystrokes("cmd-f");
+    cx.simulate_keystrokes("secondary-f");
     view.update(cx, |view, _| assert_eq!(view.focus, Focus::Find));
     cx.simulate_keystrokes(&typing("select"));
     view.update(cx, |view, _| {
@@ -682,12 +682,12 @@ fn cmd_f_finds_in_the_sql_editor(cx: &mut TestAppContext) {
 #[gpui::test]
 fn replace_all_is_one_undoable_edit(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-e");
+    cx.simulate_keystrokes("secondary-e");
     view.update(cx, |view, _| {
         set_sql_editor_text(view, "select 1; select 2")
     });
 
-    cx.simulate_keystrokes("cmd-alt-f");
+    cx.simulate_keystrokes("secondary-alt-f");
     cx.simulate_keystrokes(&typing("select"));
     cx.simulate_keystrokes("tab");
     cx.simulate_keystrokes(&typing("SELECT"));
@@ -696,7 +696,7 @@ fn replace_all_is_one_undoable_edit(cx: &mut TestAppContext) {
         assert_eq!(sql_editor_text(view), "SELECT 1; SELECT 2")
     });
 
-    cx.simulate_keystrokes("escape cmd-z");
+    cx.simulate_keystrokes("escape secondary-z");
     view.update(cx, |view, _| {
         assert_eq!(sql_editor_text(view), "select 1; select 2")
     });
@@ -709,10 +709,10 @@ fn replace_all_is_one_undoable_edit(cx: &mut TestAppContext) {
 fn a_query_is_saved_by_name_and_opened_again(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
     let name = format!("answer-{}", std::process::id());
-    cx.simulate_keystrokes("cmd-e");
+    cx.simulate_keystrokes("secondary-e");
     view.update(cx, |view, _| set_sql_editor_text(view, "SELECT 42"));
 
-    cx.simulate_keystrokes("cmd-shift-s");
+    cx.simulate_keystrokes("secondary-shift-s");
     cx.simulate_keystrokes(&typing(&name));
     cx.simulate_keystrokes("enter");
     view.update(cx, |view, _| {
@@ -731,11 +731,11 @@ fn a_query_is_saved_by_name_and_opened_again(cx: &mut TestAppContext) {
     view.update(cx, |view, _| {
         set_sql_editor_text(view, "SELECT 1 -- scratch")
     });
-    cx.simulate_keystrokes("cmd-shift-o");
+    cx.simulate_keystrokes("secondary-shift-o");
     cx.simulate_keystrokes(&typing(&name));
     cx.simulate_keystrokes("enter");
     view.update(cx, |view, _| assert_eq!(sql_editor_text(view), "SELECT 42"));
-    cx.simulate_keystrokes("cmd-z");
+    cx.simulate_keystrokes("secondary-z");
     view.update(cx, |view, _| {
         assert_eq!(
             sql_editor_text(view),
@@ -744,9 +744,9 @@ fn a_query_is_saved_by_name_and_opened_again(cx: &mut TestAppContext) {
         );
     });
 
-    cx.simulate_keystrokes("cmd-shift-o");
+    cx.simulate_keystrokes("secondary-shift-o");
     cx.simulate_keystrokes(&typing(&name));
-    cx.simulate_keystrokes("cmd-backspace");
+    cx.simulate_keystrokes("secondary-backspace");
     view.update(cx, |view, _| {
         assert!(view.saved_queries.queries.iter().all(|q| q.name != name));
     });
@@ -757,7 +757,7 @@ fn a_query_is_saved_by_name_and_opened_again(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_unreadable_saved_queries_file_is_not_overwritten(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-e");
+    cx.simulate_keystrokes("secondary-e");
     view.update(cx, |view, cx| {
         set_sql_editor_text(view, "SELECT 1");
         view.saved_queries_unreadable = Some("expected value at line 1".into());
@@ -831,7 +831,7 @@ fn run_all_splits_the_buffer(cx: &mut TestAppContext) {
         );
     });
 
-    cx.simulate_keystrokes("cmd-shift-enter");
+    cx.simulate_keystrokes("secondary-shift-enter");
     view.update(cx, |view, _| match &view.status {
         Status::Error(message) => assert_eq!(message.as_ref(), "Not connected"),
         other => panic!("expected not-connected error, got {}", describe(other)),
@@ -854,7 +854,7 @@ fn escape_hands_the_keyboard_back_to_the_sidebar(cx: &mut TestAppContext) {
 fn paging_shortcuts_are_inert_without_an_open_table(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
 
-    cx.simulate_keystrokes("cmd-] cmd-[");
+    cx.simulate_keystrokes("secondary-] secondary-[");
 
     view.update(cx, |view, _| {
         assert!(view.tabs.items.is_empty());
@@ -1307,7 +1307,7 @@ fn sql_text_survives_a_connection_switch(cx: &mut TestAppContext) {
     let second = view.update(cx, |view, _| view.workspace.entries()[1].id());
     let first = view.update(cx, |view, _| view.workspace.entries()[0].id());
 
-    cx.simulate_keystrokes("cmd-e");
+    cx.simulate_keystrokes("secondary-e");
     cx.simulate_keystrokes(&typing("select 1"));
 
     view.update(cx, |view, cx| view.open_connection_tab(second, cx));
@@ -1377,17 +1377,17 @@ fn cmd_alt_bracket_cycles_connection_tabs(cx: &mut TestAppContext) {
         ids
     });
 
-    cx.simulate_keystrokes("cmd-alt-]");
+    cx.simulate_keystrokes("secondary-alt-]");
     view.update(cx, |view, _| {
         assert_eq!(view.workspace.active_id(), Some(ids[1]))
     });
 
-    cx.simulate_keystrokes("cmd-alt-[");
+    cx.simulate_keystrokes("secondary-alt-[");
     view.update(cx, |view, _| {
         assert_eq!(view.workspace.active_id(), Some(ids[0]))
     });
 
-    cx.simulate_keystrokes("cmd-alt-[");
+    cx.simulate_keystrokes("secondary-alt-[");
     view.update(cx, |view, _| {
         assert_eq!(
             view.workspace.active_id(),
@@ -1408,13 +1408,13 @@ fn cmd_shift_w_closes_the_connection_not_the_table(cx: &mut TestAppContext) {
         view.open_table_tab(TableRef::new("public", "orders"), cx);
     });
 
-    cx.simulate_keystrokes("cmd-w");
+    cx.simulate_keystrokes("secondary-w");
     view.update(cx, |view, _| {
         assert_eq!(view.tabs.items.len(), 1, "⌘W closes one table tab");
         assert_eq!(view.workspace.open_count(), 1);
     });
 
-    cx.simulate_keystrokes("cmd-shift-w");
+    cx.simulate_keystrokes("secondary-shift-w");
     view.update(cx, |view, _| {
         assert_eq!(view.workspace.open_count(), 0, "⌘⇧W closes the connection");
     });
@@ -1710,7 +1710,7 @@ fn selected_rows(view: &DbUi) -> Vec<usize> {
 fn cmd_a_selects_every_row_in_the_grid(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 5);
 
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes("secondary-a");
     view.update(cx, |view, _| {
         assert_eq!(selected_rows(view), vec![0, 1, 2, 3, 4]);
     });
@@ -1727,7 +1727,7 @@ fn cmd_a_in_the_editor_selects_text_not_rows(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
 
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes("secondary-a");
     view.update(cx, |view, _| {
         let Some(WorkspaceTab::Sql { editor, .. }) = view.tabs.active() else {
             panic!("sql tab");
@@ -1793,8 +1793,8 @@ fn a_finished_drag_stops_extending_the_range(cx: &mut TestAppContext) {
 fn cmd_delete_stages_the_selection_without_writing_anything(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 4);
 
-    cx.simulate_keystrokes("cmd-a");
-    cx.simulate_keystrokes("cmd-backspace");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_keystrokes("secondary-backspace");
 
     view.update(cx, |view, _| {
         let staged = view.collect_batch_deletes();
@@ -1843,13 +1843,13 @@ fn deleting_with_no_selection_explains_itself(cx: &mut TestAppContext) {
 fn cmd_z_discards_the_staged_batch(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 4);
 
-    cx.simulate_keystrokes("cmd-a");
-    cx.simulate_keystrokes("cmd-backspace");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_keystrokes("secondary-backspace");
     view.update(cx, |view, _| {
         assert_eq!(view.collect_batch_deletes().len(), 4);
     });
 
-    cx.simulate_keystrokes("cmd-z");
+    cx.simulate_keystrokes("secondary-z");
     view.update(cx, |view, _| {
         assert!(view.collect_batch_deletes().is_empty());
         assert!(view.collect_batch_edits().is_empty());
@@ -1862,14 +1862,14 @@ fn cmd_z_discards_the_staged_batch(cx: &mut TestAppContext) {
 fn cmd_z_discards_a_bulk_edit(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 3);
 
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes("secondary-a");
     view.update(cx, |view, cx| {
         type_into_draft(view, 1, "renamed");
         view.clear_row_selection(cx);
         assert_eq!(view.collect_batch_edits().len(), 3);
     });
 
-    cx.simulate_keystrokes("cmd-z");
+    cx.simulate_keystrokes("secondary-z");
     view.update(cx, |view, _| {
         assert!(view.collect_batch_edits().is_empty());
     });
@@ -1889,7 +1889,7 @@ fn cmd_z_in_the_editor_is_still_text_undo(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(&typing("select"));
     view.update(cx, |view, _| assert_eq!(sql_editor_text(view), "select"));
 
-    cx.simulate_keystrokes("cmd-z");
+    cx.simulate_keystrokes("secondary-z");
     view.update(cx, |view, _| {
         assert_ne!(
             sql_editor_text(view),
@@ -1904,7 +1904,7 @@ fn cmd_z_in_the_editor_is_still_text_undo(cx: &mut TestAppContext) {
 fn cmd_z_with_nothing_staged_reports_nothing(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 3);
 
-    cx.simulate_keystrokes("cmd-z");
+    cx.simulate_keystrokes("secondary-z");
     view.update(cx, |view, _| {
         assert_eq!(describe(&view.status), "idle");
     });
@@ -1917,14 +1917,14 @@ fn cmd_z_with_nothing_staged_reports_nothing(cx: &mut TestAppContext) {
 fn cmd_z_discards_from_the_sidebar_too(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 3);
 
-    cx.simulate_keystrokes("cmd-a");
-    cx.simulate_keystrokes("cmd-backspace");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_keystrokes("secondary-backspace");
     view.update(cx, |view, cx| {
         view.focus = Focus::Sidebar;
         cx.notify();
     });
 
-    cx.simulate_keystrokes("cmd-z");
+    cx.simulate_keystrokes("secondary-z");
     view.update(cx, |view, _| {
         assert!(view.collect_batch_deletes().is_empty());
     });
@@ -1967,8 +1967,8 @@ fn text_surfaces_keep_cmd_z_for_their_own_undo(cx: &mut TestAppContext) {
 fn discard_clears_staged_deletions_too(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 3);
 
-    cx.simulate_keystrokes("cmd-a");
-    cx.simulate_keystrokes("cmd-backspace");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_keystrokes("secondary-backspace");
     view.update(cx, |view, cx| {
         assert_eq!(view.collect_batch_deletes().len(), 3);
         view.discard_pending_edits(cx);
@@ -1982,7 +1982,7 @@ fn discard_clears_staged_deletions_too(cx: &mut TestAppContext) {
 fn commit_with_nothing_staged_says_so(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 3);
 
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-s");
     view.update(cx, |view, _| {
         assert_eq!(
             describe(&view.status),
@@ -1997,9 +1997,9 @@ fn commit_with_nothing_staged_says_so(cx: &mut TestAppContext) {
 fn committing_without_a_connection_says_so(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 3);
 
-    cx.simulate_keystrokes("cmd-a");
-    cx.simulate_keystrokes("cmd-backspace");
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_keystrokes("secondary-backspace");
+    cx.simulate_keystrokes("secondary-s");
 
     view.update(cx, |view, _| {
         assert_eq!(describe(&view.status), "error: Not connected");
@@ -2017,7 +2017,7 @@ fn committing_without_a_connection_says_so(cx: &mut TestAppContext) {
 fn escape_drops_a_multi_row_selection(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 4);
 
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes("secondary-a");
     cx.simulate_keystrokes("escape");
     view.update(cx, |view, _| {
         assert!(selected_rows(view).is_empty());
@@ -2035,7 +2035,7 @@ fn escape_drops_a_multi_row_selection(cx: &mut TestAppContext) {
 fn arrowing_collapses_the_range_and_shift_grows_it(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 5);
 
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes("secondary-a");
     cx.simulate_keystrokes("down");
     view.update(cx, |view, _| assert_eq!(selected_rows(view).len(), 1));
 
@@ -2105,7 +2105,7 @@ fn selecting_a_range_points_the_sidebar_at_all_of_it(cx: &mut TestAppContext) {
 fn editing_a_field_stages_it_for_every_selected_row(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 4);
 
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes("secondary-a");
     view.update(cx, |view, cx| {
         type_into_draft(view, 1, "renamed");
         // Leaving the draft is what folds it into the batch, the same as
@@ -2128,7 +2128,7 @@ fn editing_a_field_stages_it_for_every_selected_row(cx: &mut TestAppContext) {
 fn a_selection_left_untouched_stages_nothing(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 3);
 
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes("secondary-a");
     view.update(cx, |view, cx| {
         assert_eq!(
             draft_texts(view),
@@ -2145,14 +2145,14 @@ fn a_selection_left_untouched_stages_nothing(cx: &mut TestAppContext) {
 fn a_staged_bulk_edit_comes_back_when_the_rows_are_reselected(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 3);
 
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes("secondary-a");
     view.update(cx, |view, cx| {
         type_into_draft(view, 1, "renamed");
         view.clear_row_selection(cx);
         assert_eq!(view.collect_batch_edits().len(), 3);
     });
 
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes("secondary-a");
     view.update(cx, |view, _| {
         assert_eq!(
             draft_texts(view)[1],
@@ -2168,8 +2168,8 @@ fn a_staged_bulk_edit_comes_back_when_the_rows_are_reselected(cx: &mut TestAppCo
 fn editing_rows_staged_for_deletion_writes_no_update(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 3);
 
-    cx.simulate_keystrokes("cmd-a");
-    cx.simulate_keystrokes("cmd-backspace");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_keystrokes("secondary-backspace");
     view.update(cx, |view, cx| {
         assert_eq!(view.collect_batch_deletes().len(), 3);
         type_into_draft(view, 1, "renamed");
@@ -2572,7 +2572,7 @@ fn cmd_c_copies_the_selected_rows_as_tsv(cx: &mut TestAppContext) {
         view.grid_pointer_down(0, None, gpui::Modifiers::default(), cx);
         view.grid_pointer_down(1, None, gpui::Modifiers::shift(), cx);
     });
-    cx.simulate_keystrokes("cmd-c");
+    cx.simulate_keystrokes("secondary-c");
 
     cx.update(|_, cx| {
         let text = cx
@@ -2612,7 +2612,7 @@ fn cmd_c_copies_the_focused_cell(cx: &mut TestAppContext) {
         view.grid_pointer_down(1, Some(1), gpui::Modifiers::default(), cx);
         assert_eq!(view.selected_cell, Some((1, 1)));
     });
-    cx.simulate_keystrokes("cmd-c");
+    cx.simulate_keystrokes("secondary-c");
 
     view.update(cx, |view, _| {
         assert_eq!(describe(&view.status), "info: Copied name");
@@ -2634,7 +2634,7 @@ fn cmd_shift_c_copies_rows_even_with_a_cell_focused(cx: &mut TestAppContext) {
     view.update(cx, |view, cx| {
         view.grid_pointer_down(1, Some(1), gpui::Modifiers::default(), cx);
     });
-    cx.simulate_keystrokes("cmd-shift-c");
+    cx.simulate_keystrokes("secondary-shift-c");
 
     cx.update(|_, cx| {
         assert_eq!(
@@ -2659,7 +2659,7 @@ fn a_selected_range_still_copies_as_rows(cx: &mut TestAppContext) {
             "the cell cursor stays put"
         );
     });
-    cx.simulate_keystrokes("cmd-c");
+    cx.simulate_keystrokes("secondary-c");
 
     cx.update(|_, cx| {
         assert_eq!(
@@ -3622,7 +3622,7 @@ fn stop_ends_a_runaway_query(cx: &mut TestAppContext) {
     });
     // Long enough for the statement to be under way on the database.
     std::thread::sleep(std::time::Duration::from_millis(200));
-    cx.simulate_keystrokes("cmd-.");
+    cx.simulate_keystrokes("secondary-.");
     settle(&view, cx, |view| !matches!(view.status, Status::Busy(_)));
 
     view.update(cx, |view, _| {
@@ -3742,7 +3742,7 @@ fn a_csv_imports_as_staged_rows_that_commit(cx: &mut TestAppContext) {
         assert!(said.contains("2 column(s) ignored"), "{said}");
     });
 
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-s");
     settle_column(&view, cx, 1, &["Ada", "Grace", "Hopper, Grace", "Linus"]);
     assert_eq!(
         read_back(&path, "SELECT name, team_slug FROM members ORDER BY id"),
@@ -4052,7 +4052,7 @@ fn production_asks_before_the_editor_writes(cx: &mut TestAppContext) {
 
     view.update(cx, |view, cx| view.run_query(cx));
     // ⌘↵ again is not an answer -- it is how the question was raised.
-    cx.simulate_keystrokes("cmd-enter");
+    cx.simulate_keystrokes("secondary-enter");
     view.update(cx, |view, _| assert!(view.production_guard.is_some()));
     cx.simulate_keystrokes("enter");
     settle(&view, cx, |view| !matches!(view.status, Status::Busy(_)));
@@ -4095,7 +4095,7 @@ fn production_asks_before_a_commit(cx: &mut TestAppContext) {
     settle_rows(&view, cx);
     view.update(cx, stage_one_edit);
 
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-s");
     view.update(cx, |view, _| {
         let guard = view.production_guard.as_ref().expect("asked first");
         assert_eq!(guard.body(), "1 staged change will be committed.");
@@ -4139,7 +4139,7 @@ fn the_production_guard_draws(cx: &mut TestAppContext) {
 fn the_sheet_sets_the_environment_tag(cx: &mut TestAppContext) {
     use dbui_app::domain::Environment;
     let (view, cx) = open(cx);
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
     view.update(cx, |view, _| {
         let form = view.modal.as_mut().unwrap();
         assert_eq!(form.environment(), Environment::None);
@@ -4160,7 +4160,7 @@ fn explain_draws_the_plan_and_runs_nothing(cx: &mut TestAppContext) {
             cx,
         );
     });
-    cx.simulate_keystrokes("cmd-alt-e");
+    cx.simulate_keystrokes("secondary-alt-e");
     settle(&view, cx, |view| view.active_plan().is_some());
     view.update(cx, |view, _| {
         let plan = view.active_plan().unwrap();
@@ -4278,7 +4278,7 @@ fn a_trigger_is_listed_and_opens_its_definition(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_file_has_no_server_activity(cx: &mut TestAppContext) {
     let (view, cx, _db) = open_connected(cx, "activity-sqlite");
-    cx.simulate_keystrokes("cmd-alt-a");
+    cx.simulate_keystrokes("secondary-alt-a");
     view.update(cx, |view, _| {
         assert!(view.activity.is_none());
         assert!(
@@ -4424,7 +4424,7 @@ fn a_failing_file_names_the_statement(cx: &mut TestAppContext) {
 fn the_schema_diagram_draws_and_opens_a_table(cx: &mut TestAppContext) {
     let _lock = layout_lock();
     let (view, cx, _db) = open_connected(cx, "diagram");
-    cx.simulate_keystrokes("cmd-alt-d");
+    cx.simulate_keystrokes("secondary-alt-d");
     settle(&view, cx, |view| {
         view.er_diagram
             .as_ref()
@@ -4452,7 +4452,7 @@ fn the_schema_diagram_draws_and_opens_a_table(cx: &mut TestAppContext) {
     });
     draw_at_every_size(&view, cx);
 
-    cx.simulate_keystrokes("cmd-=");
+    cx.simulate_keystrokes("secondary-=");
     view.update(cx, |view, _| {
         assert!(
             view.er_diagram.as_ref().unwrap().zoom > 1.0,
@@ -4521,7 +4521,7 @@ fn a_pinned_result_survives_the_next_query(cx: &mut TestAppContext) {
     settle(&view, cx, |view| {
         view.tabs.active().and_then(|t| t.result()).is_some()
     });
-    cx.simulate_keystrokes("cmd-alt-p");
+    cx.simulate_keystrokes("secondary-alt-p");
     view.update(cx, |view, _| {
         assert_eq!(view.tabs.items.len(), 2);
         assert!(view.tabs.items[1].is_pinned());
@@ -5224,7 +5224,7 @@ fn the_inline_cell_editor_draws(cx: &mut TestAppContext) {
 fn the_bulk_edit_sidebar_draws(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 30);
 
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes("secondary-a");
     draw_at_every_size(&view, cx);
 
     view.update(cx, |view, _| {
@@ -5306,7 +5306,7 @@ fn a_foreign_key_can_be_followed_from_the_keyboard(cx: &mut TestAppContext) {
         assert!(view.foreign_key_at(1, 1).is_some());
     });
 
-    cx.simulate_keystrokes("cmd-enter");
+    cx.simulate_keystrokes("secondary-enter");
     view.update(cx, |view, _| {
         assert_eq!(
             view.tabs
@@ -5861,7 +5861,7 @@ fn testing_an_invalid_connection_reports_without_dialling(cx: &mut TestAppContex
 
     // A fresh sheet is pre-filled and would be valid, so the name is emptied
     // first -- which is also what keeps this test from dialling anything.
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
     cx.simulate_keystrokes(&clear_field());
 
     view.update(cx, |view, cx| {
@@ -6300,7 +6300,7 @@ fn the_filter_box_hands_off_to_the_tree(cx: &mut TestAppContext) {
 fn the_value_menu_writes_its_token_into_the_field(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 3);
 
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes("secondary-a");
     view.update(cx, |view, cx| {
         view.set_detail_special_value(1, "NULL", cx);
         assert_eq!(draft_texts(view)[1], "NULL");
@@ -6313,7 +6313,7 @@ fn the_value_menu_writes_its_token_into_the_field(cx: &mut TestAppContext) {
     });
 
     // And MIXED puts it back to leaving each row alone.
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes("secondary-a");
     view.update(cx, |view, cx| {
         view.set_detail_special_value(1, crate::tabs::MIXED, cx);
         assert_eq!(draft_texts(view)[1], crate::tabs::MIXED);
@@ -6390,7 +6390,7 @@ fn cmd_d_duplicates_the_selected_rows(cx: &mut TestAppContext) {
         view.grid_pointer_down(1, None, gpui::Modifiers::default(), cx);
         view.grid_pointer_down(2, None, gpui::Modifiers::shift(), cx);
     });
-    cx.simulate_keystrokes("cmd-d");
+    cx.simulate_keystrokes("secondary-d");
 
     view.update(cx, |view, _| {
         assert_eq!(view.staged_insert_count(), 2, "one copy per selected row");
@@ -6459,8 +6459,8 @@ fn copied_rows_paste_back_as_new_rows(cx: &mut TestAppContext) {
         view.grid_pointer_down(0, None, gpui::Modifiers::default(), cx);
         view.grid_pointer_down(1, None, gpui::Modifiers::shift(), cx);
     });
-    cx.simulate_keystrokes("cmd-c");
-    cx.simulate_keystrokes("cmd-v");
+    cx.simulate_keystrokes("secondary-c");
+    cx.simulate_keystrokes("secondary-v");
 
     view.update(cx, |view, _| {
         assert_eq!(view.staged_insert_count(), 2);
@@ -6494,13 +6494,13 @@ fn a_copied_cell_pastes_back_as_its_row(cx: &mut TestAppContext) {
     view.update(cx, |view, cx| {
         view.grid_pointer_down(1, Some(1), gpui::Modifiers::default(), cx);
     });
-    cx.simulate_keystrokes("cmd-c");
+    cx.simulate_keystrokes("secondary-c");
     assert_eq!(
         cx.read_from_clipboard().and_then(|item| item.text()),
         Some("row 2".to_string()),
         "the clipboard holds the cell, for pasting anywhere else"
     );
-    cx.simulate_keystrokes("cmd-v");
+    cx.simulate_keystrokes("secondary-v");
 
     view.update(cx, |view, _| {
         assert_eq!(view.staged_insert_count(), 1);
@@ -6526,9 +6526,9 @@ fn a_later_copy_elsewhere_wins_over_remembered_rows(cx: &mut TestAppContext) {
     view.update(cx, |view, cx| {
         view.grid_pointer_down(1, Some(1), gpui::Modifiers::default(), cx);
     });
-    cx.simulate_keystrokes("cmd-c");
+    cx.simulate_keystrokes("secondary-c");
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("hello".into()));
-    cx.simulate_keystrokes("cmd-v");
+    cx.simulate_keystrokes("secondary-v");
 
     view.update(cx, |view, _| {
         assert_eq!(view.staged_insert_count(), 0, "plain text is not rows");
@@ -6620,9 +6620,9 @@ fn copy_and_paste_in_the_editor_are_still_text(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
 
-    cx.simulate_keystrokes("cmd-a");
-    cx.simulate_keystrokes("cmd-c");
-    cx.simulate_keystrokes("cmd-v");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_keystrokes("secondary-c");
+    cx.simulate_keystrokes("secondary-v");
 
     view.update(cx, |view, _| {
         assert_eq!(
@@ -7019,7 +7019,7 @@ fn cmd_c_copies_a_key_cell(cx: &mut TestAppContext) {
     view.update(cx, |view, cx| {
         view.grid_pointer_down(1, Some(0), gpui::Modifiers::default(), cx);
     });
-    cx.simulate_keystrokes("cmd-c");
+    cx.simulate_keystrokes("secondary-c");
 
     cx.update(|_, cx| {
         assert_eq!(
@@ -7925,7 +7925,7 @@ fn committing_from_under_the_guard_dismisses_it(cx: &mut TestAppContext) {
         assert!(view.close_guard.is_some(), "it asked");
     });
 
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-s");
 
     view.update(cx, |view, _| {
         assert!(view.close_guard.is_none(), "the question has been answered");
@@ -7944,7 +7944,7 @@ fn a_commit_that_cannot_be_sent_keeps_the_guard_up(cx: &mut TestAppContext) {
         view.close_tab(0, cx);
     });
 
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-s");
 
     view.update(cx, |view, _| {
         assert!(
@@ -7980,7 +7980,7 @@ fn committing_under_a_chrome_dropdown_still_commits(cx: &mut TestAppContext) {
         );
     });
 
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-s");
     settle(&view, cx, |view| {
         view.tabs.items[0].pending_change_count() == 0
     });
@@ -8018,7 +8018,7 @@ fn cmd_enter_under_the_guard_does_nothing(cx: &mut TestAppContext) {
         assert!(view.close_guard.is_some(), "it asked");
     });
 
-    cx.simulate_keystrokes("cmd-enter");
+    cx.simulate_keystrokes("secondary-enter");
 
     view.update(cx, |view, _| {
         assert!(
@@ -8047,7 +8047,7 @@ fn cmd_shift_enter_under_the_guard_does_nothing(cx: &mut TestAppContext) {
         assert!(view.close_guard.is_some(), "it asked");
     });
 
-    cx.simulate_keystrokes("cmd-shift-enter");
+    cx.simulate_keystrokes("secondary-shift-enter");
 
     view.update(cx, |view, _| {
         assert!(
@@ -8101,7 +8101,7 @@ fn cmd_shift_p_over_an_open_palette_leaves_it_alone(cx: &mut TestAppContext) {
         assert_eq!(palette.query.text(), "use", "with a query typed into it");
     });
 
-    cx.simulate_keystrokes("cmd-shift-p");
+    cx.simulate_keystrokes("secondary-shift-p");
 
     view.update(cx, |view, _| {
         let palette = view.palette.as_ref().expect("the palette is still up");
@@ -8129,7 +8129,7 @@ fn cmd_p_over_an_open_table_palette_leaves_it_alone(cx: &mut TestAppContext) {
         view.open_palette(PaletteKind::GoToTable, cx);
     });
     cx.simulate_keystrokes(&typing("use"));
-    cx.simulate_keystrokes("cmd-p");
+    cx.simulate_keystrokes("secondary-p");
 
     view.update(cx, |view, _| {
         let palette = view.palette.as_ref().expect("the palette is still up");
@@ -8144,7 +8144,7 @@ fn cmd_p_over_an_open_table_palette_leaves_it_alone(cx: &mut TestAppContext) {
     view.update(cx, |view, cx| {
         view.open_palette(PaletteKind::Actions, cx);
     });
-    cx.simulate_keystrokes("cmd-p");
+    cx.simulate_keystrokes("secondary-p");
 
     view.update(cx, |view, _| {
         assert_eq!(
@@ -8196,7 +8196,7 @@ fn cmd_enter_over_an_open_palette_does_nothing(cx: &mut TestAppContext) {
     });
     cx.simulate_keystrokes(&typing("use"));
 
-    cx.simulate_keystrokes("cmd-enter");
+    cx.simulate_keystrokes("secondary-enter");
 
     view.update(cx, |view, _| {
         let palette = view.palette.as_ref().expect("still up -- ⌘↵ did nothing");
@@ -8227,7 +8227,7 @@ fn cmd_enter_over_a_row_context_menu_does_nothing(cx: &mut TestAppContext) {
         assert!(view.context_menu.is_some(), "the menu is up");
     });
 
-    cx.simulate_keystrokes("cmd-enter");
+    cx.simulate_keystrokes("secondary-enter");
 
     view.update(cx, |view, _| {
         assert!(view.context_menu.is_some(), "and stayed up");
@@ -8289,7 +8289,7 @@ fn committing_under_the_guard_commits_the_guarded_tab(cx: &mut TestAppContext) {
         );
     });
 
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-s");
     settle(&view, cx, |view| {
         view.tabs.items[0].pending_change_count() == 0
     });
@@ -8377,7 +8377,7 @@ fn a_guard_left_behind_by_a_connection_switch_commits_nothing(cx: &mut TestAppCo
         );
     });
 
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-s");
     settle(&view, cx, |view| {
         view.tabs.items[0].pending_change_count() == 0
     });
@@ -8749,7 +8749,7 @@ fn a_guard_whose_tab_has_gone_commits_nothing(cx: &mut TestAppContext) {
         view.close_tab_now(0, cx);
     });
 
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-s");
 
     view.update(cx, |view, _| {
         assert!(view.close_guard.is_some(), "the question still stands");
@@ -8776,7 +8776,7 @@ fn a_group_guard_refuses_the_commit_and_stays_up(cx: &mut TestAppContext) {
         assert!(view.close_guard.is_some(), "it asked about the pair");
     });
 
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-s");
 
     view.update(cx, |view, _| {
         assert!(view.close_guard.is_some(), "the question still stands");
@@ -8821,7 +8821,7 @@ fn a_late_commit_does_not_write_over_what_the_user_was_told(cx: &mut TestAppCont
         assert!(view.close_guard.is_some(), "it asked");
     });
 
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-s");
 
     // The tab in front says something of its own while the commit is away.
     view.update(cx, |view, cx| {
@@ -8878,7 +8878,7 @@ fn a_guarded_commit_that_rolls_back_says_so_from_behind(cx: &mut TestAppContext)
     // same file, so the commit reaches the engine and comes back refused.
     read_back(&path, "DROP TABLE members");
 
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-s");
 
     // And the tab in front says something of its own while it is away.
     view.update(cx, |view, cx| {
@@ -8957,7 +8957,7 @@ fn a_read_only_connection_refuses_to_commit(cx: &mut TestAppContext) {
 fn cmd_shift_f_focuses_the_table_filter(cx: &mut TestAppContext) {
     let (view, cx) = open_with(cx, saved_connections(1));
 
-    cx.simulate_keystrokes("cmd-shift-f");
+    cx.simulate_keystrokes("secondary-shift-f");
     view.update(cx, |view, _| assert_eq!(view.focus, Focus::SidebarSearch));
 
     cx.simulate_keystrokes(&typing("user"));
@@ -8973,7 +8973,7 @@ fn cmd_shift_f_focuses_the_table_filter(cx: &mut TestAppContext) {
 fn escape_empties_the_filter_then_leaves_it(cx: &mut TestAppContext) {
     let (view, cx) = open_with(cx, saved_connections(1));
 
-    cx.simulate_keystrokes("cmd-shift-f");
+    cx.simulate_keystrokes("secondary-shift-f");
     cx.simulate_keystrokes(&typing("abc"));
     cx.simulate_keystrokes("escape");
     view.update(cx, |view, _| {
@@ -9152,7 +9152,7 @@ fn restoring_an_empty_session_changes_nothing(cx: &mut TestAppContext) {
 fn caps_lock_types_capitals_into_a_form_field(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
 
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
     cx.simulate_keystrokes(&clear_field());
     cx.simulate_capslock_change(true);
     cx.simulate_keystrokes("p r o d");
@@ -9170,7 +9170,7 @@ fn caps_lock_types_capitals_into_a_form_field(cx: &mut TestAppContext) {
 fn shift_and_caps_lock_are_still_uppercase(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
 
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
     cx.simulate_keystrokes(&clear_field());
     cx.simulate_capslock_change(true);
     cx.simulate_keystrokes("shift-p shift-r shift-o shift-d");
@@ -9186,7 +9186,7 @@ fn shift_and_caps_lock_are_still_uppercase(cx: &mut TestAppContext) {
 fn caps_lock_types_capitals_into_the_sql_editor(cx: &mut TestAppContext) {
     let (view, cx) = open_with(cx, saved_connections(1));
 
-    cx.simulate_keystrokes("cmd-e");
+    cx.simulate_keystrokes("secondary-e");
     cx.simulate_capslock_change(true);
     cx.simulate_keystrokes("s e l space 1");
 
@@ -9201,7 +9201,7 @@ fn caps_lock_types_capitals_into_a_cell(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 3);
 
     view.update(cx, |view, cx| view.begin_cell_edit(0, 1, cx));
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes("secondary-a");
     cx.simulate_capslock_change(true);
     cx.simulate_keystrokes("a b c");
 
@@ -9214,7 +9214,7 @@ fn caps_lock_types_capitals_into_a_cell(cx: &mut TestAppContext) {
 fn caps_lock_types_capitals_into_the_tree_filter(cx: &mut TestAppContext) {
     let (view, cx) = open_with(cx, saved_connections(1));
 
-    cx.simulate_keystrokes("cmd-shift-f");
+    cx.simulate_keystrokes("secondary-shift-f");
     cx.simulate_capslock_change(true);
     cx.simulate_keystrokes("u s r");
 
@@ -9228,7 +9228,7 @@ fn caps_lock_leaves_shortcuts_alone(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
 
     cx.simulate_capslock_change(true);
-    cx.simulate_keystrokes("cmd-n");
+    cx.simulate_keystrokes("secondary-n");
 
     view.update(cx, |view, _| assert!(view.modal.is_some()));
 }
@@ -9238,7 +9238,7 @@ fn caps_lock_leaves_shortcuts_alone(cx: &mut TestAppContext) {
 fn caps_lock_leaves_digits_and_punctuation_alone(cx: &mut TestAppContext) {
     let (view, cx) = open_with(cx, saved_connections(1));
 
-    cx.simulate_keystrokes("cmd-e");
+    cx.simulate_keystrokes("secondary-e");
     cx.simulate_capslock_change(true);
     cx.simulate_keystrokes(&typing("1-2.3_4"));
 
@@ -9253,7 +9253,7 @@ fn caps_lock_leaves_digits_and_punctuation_alone(cx: &mut TestAppContext) {
 fn releasing_caps_lock_types_lowercase_again(cx: &mut TestAppContext) {
     let (view, cx) = open_with(cx, saved_connections(1));
 
-    cx.simulate_keystrokes("cmd-e");
+    cx.simulate_keystrokes("secondary-e");
     cx.simulate_capslock_change(true);
     cx.simulate_keystrokes("o n");
     cx.simulate_capslock_change(false);
@@ -9468,7 +9468,7 @@ fn cmd_z_in_the_cell_editor_undoes_the_typing(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     cx.simulate_keystrokes(&typing("abc"));
-    cx.simulate_keystrokes("cmd-z");
+    cx.simulate_keystrokes("secondary-z");
 
     view.update(cx, |view, _| {
         assert_eq!(view.editing_cell, Some((1, 1)), "still open");
@@ -9488,8 +9488,8 @@ fn cmd_shift_z_in_the_cell_editor_redoes(cx: &mut TestAppContext) {
     let (view, cx) = open_cell_editor(cx, 4, "");
 
     cx.simulate_keystrokes(&typing("abc"));
-    cx.simulate_keystrokes("cmd-z");
-    cx.simulate_keystrokes("cmd-shift-z");
+    cx.simulate_keystrokes("secondary-z");
+    cx.simulate_keystrokes("secondary-shift-z");
 
     view.update(cx, |view, _| assert_eq!(view.cell_editor.text(), "abc"));
 }
@@ -9499,7 +9499,7 @@ fn cmd_shift_z_in_the_cell_editor_redoes(cx: &mut TestAppContext) {
 fn cmd_a_in_the_cell_editor_selects_its_text(cx: &mut TestAppContext) {
     let (view, cx) = open_cell_editor(cx, 4, "abcdef");
 
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes("secondary-a");
 
     view.update(cx, |view, _| {
         assert_eq!(view.cell_editor.selection(), 0..6, "the value is selected");
@@ -9512,8 +9512,8 @@ fn cmd_a_in_the_cell_editor_selects_its_text(cx: &mut TestAppContext) {
 fn cmd_c_in_the_cell_editor_copies_its_text(cx: &mut TestAppContext) {
     let (_view, cx) = open_cell_editor(cx, 4, "copy me");
 
-    cx.simulate_keystrokes("cmd-a");
-    cx.simulate_keystrokes("cmd-c");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_keystrokes("secondary-c");
 
     assert_eq!(
         cx.read_from_clipboard().and_then(|item| item.text()),
@@ -9527,7 +9527,7 @@ fn cmd_v_in_the_cell_editor_pastes_text(cx: &mut TestAppContext) {
     let (view, cx) = open_cell_editor(cx, 4, "");
 
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("pasted".into()));
-    cx.simulate_keystrokes("cmd-v");
+    cx.simulate_keystrokes("secondary-v");
 
     view.update(cx, |view, _| {
         assert_eq!(view.cell_editor.text(), "pasted");
@@ -9545,7 +9545,7 @@ fn cmd_v_in_the_cell_editor_pastes_text(cx: &mut TestAppContext) {
 fn cmd_backspace_in_the_cell_editor_deletes_text(cx: &mut TestAppContext) {
     let (view, cx) = open_cell_editor(cx, 4, "abcdef");
 
-    cx.simulate_keystrokes("cmd-backspace");
+    cx.simulate_keystrokes("secondary-backspace");
 
     view.update(cx, |view, _| {
         assert_eq!(view.editing_cell, Some((1, 1)), "still open");
@@ -9559,7 +9559,7 @@ fn cmd_backspace_in_the_cell_editor_deletes_text(cx: &mut TestAppContext) {
 fn cmd_d_in_the_cell_editor_stages_no_rows(cx: &mut TestAppContext) {
     let (view, cx) = open_cell_editor(cx, 4, "abcdef");
 
-    cx.simulate_keystrokes("cmd-d");
+    cx.simulate_keystrokes("secondary-d");
 
     view.update(cx, |view, _| {
         assert_eq!(view.tabs.active().unwrap().pending_inserts().len(), 0);
@@ -9599,9 +9599,9 @@ fn the_cell_editor_answers_the_rest_of_the_text_keys(cx: &mut TestAppContext) {
     let (view, cx) = open_cell_editor(cx, 4, "alpha beta gamma");
 
     // ⌘→ / ⌘← are the ends of the line.
-    cx.simulate_keystrokes("cmd-right");
+    cx.simulate_keystrokes("secondary-right");
     view.update(cx, |view, _| assert_eq!(view.cell_editor.cursor(), 16));
-    cx.simulate_keystrokes("cmd-left");
+    cx.simulate_keystrokes("secondary-left");
     view.update(cx, |view, _| assert_eq!(view.cell_editor.cursor(), 0));
 
     // ⌥→ walks a word at a time, landing after each one.
@@ -9614,7 +9614,7 @@ fn the_cell_editor_answers_the_rest_of_the_text_keys(cx: &mut TestAppContext) {
     assert_eq!(cut, 8..10);
 
     // ⌘X takes it away, and ⌘V puts it back.
-    cx.simulate_keystrokes("cmd-x");
+    cx.simulate_keystrokes("secondary-x");
     view.update(cx, |view, _| {
         assert_eq!(view.cell_editor.text(), "alpha be gamma");
     });
@@ -9622,7 +9622,7 @@ fn the_cell_editor_answers_the_rest_of_the_text_keys(cx: &mut TestAppContext) {
         cx.read_from_clipboard().and_then(|item| item.text()),
         Some("ta".to_string())
     );
-    cx.simulate_keystrokes("cmd-v");
+    cx.simulate_keystrokes("secondary-v");
     view.update(cx, |view, _| {
         assert_eq!(view.cell_editor.text(), "alpha beta gamma");
         assert_eq!(view.editing_cell, Some((1, 1)), "and it never closed");
@@ -9671,7 +9671,7 @@ fn every_box() -> Vec<Box2> {
     vec![
         Box2 {
             name: "SQL editor",
-            open: |_, cx| cx.simulate_keystrokes("cmd-e"),
+            open: |_, cx| cx.simulate_keystrokes("secondary-e"),
             text: |view| match view.tabs.active_mut() {
                 Some(WorkspaceTab::Sql { editor, .. }) => Some(editor),
                 _ => None,
@@ -9680,13 +9680,13 @@ fn every_box() -> Vec<Box2> {
         },
         Box2 {
             name: "connection sheet",
-            open: |_, cx| cx.simulate_keystrokes("cmd-n"),
+            open: |_, cx| cx.simulate_keystrokes("secondary-n"),
             text: |view| view.modal.as_mut().and_then(|form| form.field_mut(0)),
             holds_keys: |view| view.modal.is_some(),
         },
         Box2 {
             name: "row filter (⌘F)",
-            open: |_, cx| cx.simulate_keystrokes("cmd-f"),
+            open: |_, cx| cx.simulate_keystrokes("secondary-f"),
             text: |view| view.input_mut(InputTarget::WhereDraft),
             holds_keys: |view| view.focus == Focus::Filter,
         },
@@ -9742,7 +9742,7 @@ fn every_box() -> Vec<Box2> {
         },
         Box2 {
             name: "palette query",
-            open: |_, cx| cx.simulate_keystrokes("cmd-p"),
+            open: |_, cx| cx.simulate_keystrokes("secondary-p"),
             text: |view| view.input_mut(InputTarget::PaletteQuery),
             holds_keys: |view| view.palette.is_some(),
         },
@@ -9820,7 +9820,7 @@ fn every_input_undoes_with_cmd_z(cx: &mut TestAppContext) {
 
         cx.simulate_keystrokes(&typing("XY"));
         assert_eq!(read(&view, cx, &boxed), "alpha betaXY", "{}", boxed.name);
-        cx.simulate_keystrokes("cmd-z");
+        cx.simulate_keystrokes("secondary-z");
 
         assert_eq!(
             read(&view, cx, &boxed),
@@ -9838,14 +9838,14 @@ fn every_input_does_select_all_copy_cut_and_paste(cx: &mut TestAppContext) {
         let (view, cx) = open_table_with_rows(cx, 4);
         seed(&view, cx, &boxed);
 
-        cx.simulate_keystrokes("cmd-a");
+        cx.simulate_keystrokes("secondary-a");
         let selected = view.update(cx, |view, _| (boxed.text)(view).map(|i| i.selection()));
         assert_eq!(selected, Some(0..10), "{}: ⌘A", boxed.name);
 
         // A sentinel on the board, so a copy that never happened is caught
         // rather than read as a pass.
         cx.write_to_clipboard(gpui::ClipboardItem::new_string("SENTINEL".into()));
-        cx.simulate_keystrokes("cmd-c");
+        cx.simulate_keystrokes("secondary-c");
         assert_eq!(
             cx.read_from_clipboard().and_then(|item| item.text()),
             Some("alpha beta".to_string()),
@@ -9853,11 +9853,11 @@ fn every_input_does_select_all_copy_cut_and_paste(cx: &mut TestAppContext) {
             boxed.name
         );
 
-        cx.simulate_keystrokes("cmd-a");
-        cx.simulate_keystrokes("cmd-x");
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_keystrokes("secondary-x");
         assert!(read(&view, cx, &boxed).is_empty(), "{}: ⌘X", boxed.name);
 
-        cx.simulate_keystrokes("cmd-v");
+        cx.simulate_keystrokes("secondary-v");
         assert_eq!(read(&view, cx, &boxed), "alpha beta", "{}: ⌘V", boxed.name);
     }
 }
@@ -9869,7 +9869,7 @@ fn every_input_deletes_to_the_line_start(cx: &mut TestAppContext) {
         let (view, cx) = open_table_with_rows(cx, 4);
         seed(&view, cx, &boxed);
 
-        cx.simulate_keystrokes("cmd-backspace");
+        cx.simulate_keystrokes("secondary-backspace");
 
         assert!(read(&view, cx, &boxed).is_empty(), "{}: ⌘⌫", boxed.name);
         assert!(
@@ -9934,7 +9934,7 @@ fn the_tree_filter_takes_a_press(cx: &mut TestAppContext) {
     let _lock = layout_lock();
     let (view, cx, _db) = open_connected(cx, "input-audit");
 
-    cx.simulate_keystrokes("cmd-shift-f");
+    cx.simulate_keystrokes("secondary-shift-f");
     view.update(cx, |view, _| view.sidebar_filter.set_text("alpha beta"));
     cx.run_until_parked();
 
@@ -10165,7 +10165,7 @@ fn a_whole_session_from_connect_to_commit(cx: &mut TestAppContext) {
     });
 
     // -- a real query, run against the real engine --------------------------
-    cx.simulate_keystrokes("cmd-e");
+    cx.simulate_keystrokes("secondary-e");
     view.update(cx, |view, cx| {
         view.put_sql_in_editor(
             "SELECT m.name, t.name FROM members m JOIN teams t ON t.slug = m.team_slug",
@@ -10216,7 +10216,7 @@ fn a_whole_session_from_connect_to_commit(cx: &mut TestAppContext) {
     });
 
     // -- the templates palette opens on its own shortcut --------------------
-    cx.simulate_keystrokes("cmd-shift-e");
+    cx.simulate_keystrokes("secondary-shift-e");
     view.update(cx, |view, cx| {
         assert!(view.palette.is_some(), "⌘⇧E opened it");
         view.close_palette(cx);
@@ -10271,7 +10271,7 @@ fn a_whole_session_from_connect_to_commit(cx: &mut TestAppContext) {
         view.finish_cell_edit(cx);
         assert_eq!(view.collect_batch_edits().len(), 1, "the edit is staged");
     });
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-s");
     settle(&view, cx, |view| view.collect_batch_edits().is_empty());
 
     let after = read_back(&path, "SELECT name FROM members ORDER BY id");
@@ -10298,7 +10298,7 @@ fn an_edit_under_a_filter_commits_on_cmd_s(cx: &mut TestAppContext) {
     settle_rows(&view, cx);
 
     // ⌘F opens the filter strip over the open table; Enter applies it.
-    cx.simulate_keystrokes("cmd-f");
+    cx.simulate_keystrokes("secondary-f");
     view.update(cx, |view, cx| {
         match view.tabs.active_mut() {
             Some(WorkspaceTab::Table { where_draft, .. }) => where_draft.set_text("name = 'Grace'"),
@@ -10317,7 +10317,7 @@ fn an_edit_under_a_filter_commits_on_cmd_s(cx: &mut TestAppContext) {
         assert_eq!(view.collect_batch_edits().len(), 1, "the edit is staged");
     });
 
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-s");
     settle(&view, cx, |view| view.collect_batch_edits().is_empty());
 
     let after = read_back(&path, "SELECT name FROM members ORDER BY id");
@@ -10504,9 +10504,9 @@ fn a_draft_refreshed_away_still_commits(cx: &mut TestAppContext) {
         view.select_row(0, cx);
         type_into_draft(view, 1, "Ada Lovelace");
     });
-    cx.simulate_keystrokes("cmd-r");
+    cx.simulate_keystrokes("secondary-r");
     settle_loaded(&view, cx);
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-s");
     settle(&view, cx, |view| view.collect_batch_edits().is_empty());
 
     let after = read_back(&path, "SELECT name FROM members ORDER BY id");
@@ -10699,7 +10699,7 @@ fn an_open_cell_editor_survives_cmd_number(cx: &mut TestAppContext) {
         view.begin_cell_edit(0, 1, cx);
         view.cell_editor.set_text("Ada Lovelace");
     });
-    cx.simulate_keystrokes("cmd-1");
+    cx.simulate_keystrokes("secondary-1");
 
     view.update(cx, |view, _| {
         assert_eq!(view.tabs.active, 0, "⌘1 put the first tab in front");
@@ -10743,7 +10743,7 @@ fn an_open_cell_editor_survives_a_connection_switch(cx: &mut TestAppContext) {
         view.begin_cell_edit(0, 1, cx);
         view.cell_editor.set_text("Ada Lovelace");
     });
-    cx.simulate_keystrokes("cmd-alt-]");
+    cx.simulate_keystrokes("secondary-alt-]");
     settle_loaded(&view, cx);
 
     view.update(cx, |view, _| {
@@ -10780,7 +10780,7 @@ fn closing_a_tab_counts_what_is_still_in_the_cell_editor(cx: &mut TestAppContext
         view.begin_cell_edit(0, 1, cx);
         view.cell_editor.set_text("Ada Lovelace");
     });
-    cx.simulate_keystrokes("cmd-w");
+    cx.simulate_keystrokes("secondary-w");
 
     view.update(cx, |view, _| {
         assert_eq!(view.tabs.items.len(), 2, "the tab is still open");
@@ -10823,8 +10823,8 @@ fn a_cell_editor_left_open_across_a_tab_switch_still_commits(cx: &mut TestAppCon
         view.begin_cell_edit(0, 1, cx);
         view.cell_editor.set_text("Core Team");
     });
-    cx.simulate_keystrokes("cmd-2");
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-2");
+    cx.simulate_keystrokes("secondary-s");
     settle(&view, cx, |view| view.collect_batch_edits().is_empty());
 
     let after = read_back(&path, "SELECT name FROM members ORDER BY id");
@@ -10876,7 +10876,7 @@ fn closing_a_connection_counts_what_is_still_in_the_cell_editor(cx: &mut TestApp
         view.begin_cell_edit(0, 1, cx);
         view.cell_editor.set_text("Ada Lovelace");
     });
-    cx.simulate_keystrokes("cmd-shift-w");
+    cx.simulate_keystrokes("secondary-shift-w");
 
     view.update(cx, |view, _| {
         let guard = view
@@ -10986,7 +10986,7 @@ fn closing_every_tab_counts_what_is_still_in_the_cell_editor(cx: &mut TestAppCon
         view.cell_editor.set_text("Ada Lovelace");
     });
 
-    cx.simulate_keystrokes("cmd-shift-p");
+    cx.simulate_keystrokes("secondary-shift-p");
     view.update(cx, |view, cx| {
         view.palette
             .as_mut()
@@ -11062,7 +11062,7 @@ fn a_refusal_is_not_reported_against_another_tab(cx: &mut TestAppContext) {
         view.cell_editor.set_text("Ada Lovelace");
         view.finish_cell_edit(cx);
     });
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-s");
     settle(&view, cx, |view| view.collect_batch_edits().is_empty());
     settle_loaded(&view, cx);
 
@@ -11153,7 +11153,7 @@ fn committing_a_table_with_no_primary_key_says_why(cx: &mut TestAppContext) {
     settle_rows(&view, cx);
 
     // Filtered, because that is the state the report arrived in.
-    cx.simulate_keystrokes("cmd-f");
+    cx.simulate_keystrokes("secondary-f");
     view.update(cx, |view, cx| {
         match view.tabs.active_mut() {
             Some(WorkspaceTab::Table { where_draft, .. }) => where_draft.set_text("team = 'core'"),
@@ -11169,7 +11169,7 @@ fn committing_a_table_with_no_primary_key_says_why(cx: &mut TestAppContext) {
         view.cell_editor.set_text("EDITED");
         view.finish_cell_edit(cx);
     });
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-s");
 
     view.update(cx, |view, _| {
         let said = describe(&view.status);
@@ -11366,7 +11366,7 @@ fn filtered_edit_commits_live(cx: &mut TestAppContext, driver: Driver) {
     settle_rows(&view, cx);
 
     // ⌘F, a WHERE, Enter -- the filter the report arrived with.
-    cx.simulate_keystrokes("cmd-f");
+    cx.simulate_keystrokes("secondary-f");
     view.update(cx, |view, cx| {
         match view.tabs.active_mut() {
             Some(WorkspaceTab::Table { where_draft, .. }) => where_draft.set_text("team = 'ops'"),
@@ -11390,7 +11390,7 @@ fn filtered_edit_commits_live(cx: &mut TestAppContext, driver: Driver) {
         );
     });
 
-    cx.simulate_keystrokes("cmd-s");
+    cx.simulate_keystrokes("secondary-s");
     settle(&view, cx, |view| view.collect_batch_edits().is_empty());
 
     view.update(cx, |view, _| {
@@ -11435,7 +11435,7 @@ fn an_edit_under_a_filter_commits_against_mysql(cx: &mut TestAppContext) {
 fn cmd_i_opens_the_assistant_and_its_prompt_takes_the_typing(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
 
-    cx.simulate_keystrokes("cmd-i");
+    cx.simulate_keystrokes("secondary-i");
     view.update(cx, |view, _| {
         assert!(view.assistant_open);
         assert_eq!(view.focus, Focus::Assistant);
@@ -11453,7 +11453,7 @@ fn cmd_i_opens_the_assistant_and_its_prompt_takes_the_typing(cx: &mut TestAppCon
         assert!(view.assistant_chats.is_empty());
     });
 
-    cx.simulate_keystrokes("escape cmd-i");
+    cx.simulate_keystrokes("escape secondary-i");
     view.update(cx, |view, _| {
         assert!(!view.assistant_open);
         assert_ne!(view.focus, Focus::Assistant);

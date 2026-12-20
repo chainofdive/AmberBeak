@@ -635,7 +635,10 @@ fn one_line_cell(text: &str) -> String {
 
 fn empty_state(theme: &crate::theme::Theme, connected: bool) -> impl IntoElement {
     let message = if connected {
-        "Pick a table, or press ⌘E to write a query."
+        shortcut!(
+            "Pick a table, or press ⌘E to write a query.",
+            "Pick a table, or press Ctrl+E to write a query."
+        )
     } else {
         "Connect to a database to get started."
     };

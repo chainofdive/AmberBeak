@@ -1,0 +1,82 @@
+name: Desktop
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  client:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_BUILD_JOBS: "3"
+      CARGO_TERM_COLOR: never
+      RUST_BACKTRACE: short
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal --component rustfmt
+          rustup override set 1.100.0
+          rustc -Vv
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libasound2-dev libdbus-1-dev libfontconfig-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb-xkb-dev libxcb-xfixes0-dev libxcb-render0-dev libxcb-shape0-dev libvulkan-dev libssl-dev libzstd-dev libxkbcommon-dev
+          cargo fmt --all -- --check
+      - name: Build native executable
+        run: cargo build --locked -p duckdb-desktop
+      - name: Linux test servers
+        if: runner.os == 'Linux'
+        run: |
+          docker compose up -d --wait --wait-timeout 180
+          echo "DBUI_LIVE_TESTS=1" >> "$GITHUB_ENV"
+      - name: Windows test servers
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pg = Get-Service -Name 'postgresql-x64-*' | Select-Object -First 1
+          Set-Service $pg.Name -StartupType Manual
+          Start-Service $pg.Name
+          $env:PGPASSWORD = 'root'
+          & "$env:PGBIN\createdb.exe" -h 127.0.0.1 -U postgres dbui_test
+          if ($LASTEXITCODE) { throw "Postgres setup failed" }
+          $dir = Join-Path $env:RUNNER_TEMP 'dbui_mysql'
+          & mysqld --no-defaults --initialize-insecure "--datadir=$dir"
+          if ($LASTEXITCODE) { throw "MySQL initialization failed" }
+          $proc = Start-Process -PassThru mysqld -ArgumentList @('--no-defaults', "--datadir=$dir", '--bind-address=127.0.0.1', '--port=53306', '--mysqlx=OFF')
+          for ($i=0; $i -lt 60; $i++) {
+            if ($proc.HasExited) { throw "MySQL exited" }
+            & mysqladmin --no-defaults --host=127.0.0.1 --port=53306 -uroot ping 2>$null
+            if ($LASTEXITCODE -eq 0) { break }
+            Start-Sleep -Seconds 1
+          }
+          & mysql --no-defaults --host=127.0.0.1 --port=53306 -uroot -e "CREATE DATABASE dbui_test; ALTER USER 'root'@'localhost' IDENTIFIED BY 'dbui';"
+          if ($LASTEXITCODE) { throw "MySQL setup failed" }
+          "DBUI_LIVE_TESTS=1" >> $env:GITHUB_ENV
+          "DBUI_PG_PORT=5432" >> $env:GITHUB_ENV
+          "DBUI_PG_PASSWORD=root" >> $env:GITHUB_ENV
+      - name: Test workspace
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Remove disposable Linux volumes
+        if: always() && runner.os == 'Linux'
+        run: docker compose down -v

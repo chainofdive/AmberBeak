@@ -936,7 +936,7 @@ impl TextInput {
 
     fn dispatch_key(&mut self, keystroke: &Keystroke, cx: &App) -> bool {
         let key = keystroke.key.as_str();
-        let cmd = keystroke.modifiers.platform;
+        let cmd = keystroke.modifiers.secondary();
         let alt = keystroke.modifiers.alt;
         let shift = keystroke.modifiers.shift;
         let ctrl = keystroke.modifiers.control;
@@ -1353,7 +1353,7 @@ mod tests {
 
     fn cmd(name: &str) -> Keystroke {
         let mut k = key(name);
-        k.modifiers.platform = true;
+        k.modifiers = gpui::Modifiers::secondary_key();
         k
     }
 

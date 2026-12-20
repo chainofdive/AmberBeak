@@ -620,7 +620,10 @@ impl DbUi {
     fn render_empty_state(&self) -> impl IntoElement {
         let theme = &self.theme;
         let message = if self.workspace.active_driver().is_some() {
-            "Pick a table, or press ⌘E to write a query."
+            shortcut!(
+                "Pick a table, or press ⌘E to write a query.",
+                "Pick a table, or press Ctrl+E to write a query."
+            )
         } else {
             "Connect to a database to get started."
         };
@@ -786,18 +789,26 @@ impl DbUi {
                                 button(
                                     "run-query",
                                     if input_has_selection {
-                                        "Run selection  ⌘↵"
+                                        shortcut!("Run selection  ⌘↵", "Run selection  Ctrl+Enter")
                                     } else {
-                                        "Run  ⌘↵"
+                                        shortcut!("Run  ⌘↵", "Run  Ctrl+Enter")
                                     },
                                     theme,
                                     true,
                                 )
                                 .on_click(cx.listener(|this, _, _window, cx| this.run_query(cx))),
                             )
-                            .child(button("run-all", "Run all  ⌘⇧↵", theme, false).on_click(
-                                cx.listener(|this, _, _window, cx| this.run_all_queries(cx)),
-                            ))
+                            .child(
+                                button(
+                                    "run-all",
+                                    shortcut!("Run all  ⌘⇧↵", "Run all  Ctrl+Shift+Enter"),
+                                    theme,
+                                    false,
+                                )
+                                .on_click(
+                                    cx.listener(|this, _, _window, cx| this.run_all_queries(cx)),
+                                ),
+                            )
                             // Keep this result to compare the next run against.
                             .when(has_result, |row| {
                                 row.child(button("pin-result", "Pin", theme, false).on_click(

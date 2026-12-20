@@ -3822,7 +3822,7 @@ impl DbUi {
             cx.notify();
             return;
         }
-        if modifiers.platform {
+        if modifiers.secondary() {
             self.stash_current_draft(cx);
             if let Some(tab) = self.tabs.active_mut() {
                 tab.selection_mut().toggle(row);
@@ -6189,7 +6189,7 @@ impl DbUi {
         let capslocked = crate::text_input::with_capslock(&event.keystroke, window.capslock().on);
         let keystroke = capslocked.as_ref().unwrap_or(&event.keystroke);
         let key = keystroke.key.as_str();
-        let command = keystroke.modifiers.platform;
+        let command = keystroke.modifiers.secondary();
         let shift = keystroke.modifiers.shift;
         let alt = keystroke.modifiers.alt;
 

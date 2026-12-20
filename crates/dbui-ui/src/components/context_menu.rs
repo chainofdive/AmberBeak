@@ -585,7 +585,7 @@ impl DbUi {
             self.close_confirm(cx);
             return;
         }
-        if key == "enter" && !keystroke.modifiers.platform {
+        if key == "enter" && !keystroke.modifiers.secondary() {
             self.run_confirmed_action(cx);
             return;
         }

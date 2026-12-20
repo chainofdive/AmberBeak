@@ -403,7 +403,7 @@ impl DbUi {
                 self.close_schema_sheet(cx);
                 return;
             }
-            "enter" if !keystroke.modifiers.platform => {
+            "enter" if !keystroke.modifiers.secondary() => {
                 self.run_schema_sheet(cx);
                 return;
             }

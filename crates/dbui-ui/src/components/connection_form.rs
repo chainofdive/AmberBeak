@@ -342,7 +342,7 @@ impl ConnectionForm {
     }
 
     pub fn handle_key(&mut self, keystroke: &Keystroke, cx: &App) -> bool {
-        if keystroke.key == "tab" && !keystroke.modifiers.platform {
+        if keystroke.key == "tab" && !keystroke.modifiers.secondary() {
             let count = self.focus_len();
             let step = if keystroke.modifiers.shift {
                 count - 1
@@ -753,12 +753,18 @@ impl DbUi {
                 "ssh-toggle",
                 form.ssh_enabled(),
                 theme.accent,
-                "Connect through an SSH server",
+                if cfg!(unix) {
+                    "Connect through an SSH server"
+                } else {
+                    "SSH unavailable here · direct connections only"
+                },
                 theme,
             )
             .on_click(cx.listener(|this, _, _window, cx| {
                 if let Some(form) = this.modal.as_mut() {
-                    form.toggle_ssh();
+                    if cfg!(unix) || form.ssh_enabled() {
+                        form.toggle_ssh();
+                    }
                 }
                 cx.notify();
             })),

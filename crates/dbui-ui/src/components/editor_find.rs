@@ -233,7 +233,7 @@ impl DbUi {
         cx: &mut Context<Self>,
     ) -> bool {
         let key = keystroke.key.as_str();
-        let command = keystroke.modifiers.platform;
+        let command = keystroke.modifiers.secondary();
         let shift = keystroke.modifiers.shift;
         let Some(field) = self.editor_find.as_ref().map(|find| find.field) else {
             return false;

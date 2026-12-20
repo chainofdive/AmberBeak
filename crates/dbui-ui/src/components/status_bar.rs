@@ -25,6 +25,16 @@ impl DbUi {
             Status::Info(text) => (text.clone(), theme.text_muted),
             Status::Error(text) => (text.clone(), theme.danger),
         };
+        #[cfg(not(target_os = "macos"))]
+        let message: SharedString = if message.contains('⌘') {
+            message
+                .replace('⌘', "Ctrl+")
+                .replace('⇧', "Shift+")
+                .replace('↵', "Enter")
+                .into()
+        } else {
+            message
+        };
         // The light says how it went; the text says what it was. Idle is the
         // green one -- "nothing is wrong" is the useful reading of an app with
         // nothing to report.
@@ -42,7 +52,10 @@ impl DbUi {
             // An underlined value is not much of an affordance on its own, so
             // the bar says how to open it.
             let opens = if self.foreign_key_at(row, column).is_some() {
-                "  ·  ⌘↵ or ⌥-click to open"
+                shortcut!(
+                    "  ·  ⌘↵ or ⌥-click to open",
+                    "  ·  Ctrl+Enter or Alt-click to open"
+                )
             } else {
                 ""
             };

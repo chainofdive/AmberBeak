@@ -4,6 +4,18 @@
 //! `dbui-app` holds, and turns clicks and keys back into use cases. GPUI stops
 //! here -- nothing underneath it knows a window exists.
 
+// Shortcuts also appear in const menu definitions, so labels need to be
+// available as static strings without formatting or allocation.
+macro_rules! shortcut {
+    ($mac:literal, $other:literal) => {
+        if cfg!(target_os = "macos") {
+            $mac
+        } else {
+            $other
+        }
+    };
+}
+
 mod clock;
 mod components;
 mod er_layout;
@@ -157,55 +169,55 @@ pub fn run() {
 /// a foreign key in the test suite and run a query in the real window.
 pub(crate) fn key_bindings() -> Vec<KeyBinding> {
     vec![
-        KeyBinding::new("cmd-q", Quit, None),
-        KeyBinding::new("cmd-n", NewConnection, Some("DbUi")),
-        KeyBinding::new("cmd-p", GoToTable, Some("DbUi")),
-        KeyBinding::new("cmd-shift-p", CommandPalette, Some("DbUi")),
-        KeyBinding::new("cmd-shift-t", ChooseTheme, Some("DbUi")),
-        KeyBinding::new("cmd-f", Find, Some("DbUi")),
-        KeyBinding::new("cmd-alt-f", FindReplace, Some("DbUi")),
-        KeyBinding::new("cmd-shift-f", SearchTables, Some("DbUi")),
-        KeyBinding::new("cmd-s", CommitChanges, Some("DbUi")),
+        KeyBinding::new("secondary-q", Quit, None),
+        KeyBinding::new("secondary-n", NewConnection, Some("DbUi")),
+        KeyBinding::new("secondary-p", GoToTable, Some("DbUi")),
+        KeyBinding::new("secondary-shift-p", CommandPalette, Some("DbUi")),
+        KeyBinding::new("secondary-shift-t", ChooseTheme, Some("DbUi")),
+        KeyBinding::new("secondary-f", Find, Some("DbUi")),
+        KeyBinding::new("secondary-alt-f", FindReplace, Some("DbUi")),
+        KeyBinding::new("secondary-shift-f", SearchTables, Some("DbUi")),
+        KeyBinding::new("secondary-s", CommitChanges, Some("DbUi")),
         // ⌘A, ⌘C, ⌘V, ⌘D, ⌘⌫ and ⌘Z are handled in `DbUi::on_key` rather
         // than bound here: each means something different depending on
         // which surface has the keyboard — ⌘V pastes rows onto the grid
         // and text into an editor — and an action would claim them
         // everywhere.
-        KeyBinding::new("cmd-e", OpenSql, Some("DbUi")),
-        KeyBinding::new("cmd-r", Refresh, Some("DbUi")),
-        KeyBinding::new("cmd-enter", RunQuery, Some("DbUi")),
-        KeyBinding::new("cmd-shift-enter", RunAllQueries, Some("DbUi")),
-        KeyBinding::new("cmd-alt-e", ExplainQuery, Some("DbUi")),
-        KeyBinding::new("cmd-alt-a", ServerActivity, Some("DbUi")),
-        KeyBinding::new("cmd-i", ToggleAssistant, Some("DbUi")),
-        KeyBinding::new("cmd-alt-d", ErDiagram, Some("DbUi")),
-        KeyBinding::new("cmd-alt-p", PinResult, Some("DbUi")),
+        KeyBinding::new("secondary-e", OpenSql, Some("DbUi")),
+        KeyBinding::new("secondary-r", Refresh, Some("DbUi")),
+        KeyBinding::new("secondary-enter", RunQuery, Some("DbUi")),
+        KeyBinding::new("secondary-shift-enter", RunAllQueries, Some("DbUi")),
+        KeyBinding::new("secondary-alt-e", ExplainQuery, Some("DbUi")),
+        KeyBinding::new("secondary-alt-a", ServerActivity, Some("DbUi")),
+        KeyBinding::new("secondary-i", ToggleAssistant, Some("DbUi")),
+        KeyBinding::new("secondary-alt-d", ErDiagram, Some("DbUi")),
+        KeyBinding::new("secondary-alt-p", PinResult, Some("DbUi")),
         // ⌘. is the Mac's "stop" -- Terminal, Xcode and Finder copies all
         // answer to it.
-        KeyBinding::new("cmd-.", StopQuery, Some("DbUi")),
-        KeyBinding::new("cmd-shift-s", SaveQuery, Some("DbUi")),
-        KeyBinding::new("cmd-shift-o", OpenSavedQuery, Some("DbUi")),
+        KeyBinding::new("secondary-.", StopQuery, Some("DbUi")),
+        KeyBinding::new("secondary-shift-s", SaveQuery, Some("DbUi")),
+        KeyBinding::new("secondary-shift-o", OpenSavedQuery, Some("DbUi")),
         // ⌘W is handled in `DbUi::on_key` so it isn't stolen / double-fired.
-        KeyBinding::new("cmd-shift-]", NextTab, Some("DbUi")),
-        KeyBinding::new("cmd-shift-[", PrevTab, Some("DbUi")),
+        KeyBinding::new("secondary-shift-]", NextTab, Some("DbUi")),
+        KeyBinding::new("secondary-shift-[", PrevTab, Some("DbUi")),
         // Connection tabs sit one level above table tabs, and their
         // shortcuts are the table-tab ones plus ⌥.
-        KeyBinding::new("cmd-alt-]", NextConnection, Some("DbUi")),
-        KeyBinding::new("cmd-alt-[", PrevConnection, Some("DbUi")),
-        KeyBinding::new("cmd-shift-w", CloseConnection, Some("DbUi")),
-        KeyBinding::new("cmd-1", SelectTab1, Some("DbUi")),
-        KeyBinding::new("cmd-2", SelectTab2, Some("DbUi")),
-        KeyBinding::new("cmd-3", SelectTab3, Some("DbUi")),
-        KeyBinding::new("cmd-4", SelectTab4, Some("DbUi")),
-        KeyBinding::new("cmd-5", SelectTab5, Some("DbUi")),
-        KeyBinding::new("cmd-6", SelectTab6, Some("DbUi")),
-        KeyBinding::new("cmd-7", SelectTab7, Some("DbUi")),
-        KeyBinding::new("cmd-8", SelectTab8, Some("DbUi")),
-        KeyBinding::new("cmd-9", SelectTab9, Some("DbUi")),
-        KeyBinding::new("cmd-=", ZoomIn, Some("DbUi")),
-        KeyBinding::new("cmd-+", ZoomIn, Some("DbUi")),
-        KeyBinding::new("cmd--", ZoomOut, Some("DbUi")),
-        KeyBinding::new("cmd-0", ZoomReset, Some("DbUi")),
+        KeyBinding::new("secondary-alt-]", NextConnection, Some("DbUi")),
+        KeyBinding::new("secondary-alt-[", PrevConnection, Some("DbUi")),
+        KeyBinding::new("secondary-shift-w", CloseConnection, Some("DbUi")),
+        KeyBinding::new("secondary-1", SelectTab1, Some("DbUi")),
+        KeyBinding::new("secondary-2", SelectTab2, Some("DbUi")),
+        KeyBinding::new("secondary-3", SelectTab3, Some("DbUi")),
+        KeyBinding::new("secondary-4", SelectTab4, Some("DbUi")),
+        KeyBinding::new("secondary-5", SelectTab5, Some("DbUi")),
+        KeyBinding::new("secondary-6", SelectTab6, Some("DbUi")),
+        KeyBinding::new("secondary-7", SelectTab7, Some("DbUi")),
+        KeyBinding::new("secondary-8", SelectTab8, Some("DbUi")),
+        KeyBinding::new("secondary-9", SelectTab9, Some("DbUi")),
+        KeyBinding::new("secondary-=", ZoomIn, Some("DbUi")),
+        KeyBinding::new("secondary-+", ZoomIn, Some("DbUi")),
+        KeyBinding::new("secondary--", ZoomOut, Some("DbUi")),
+        KeyBinding::new("secondary-0", ZoomReset, Some("DbUi")),
     ]
 }
 

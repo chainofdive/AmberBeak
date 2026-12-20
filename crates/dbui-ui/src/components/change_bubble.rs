@@ -99,7 +99,7 @@ impl DbUi {
         let save_label = if saving {
             "Committing…"
         } else {
-            "Commit  ⌘S"
+            shortcut!("Commit  ⌘S", "Commit  Ctrl+S")
         };
         let save = if saving {
             button("save-changes", save_label, theme, true)

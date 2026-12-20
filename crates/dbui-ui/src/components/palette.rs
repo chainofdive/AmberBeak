@@ -125,13 +125,13 @@ const ACTIONS: &[ActionDef] = &[
     ActionDef {
         id: ActionId::GoToTable,
         label: "Go to Table…",
-        shortcut: Some("⌘P"),
+        shortcut: Some(shortcut!("⌘P", "Ctrl+P")),
         section: "Navigate",
     },
     ActionDef {
         id: ActionId::SearchTables,
         label: "Search Tables",
-        shortcut: Some("⌘⇧F"),
+        shortcut: Some(shortcut!("⌘⇧F", "Ctrl+Shift+F")),
         section: "Navigate",
     },
     ActionDef {
@@ -173,14 +173,14 @@ const ACTIONS: &[ActionDef] = &[
     ActionDef {
         id: ActionId::CloseTab,
         label: "Close Tab",
-        shortcut: Some("⌘W"),
+        shortcut: Some(shortcut!("⌘W", "Ctrl+W")),
         section: "Navigate",
     },
     // Connection
     ActionDef {
         id: ActionId::NewConnection,
         label: "New Connection",
-        shortcut: Some("⌘N"),
+        shortcut: Some(shortcut!("⌘N", "Ctrl+N")),
         section: "Connection",
     },
     ActionDef {
@@ -204,19 +204,19 @@ const ACTIONS: &[ActionDef] = &[
     ActionDef {
         id: ActionId::NextConnection,
         label: "Next Connection",
-        shortcut: Some("⌘⌥]"),
+        shortcut: Some(shortcut!("⌘⌥]", "Ctrl+Alt+]")),
         section: "Connection",
     },
     ActionDef {
         id: ActionId::PrevConnection,
         label: "Previous Connection",
-        shortcut: Some("⌘⌥["),
+        shortcut: Some(shortcut!("⌘⌥[", "Ctrl+Alt+[")),
         section: "Connection",
     },
     ActionDef {
         id: ActionId::CloseConnection,
         label: "Close Connection",
-        shortcut: Some("⌘⇧W"),
+        shortcut: Some(shortcut!("⌘⇧W", "Ctrl+Shift+W")),
         section: "Connection",
     },
     ActionDef {
@@ -228,7 +228,7 @@ const ACTIONS: &[ActionDef] = &[
     ActionDef {
         id: ActionId::ErDiagram,
         label: "Schema Diagram",
-        shortcut: Some("⌘⌥D"),
+        shortcut: Some(shortcut!("⌘⌥D", "Ctrl+Alt+D")),
         section: "Connection",
     },
     ActionDef {
@@ -246,56 +246,56 @@ const ACTIONS: &[ActionDef] = &[
     ActionDef {
         id: ActionId::ServerActivity,
         label: "Server Activity",
-        shortcut: Some("⌘⌥A"),
+        shortcut: Some(shortcut!("⌘⌥A", "Ctrl+Alt+A")),
         section: "Connection",
     },
     // Query
     ActionDef {
         id: ActionId::OpenSql,
         label: "New SQL Tab",
-        shortcut: Some("⌘E"),
+        shortcut: Some(shortcut!("⌘E", "Ctrl+E")),
         section: "Query",
     },
     ActionDef {
         id: ActionId::RunQuery,
         label: "Run Query",
-        shortcut: Some("⌘↵"),
+        shortcut: Some(shortcut!("⌘↵", "Ctrl+Enter")),
         section: "Query",
     },
     ActionDef {
         id: ActionId::RunAllQueries,
         label: "Run All Queries",
-        shortcut: Some("⌘⇧↵"),
+        shortcut: Some(shortcut!("⌘⇧↵", "Ctrl+Shift+Enter")),
         section: "Query",
     },
     ActionDef {
         id: ActionId::ExplainQuery,
         label: "Explain Query",
-        shortcut: Some("⌘⌥E"),
+        shortcut: Some(shortcut!("⌘⌥E", "Ctrl+Alt+E")),
         section: "Query",
     },
     ActionDef {
         id: ActionId::PinResult,
         label: "Pin Result",
-        shortcut: Some("⌘⌥P"),
+        shortcut: Some(shortcut!("⌘⌥P", "Ctrl+Alt+P")),
         section: "Query",
     },
     ActionDef {
         id: ActionId::StopQuery,
         label: "Stop Query",
-        shortcut: Some("⌘."),
+        shortcut: Some(shortcut!("⌘.", "Ctrl+.")),
         section: "Query",
     },
     ActionDef {
         id: ActionId::SaveQuery,
         label: "Save Query…",
-        shortcut: Some("⌘⇧S"),
+        shortcut: Some(shortcut!("⌘⇧S", "Ctrl+Shift+S")),
         section: "Query",
     },
     ActionDef {
         id: ActionId::OpenSavedQuery,
         label: "Saved Queries…",
-        shortcut: Some("⌘⇧O"),
+        shortcut: Some(shortcut!("⌘⇧O", "Ctrl+Shift+O")),
         section: "Query",
     },
     ActionDef {
@@ -307,32 +307,32 @@ const ACTIONS: &[ActionDef] = &[
     ActionDef {
         id: ActionId::ClearSql,
         label: "Clear SQL Editor",
-        shortcut: Some("⌘K"),
+        shortcut: Some(shortcut!("⌘K", "Ctrl+K")),
         section: "Query",
     },
     ActionDef {
         id: ActionId::RefreshResult,
         label: "Refresh Result",
-        shortcut: Some("⌘R"),
+        shortcut: Some(shortcut!("⌘R", "Ctrl+R")),
         section: "Query",
     },
     ActionDef {
         id: ActionId::PagePrev,
         label: "Previous Page",
-        shortcut: Some("⌘["),
+        shortcut: Some(shortcut!("⌘[", "Ctrl+[")),
         section: "Query",
     },
     ActionDef {
         id: ActionId::PageNext,
         label: "Next Page",
-        shortcut: Some("⌘]"),
+        shortcut: Some(shortcut!("⌘]", "Ctrl+]")),
         section: "Query",
     },
     // Rows
     ActionDef {
         id: ActionId::SelectAllRows,
         label: "Select All Rows",
-        shortcut: Some("⌘A"),
+        shortcut: Some(shortcut!("⌘A", "Ctrl+A")),
         section: "Rows",
     },
     ActionDef {
@@ -344,31 +344,31 @@ const ACTIONS: &[ActionDef] = &[
     ActionDef {
         id: ActionId::DeleteRows,
         label: "Delete Selected Rows",
-        shortcut: Some("⌘⌫"),
+        shortcut: Some(shortcut!("⌘⌫", "Ctrl+Backspace")),
         section: "Rows",
     },
     ActionDef {
         id: ActionId::DuplicateRows,
         label: "Duplicate Selected Rows",
-        shortcut: Some("⌘D"),
+        shortcut: Some(shortcut!("⌘D", "Ctrl+D")),
         section: "Rows",
     },
     ActionDef {
         id: ActionId::PasteRows,
         label: "Paste Rows",
-        shortcut: Some("⌘V"),
+        shortcut: Some(shortcut!("⌘V", "Ctrl+V")),
         section: "Rows",
     },
     ActionDef {
         id: ActionId::CopyCell,
         label: "Copy Cell",
-        shortcut: Some("⌘C"),
+        shortcut: Some(shortcut!("⌘C", "Ctrl+C")),
         section: "Rows",
     },
     ActionDef {
         id: ActionId::CopyRowsTsv,
         label: "Copy Rows as TSV",
-        shortcut: Some("⌘⇧C"),
+        shortcut: Some(shortcut!("⌘⇧C", "Ctrl+Shift+C")),
         section: "Rows",
     },
     ActionDef {
@@ -410,13 +410,13 @@ const ACTIONS: &[ActionDef] = &[
     ActionDef {
         id: ActionId::ShowHistory,
         label: "Query History…",
-        shortcut: Some("⌘⇧H"),
+        shortcut: Some(shortcut!("⌘⇧H", "Ctrl+Shift+H")),
         section: "Query",
     },
     ActionDef {
         id: ActionId::SqlTemplates,
         label: "SQL Templates…",
-        shortcut: Some("⌘⇧E"),
+        shortcut: Some(shortcut!("⌘⇧E", "Ctrl+Shift+E")),
         section: "Query",
     },
     ActionDef {
@@ -428,13 +428,13 @@ const ACTIONS: &[ActionDef] = &[
     ActionDef {
         id: ActionId::CommitChanges,
         label: "Commit Changes",
-        shortcut: Some("⌘S"),
+        shortcut: Some(shortcut!("⌘S", "Ctrl+S")),
         section: "Rows",
     },
     ActionDef {
         id: ActionId::DiscardChanges,
         label: "Discard Changes",
-        shortcut: Some("⌘Z"),
+        shortcut: Some(shortcut!("⌘Z", "Ctrl+Z")),
         section: "Rows",
     },
     // View
@@ -459,31 +459,31 @@ const ACTIONS: &[ActionDef] = &[
     ActionDef {
         id: ActionId::ToggleAssistant,
         label: "Toggle Assistant",
-        shortcut: Some("⌘I"),
+        shortcut: Some(shortcut!("⌘I", "Ctrl+I")),
         section: "View",
     },
     ActionDef {
         id: ActionId::ChangeTheme,
         label: "Change Theme…",
-        shortcut: Some("⌘⇧T"),
+        shortcut: Some(shortcut!("⌘⇧T", "Ctrl+Shift+T")),
         section: "View",
     },
     ActionDef {
         id: ActionId::ZoomIn,
         label: "Zoom In",
-        shortcut: Some("⌘+"),
+        shortcut: Some(shortcut!("⌘+", "Ctrl++")),
         section: "View",
     },
     ActionDef {
         id: ActionId::ZoomOut,
         label: "Zoom Out",
-        shortcut: Some("⌘-"),
+        shortcut: Some(shortcut!("⌘-", "Ctrl+-")),
         section: "View",
     },
     ActionDef {
         id: ActionId::ZoomReset,
         label: "Actual Size",
-        shortcut: Some("⌘0"),
+        shortcut: Some(shortcut!("⌘0", "Ctrl+0")),
         section: "View",
     },
     ActionDef {
@@ -728,7 +728,7 @@ impl DbUi {
         };
         let kind = palette.kind;
         let key = keystroke.key.as_str();
-        let command = keystroke.modifiers.platform;
+        let command = keystroke.modifiers.secondary();
         let shift = keystroke.modifiers.shift;
 
         if key == "escape" {
@@ -1273,7 +1273,10 @@ impl DbUi {
                 PaletteKind::SaveQuery => "Type a name to save the editor's SQL under",
                 PaletteKind::SavedQueries => {
                     if self.saved_queries.queries.is_empty() {
-                        "Nothing saved yet — ⌘⇧S in a query tab"
+                        shortcut!(
+                            "Nothing saved yet — ⌘⇧S in a query tab",
+                            "Nothing saved yet — Ctrl+Shift+S in a query tab"
+                        )
                     } else {
                         "No saved query matches"
                     }

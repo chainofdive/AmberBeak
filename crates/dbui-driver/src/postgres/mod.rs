@@ -78,6 +78,7 @@ pub struct PostgresDriver {
     sessions: Sessions<sqlx::Postgres>,
     /// The SSH tunnel this pool dials through, when there is one. Held, never
     /// read: dropping the driver is what closes it.
+    #[cfg(unix)]
     pub(crate) tunnel: Option<crate::tunnel::SshTunnel>,
 }
 
@@ -137,6 +138,7 @@ impl PostgresDriver {
         Ok(Self {
             pool,
             sessions: Sessions::new(),
+            #[cfg(unix)]
             tunnel: None,
             server_version: short_version(&server_version),
         })

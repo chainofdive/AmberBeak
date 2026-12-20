@@ -107,7 +107,7 @@ impl DbUi {
             "escape" => return self.close_param_sheet(cx),
             // Unmodified, so the ⌘↵ that opened the sheet does not also
             // answer it.
-            "enter" if !keystroke.modifiers.platform => return self.run_with_params(cx),
+            "enter" if !keystroke.modifiers.secondary() => return self.run_with_params(cx),
             "tab" => {
                 let count = sheet.inputs.len();
                 sheet.focused = if keystroke.modifiers.shift {

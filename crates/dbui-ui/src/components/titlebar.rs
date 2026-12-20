@@ -230,7 +230,7 @@ impl DbUi {
                     .flex_shrink_0()
                     .text_size(metrics::scaled(10.))
                     .text_color(theme.text_faint)
-                    .child("⌘P"),
+                    .child(shortcut!("⌘P", "Ctrl+P")),
             )
     }
 
@@ -609,26 +609,35 @@ impl DbUi {
                         this.close_settings_menu(cx);
                     }))
                     .child(
-                        menu_row("settings-theme", "Change Theme…", Some("⌘⇧T"), theme).on_click(
-                            cx.listener(|this, _, _window, cx| {
-                                this.close_settings_menu(cx);
-                                this.open_palette(PaletteKind::Themes, cx);
-                            }),
-                        ),
+                        menu_row(
+                            "settings-theme",
+                            "Change Theme…",
+                            Some(shortcut!("⌘⇧T", "Ctrl+Shift+T")),
+                            theme,
+                        )
+                        .on_click(cx.listener(|this, _, _window, cx| {
+                            this.close_settings_menu(cx);
+                            this.open_palette(PaletteKind::Themes, cx);
+                        })),
                     )
                     .child(
-                        menu_row("settings-commands", "Command Palette…", Some("⌘⇧P"), theme)
-                            .on_click(cx.listener(|this, _, _window, cx| {
-                                this.close_settings_menu(cx);
-                                this.open_palette(PaletteKind::Actions, cx);
-                            })),
+                        menu_row(
+                            "settings-commands",
+                            "Command Palette…",
+                            Some(shortcut!("⌘⇧P", "Ctrl+Shift+P")),
+                            theme,
+                        )
+                        .on_click(cx.listener(|this, _, _window, cx| {
+                            this.close_settings_menu(cx);
+                            this.open_palette(PaletteKind::Actions, cx);
+                        })),
                     )
                     .child(separator())
                     .child(
                         menu_row(
                             "settings-new-connection",
                             "New Connection…",
-                            Some("⌘N"),
+                            Some(shortcut!("⌘N", "Ctrl+N")),
                             theme,
                         )
                         .on_click(cx.listener(|this, _, _window, cx| {
@@ -674,18 +683,28 @@ impl DbUi {
                         ))
                     })
                     .child(
-                        menu_row("settings-zoom-in", "Zoom In", Some("⌘+"), theme)
-                            .on_click(cx.listener(|this, _, _window, cx| this.zoom_delta(1, cx))),
+                        menu_row(
+                            "settings-zoom-in",
+                            "Zoom In",
+                            Some(shortcut!("⌘+", "Ctrl++")),
+                            theme,
+                        )
+                        .on_click(cx.listener(|this, _, _window, cx| this.zoom_delta(1, cx))),
                     )
                     .child(
-                        menu_row("settings-zoom-out", "Zoom Out", Some("⌘−"), theme)
-                            .on_click(cx.listener(|this, _, _window, cx| this.zoom_delta(-1, cx))),
+                        menu_row(
+                            "settings-zoom-out",
+                            "Zoom Out",
+                            Some(shortcut!("⌘−", "Ctrl+-")),
+                            theme,
+                        )
+                        .on_click(cx.listener(|this, _, _window, cx| this.zoom_delta(-1, cx))),
                     )
                     .child(
                         menu_row(
                             "settings-zoom-reset",
                             SharedString::from(format!("Actual Size  ({zoom}%)")),
-                            Some("⌘0"),
+                            Some(shortcut!("⌘0", "Ctrl+0")),
                             theme,
                         )
                         .on_click(cx.listener(|this, _, _window, cx| this.zoom_delta(0, cx))),

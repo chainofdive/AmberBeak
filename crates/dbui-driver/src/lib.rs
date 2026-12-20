@@ -13,6 +13,7 @@ mod sessions;
 mod sql_build;
 mod sqlite;
 mod stream;
+#[cfg(unix)]
 mod tunnel;
 
 pub use error::{DriverError, Result};
@@ -41,11 +42,22 @@ pub async fn connect(config: &ConnectionConfig) -> Result<Arc<dyn DatabaseDriver
     }
 }
 
+#[cfg(not(unix))]
+async fn connect_through_ssh(config: &ConnectionConfig) -> Result<Arc<dyn DatabaseDriver>> {
+    Err(DriverError::Connect {
+        address: format!("{}:{}", config.host, config.port),
+        message:
+            "SSH tunnelling is unavailable on this platform. No direct connection was attempted."
+                .into(),
+    })
+}
+
 /// Open the tunnel, then connect to its local end.
 ///
 /// The adapter keeps the tunnel, so the two share one lifetime: a driver that
 /// is dropped takes its `ssh` with it, and there is no tunnel left running for
 /// a connection nobody holds.
+#[cfg(unix)]
 async fn connect_through_ssh(config: &ConnectionConfig) -> Result<Arc<dyn DatabaseDriver>> {
     let tunnel = tunnel::SshTunnel::open(config).await?;
     let through = tunnel.rewrite(config);
@@ -80,5 +92,24 @@ async fn connect_through_ssh(config: &ConnectionConfig) -> Result<Arc<dyn Databa
         }
         // `uses_ssh` is false for a file; there is nothing to tunnel to.
         Driver::Sqlite => Ok(Arc::new(sqlite::SqliteDriver::connect(config).await?)),
+    }
+}
+
+#[cfg(all(test, not(unix)))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn never_fall_back_to_a_direct_connection_when_ssh_is_unavailable() {
+        for driver in [Driver::Postgres, Driver::MySql] {
+            let mut config = ConnectionConfig::new(driver);
+            config.ssh.enabled = true;
+            config.ssh.host = "bastion.invalid".into();
+            let error = connect(&config)
+                .await
+                .err()
+                .expect("refused SSH connection");
+            assert!(error.to_string().contains("No direct connection"));
+        }
     }
 }

@@ -322,7 +322,10 @@ impl DbUi {
                         &self.sidebar_filter,
                         super::text_field::InputTarget::SidebarFilter,
                         focused,
-                        Some("Search tables  ⌘⇧F"),
+                        Some(shortcut!(
+                            "Search tables  ⌘⇧F",
+                            "Search tables  Ctrl+Shift+F"
+                        )),
                         super::icons::search_icon(theme.text_faint).into_any_element(),
                         theme,
                         cx,
@@ -365,7 +368,13 @@ impl DbUi {
                         .text_color(theme.text_muted)
                         .child("No connections yet"),
                 )
-                .child(caption("Press ⌘N or use the titlebar picker.", theme))
+                .child(caption(
+                    shortcut!(
+                        "Press ⌘N or use the titlebar picker.",
+                        "Press Ctrl+N or use the titlebar picker."
+                    ),
+                    theme,
+                ))
                 .into_any_element()];
         }
 

@@ -137,7 +137,10 @@ impl DbUi {
                             // transaction against its own table, and ⌘S sends one.
                             .child(caption(
                                 if matches!(guard.target, CloseTarget::Tab { .. }) {
-                                    "⌘S commits them and keeps this open. Esc cancels."
+                                    shortcut!(
+                                        "⌘S commits them and keeps this open. Esc cancels.",
+                                        "Ctrl+S commits them and keeps this open. Esc cancels."
+                                    )
                                 } else {
                                     "⌘S commits one tab at a time, so it cannot take these. \
                                  Esc cancels."

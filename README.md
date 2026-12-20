@@ -41,3 +41,7 @@ The internal `dbui-*` library names and `DBUI_*_TESTS` switch remain for upstrea
 ## License
 
 The original code and our changes are covered by the [MIT license](LICENSE). The bundled [Geist Mono font](crates/dbui-ui/assets/fonts/OFL.txt) is distributed under the SIL Open Font License. Dependencies retain their respective licenses.
+
+### Platform notes
+
+On Linux install the development packages listed in [Desktop CI](.github/workflows/desktop.yml). A running Secret Service is needed to store passwords. Windows requires the MSVC build tools. Use **Ctrl** in place of **⌘** on Windows and Linux. SSH tunnels require a Unix host with OpenSSH. A saved SSH connection is refused on Windows to prevent an unintended direct connection.

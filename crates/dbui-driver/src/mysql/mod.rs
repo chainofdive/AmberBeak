@@ -27,6 +27,7 @@ pub struct MySqlDriver {
     sessions: Sessions<sqlx::MySql>,
     /// The SSH tunnel this pool dials through, when there is one. Held, never
     /// read: dropping the driver is what closes it.
+    #[cfg(unix)]
     pub(crate) tunnel: Option<crate::tunnel::SshTunnel>,
 }
 
@@ -83,6 +84,7 @@ impl MySqlDriver {
         Ok(Self {
             pool,
             sessions: Sessions::new(),
+            #[cfg(unix)]
             tunnel: None,
             server_version: format!("MySQL {server_version}"),
         })
