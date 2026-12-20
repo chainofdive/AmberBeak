@@ -526,10 +526,10 @@ pub fn fetch_sessions(
 pub fn end_session(
     runtime: &DbRuntime,
     driver: Arc<dyn DatabaseDriver>,
-    id: i64,
+    target: ServerSession,
     terminate: bool,
 ) -> Task<Outcome<()>> {
-    runtime.spawn(async move { driver.end_session(id, terminate).await })
+    runtime.spawn(async move { driver.end_session(&target, terminate).await })
 }
 
 /// The statement that creates one function, trigger, sequence... for the

@@ -380,7 +380,7 @@ both_engines!(
         assert!(!session.is_self);
         assert!(!session.is_idle());
 
-        fx.end_session(session.id, false).await.expect("cancel");
+        fx.end_session(&session, false).await.expect("cancel");
         let outcome = tokio::time::timeout(std::time::Duration::from_secs(10), running)
             .await
             .expect("the statement stopped")
@@ -2075,5 +2075,78 @@ both_engines!(
         let columns = fx.columns(&table).await.unwrap();
         assert_eq!(columns.iter().any(|c| c.name == "added_once"), applied == 1);
         assert!(!columns.iter().any(|c| c.name == "should_not_run"));
+    }
+);
+
+both_engines!(
+    lock_wait_points_to_the_blocker_and_refuses_stale_cancel,
+    |fx: Fixture| async move {
+        use dbui_driver::QueryToken;
+        let other = dbui_driver::connect(&config(fx.driver())).await.unwrap();
+        let table = fx.people().quoted(fx.driver());
+        let token = QueryToken::new();
+        let sql = if fx.driver() == Driver::Postgres {
+            "SELECT pg_backend_pid()"
+        } else {
+            "SELECT CONNECTION_ID()"
+        };
+        let blocker = fx
+            .execute_tracked(sql, &token)
+            .await
+            .unwrap()
+            .rows()
+            .unwrap()
+            .rows[0]
+            .0[0]
+            .to_text()
+            .parse::<i64>()
+            .unwrap();
+        fx.execute_tracked("BEGIN", &token).await.unwrap();
+        fx.execute_tracked(
+            &format!("UPDATE {table} SET name='blocker' WHERE id=1"),
+            &token,
+        )
+        .await
+        .unwrap();
+        let job = tokio::spawn({
+            let other = other.clone();
+            async move {
+                other
+                    .execute(&format!("UPDATE {table} SET name='waiter' WHERE id=1"))
+                    .await
+            }
+        });
+        let target = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                let sessions = fx.server_sessions().await.unwrap();
+                if let Some(waiter) = sessions.into_iter().find(|s| {
+                    s.query.contains("waiter")
+                        && s.blocked_by.as_ref().is_some_and(|v| v.contains(&blocker))
+                }) {
+                    break waiter;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+            }
+        })
+        .await
+        .expect("the waiting session must identify its blocker");
+        assert!(target.can_target(false), "{target:?}");
+        let mut wrong = target.clone();
+        wrong.instance.push_str("-different");
+        assert!(fx.end_session(&wrong, false).await.is_err());
+        let mut stale = target.clone();
+        stale.statement_id = Some("previous".into());
+        assert!(fx.end_session(&stale, false).await.is_err());
+        assert!(!job.is_finished());
+        fx.end_session(&target, false).await.unwrap();
+        let cancelled = tokio::time::timeout(std::time::Duration::from_secs(5), job)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(cancelled.is_err());
+        fx.execute_tracked("ROLLBACK", &token).await.unwrap();
+        other.execute("SELECT 1").await.expect("reuse after stop");
+        assert!(fx.end_session(&target, false).await.is_err());
+        other.close().await;
     }
 );

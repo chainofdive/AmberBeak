@@ -6,7 +6,7 @@ mod decode;
 use crate::auth::{ClientPool, Refresh};
 use crate::error::{DriverError, Result};
 use crate::port::{DatabaseDriver, QueryToken, RowBatch, RowUpdate};
-use crate::sessions::{Lease, SessionId, Sessions};
+use crate::sessions::{Lease, SessionFuture, SessionId, Sessions, Target};
 use crate::sql_build;
 use async_trait::async_trait;
 use dbui_domain::CreateStatements;
@@ -74,6 +74,7 @@ fn object_kind(kind: &str) -> Option<ObjectKind> {
 pub struct PostgresDriver {
     pool: ClientPool<sqlx::Postgres>,
     server_version: String,
+    read_only: bool,
     /// Connections kept with their session ids, for statements that may have
     /// to be cancelled. See `sessions`.
     sessions: Sessions<sqlx::Postgres>,
@@ -148,6 +149,7 @@ impl PostgresDriver {
                 pool.set_connect_options(options);
             }),
             sessions: Sessions::new(),
+            read_only,
             #[cfg(unix)]
             tunnel: None,
             server_version: short_version(&server_version),
@@ -368,6 +370,10 @@ impl DatabaseDriver for PostgresDriver {
             .filter_map(|row| {
                 Some(ServerSession {
                     id: row.try_get("id").ok()?,
+                    instance: row.try_get("instance").unwrap_or_default(),
+                    backend: row.try_get("backend").unwrap_or_default(),
+                    statement_id: row.try_get("statement_id").ok().flatten(),
+                    blocked_by: row.try_get("blocked_by").ok(),
                     user: row.try_get("user_name").unwrap_or_default(),
                     database: row.try_get("database_name").unwrap_or_default(),
                     client: row.try_get("client").unwrap_or_default(),
@@ -381,27 +387,34 @@ impl DatabaseDriver for PostgresDriver {
             .collect())
     }
 
-    async fn end_session(&self, id: i64, terminate: bool) -> Result<()> {
+    async fn end_session(&self, target: &ServerSession, terminate: bool) -> Result<()> {
+        if self.read_only || !target.can_target(terminate) {
+            return Err(DriverError::message(
+                "",
+                "Session control requires a writable profile and a verified target.",
+            ));
+        }
         let sql = if terminate {
             catalog::TERMINATE_SESSION
         } else {
             catalog::CANCEL_SESSION
         };
-        let done: bool = sqlx::query_scalar(sql)
-            .bind(id)
-            .fetch_one(self.pool.ready().await?)
+        let done: Option<bool> = sqlx::query_scalar(sql)
+            .bind(target.id as i32)
+            .bind(&target.instance)
+            .bind(&target.backend)
+            .bind(&target.statement_id)
+            .bind(&target.state)
+            .bind(&target.query)
+            .bind(&target.user)
+            .bind(&target.database)
+            .fetch_optional(self.pool.ready().await?)
             .await
-            .map_err(|error| DriverError::query(sql, &error))?;
-        if done {
-            Ok(())
-        } else {
-            // Postgres says false rather than raising for a pid that is gone,
-            // or one this role may not signal.
-            Err(DriverError::message(
-                sql,
-                format!("Session {id} has already ended, or this user may not signal it"),
-            ))
+            .map_err(|e| DriverError::query(sql, &e))?;
+        if done != Some(true) {
+            return Err(DriverError::message(sql,"The server, session or statement changed, or the signal was refused. Refresh and check the target."));
         }
+        Ok(())
     }
 
     async fn definition(&self, object: &DbObject) -> Result<String> {
@@ -511,7 +524,7 @@ impl DatabaseDriver for PostgresDriver {
         if rows.as_ref().err().is_some_and(lost_statement) {
             rows = build().fetch_all(lease.conn()).await;
         }
-        drop(tracking);
+        tracking.finish().await;
         lease.settle(&rows);
         let rows = rows.map_err(|error| DriverError::query(&bound.sql, &error))?;
 
@@ -535,7 +548,7 @@ impl DatabaseDriver for PostgresDriver {
         let count = sqlx::query_scalar(AssertSqlSafe(bound.sql.clone()))
             .fetch_one(lease.conn())
             .await;
-        drop(tracking);
+        tracking.finish().await;
         lease.settle(&count);
         count.map_err(|error| DriverError::query(&bound.sql, &error))
     }
@@ -696,15 +709,11 @@ impl DatabaseDriver for PostgresDriver {
     }
 
     async fn cancel(&self, token: &QueryToken) -> Result<bool> {
-        let Some(session) = token.session() else {
+        let _guard = token.cancelling.lock().await;
+        let Some(target) = token.target() else {
             return Ok(false);
         };
-        sqlx::query("SELECT pg_cancel_backend($1)")
-            .bind(session as i32)
-            .execute(self.pool.ready().await?)
-            .await
-            .map_err(|error| DriverError::query("pg_cancel_backend", &error))?;
-        Ok(true)
+        stop_own(self.pool.ready().await?, target).await
     }
 
     fn editor_transaction(&self) -> TransactionState {
@@ -784,7 +793,7 @@ impl PostgresDriver {
             }
             break ran;
         };
-        drop(tracking);
+        tracking.finish().await;
 
         let cut_short =
             matches!(&ran, Ok(Ran::Rows(rows)) if rows.len() > ResultSet::QUERY_ROW_CAP);
@@ -887,17 +896,26 @@ fn bind_value<'q>(
     }
 }
 
+async fn stop_own(pool: &sqlx::PgPool, target: Target) -> Result<bool> {
+    let done: Option<bool> = sqlx::query_scalar(catalog::STOP_OWN)
+        .bind(target.id as i32)
+        .bind(target.instance)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| DriverError::query(catalog::STOP_OWN, &e))?;
+    Ok(done == Some(true))
+}
+
 impl SessionId for sqlx::Postgres {
-    fn session_id(
-        conn: &mut Self::Connection,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = std::result::Result<u64, sqlx::Error>> + Send + '_>,
-    > {
+    fn session_id(conn: &mut Self::Connection) -> SessionFuture<'_> {
         Box::pin(async move {
-            let session: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            let (id, instance): (i32, String) = sqlx::query_as(catalog::CURRENT_SOCKET)
                 .fetch_one(conn)
                 .await?;
-            Ok(session as u64)
+            Ok(Target {
+                id: id as u64,
+                instance,
+            })
         })
     }
     fn transaction_state(
@@ -928,13 +946,10 @@ impl SessionId for sqlx::Postgres {
 
     fn stop_session(
         pool: &sqlx::Pool<Self>,
-        session: u64,
+        target: Target,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
         Box::pin(async move {
-            let _ = sqlx::query("SELECT pg_cancel_backend($1)")
-                .bind(session as i32)
-                .execute(pool)
-                .await;
+            let _ = stop_own(pool, target).await;
         })
     }
 

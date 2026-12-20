@@ -115,10 +115,10 @@ pub trait DatabaseDriver: Send + Sync {
         ))
     }
 
-    /// Stop what session `id` is running (`terminate` false), or end the
-    /// session outright (`terminate` true).
-    async fn end_session(&self, id: i64, terminate: bool) -> Result<()> {
-        let _ = (id, terminate);
+    /// Act on the selected snapshot only after checking the live server,
+    /// connection and statement identity again.
+    async fn end_session(&self, target: &ServerSession, terminate: bool) -> Result<()> {
+        let _ = (target, terminate);
         Err(DriverError::message(
             "",
             "This engine has no server sessions to end",
@@ -268,7 +268,10 @@ pub trait DatabaseDriver: Send + Sync {
 /// want to stop it.
 #[derive(Debug, Clone, Default)]
 pub struct QueryToken {
-    session: Arc<Mutex<Option<u64>>>,
+    session: Arc<Mutex<Option<crate::sessions::Target>>>,
+    /// A leased socket cannot go back to the cache until a concurrent
+    /// stop request has finished using its identity.
+    pub(crate) cancelling: Arc<tokio::sync::Mutex<()>>,
     /// Set by a cancel on an engine that stops a statement from inside --
     /// SQLite, whose progress handler reads it between steps.
     interrupted: Arc<AtomicBool>,
@@ -286,7 +289,7 @@ impl QueryToken {
     /// just as much when its future is dropped mid-run. The connection goes
     /// back to the pool after that, and a late cancel aimed at the session
     /// would stop whatever it ran next instead.
-    pub(crate) fn track(&self, session: u64) -> Tracking<'_> {
+    pub(crate) fn track(&self, session: crate::sessions::Target) -> Tracking<'_> {
         if let Ok(mut slot) = self.session.lock() {
             *slot = Some(session);
         }
@@ -295,7 +298,11 @@ impl QueryToken {
 
     /// The server session the statement is running on, once known.
     pub fn session(&self) -> Option<u64> {
-        self.session.lock().ok().and_then(|slot| *slot)
+        self.target().map(|target| target.id)
+    }
+
+    pub(crate) fn target(&self) -> Option<crate::sessions::Target> {
+        self.session.lock().ok().and_then(|slot| slot.clone())
     }
 
     pub(crate) fn interrupt(&self) {
@@ -316,6 +323,14 @@ impl QueryToken {
 
 /// See [`QueryToken::track`].
 pub(crate) struct Tracking<'a>(&'a QueryToken);
+
+impl Tracking<'_> {
+    pub(crate) async fn finish(self) {
+        let token = self.0;
+        let _guard = token.cancelling.lock().await;
+        drop(self);
+    }
+}
 
 impl Drop for Tracking<'_> {
     fn drop(&mut self) {

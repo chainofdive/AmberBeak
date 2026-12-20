@@ -43,7 +43,16 @@ const FRESH: Duration = Duration::from_secs(30);
 /// the proxies in front of them drop quiet connections on timers of their own.
 const STALE: Duration = Duration::from_secs(5 * 60);
 
-type SessionFuture<'c> = Pin<Box<dyn Future<Output = Result<u64, sqlx::Error>> + Send + 'c>>;
+/// Physical endpoint of a socket leased from the pool. A load-balanced
+/// Aurora endpoint can return different servers for two acquisitions.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Target {
+    pub id: u64,
+    pub instance: String,
+}
+
+pub(crate) type SessionFuture<'c> =
+    Pin<Box<dyn Future<Output = Result<Target, sqlx::Error>> + Send + 'c>>;
 
 type StateFuture<'c> = Pin<Box<dyn Future<Output = TransactionState> + Send + 'c>>;
 
@@ -60,7 +69,7 @@ pub(crate) trait SessionId: Database {
     /// running. Best-effort: a statement that already ended ignores it.
     fn stop_session(
         pool: &Pool<Self>,
-        session: u64,
+        session: Target,
     ) -> Pin<Box<dyn Future<Output = ()> + Send + '_>>;
 
     /// Whether a statement stopped that way leaves an open transaction
@@ -90,7 +99,7 @@ impl ConsoleError {
 
 struct Idle<DB: Database> {
     conn: DB::Connection,
-    session: u64,
+    session: Target,
     since: Instant,
 }
 
@@ -270,7 +279,7 @@ pub(crate) fn survives<T>(outcome: &Result<T, sqlx::Error>) -> bool {
 /// dropped mid-flight -- the connection is closed, not kept.
 pub(crate) struct Lease<'a, DB: Database> {
     conn: Option<DB::Connection>,
-    session: u64,
+    session: Target,
     home: &'a Sessions<DB>,
     /// Goes back to the console slot rather than among the idle.
     console: bool,
@@ -290,7 +299,7 @@ impl<DB: SessionId> Lease<'_, DB> {
             self.console && self.home.console_transaction() != TransactionState::Idle;
         if !in_transaction || DB::STOP_KEEPS_TRANSACTION {
             if let Ok(pool) = pool.ready().await {
-                DB::stop_session(pool, self.session).await;
+                DB::stop_session(pool, self.session.clone()).await;
             } else if !in_transaction {
                 return false;
             }
@@ -332,8 +341,8 @@ impl<DB: Database> Drop for Lease<'_, DB> {
 
 impl<DB: Database> Lease<'_, DB> {
     /// The server's id for the session this connection is.
-    pub(crate) fn session(&self) -> u64 {
-        self.session
+    pub(crate) fn session(&self) -> Target {
+        self.session.clone()
     }
 
     pub(crate) fn conn(&mut self) -> &mut DB::Connection {
@@ -362,7 +371,7 @@ impl<DB: Database> Lease<'_, DB> {
         }
         let idle = Idle {
             conn,
-            session: self.session,
+            session: self.session.clone(),
             since: Instant::now(),
         };
         if self.console {

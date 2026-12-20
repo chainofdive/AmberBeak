@@ -268,7 +268,7 @@ impl DatabaseDriver for SqliteDriver {
         query = query.bind(page.probe_limit()).bind(page.offset as i64);
 
         let mut conn = self.interruptible_connection(&bound.sql, token).await?;
-        let tracking = token.track(0);
+        let tracking = token.track(Default::default());
         let rows = query.fetch_all(&mut *conn).await;
         drop(tracking);
         // Handed back before the backfill, which needs the pool's one
@@ -290,7 +290,7 @@ impl DatabaseDriver for SqliteDriver {
         let bound = sql_build::count_sql(Driver::Sqlite, table, where_clause);
         debug_assert!(bound.binds.is_empty(), "count_sql binds nothing");
         let mut conn = self.interruptible_connection(&bound.sql, token).await?;
-        let tracking = token.track(0);
+        let tracking = token.track(Default::default());
         let count = sqlx::query_scalar(AssertSqlSafe(bound.sql.clone()))
             .fetch_one(&mut *conn)
             .await;
@@ -457,7 +457,7 @@ impl DatabaseDriver for SqliteDriver {
         let started = Instant::now();
 
         let mut conn = self.interruptible_connection(sql, token).await?;
-        let tracking = token.track(0);
+        let tracking = token.track(Default::default());
 
         // Never kept as a prepared statement (`persistent(false)`): run again
         // after an ALTER TABLE -- here, or from any other session -- a cached

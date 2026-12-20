@@ -6,7 +6,7 @@ mod decode;
 use crate::auth::{ClientPool, Refresh};
 use crate::error::{DriverError, Result};
 use crate::port::{DatabaseDriver, QueryToken, RowBatch, RowUpdate};
-use crate::sessions::{Lease, SessionId, Sessions};
+use crate::sessions::{Lease, SessionFuture, SessionId, Sessions, Target};
 use crate::sql_build;
 use async_trait::async_trait;
 use dbui_domain::CreateStatements;
@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 pub struct MySqlDriver {
     pool: ClientPool<sqlx::MySql>,
     server_version: String,
+    read_only: bool,
     /// Connections kept with their session ids, for statements that may have
     /// to be cancelled. See `sessions`.
     sessions: Sessions<sqlx::MySql>,
@@ -94,6 +95,7 @@ impl MySqlDriver {
                 pool.set_connect_options(options);
             }),
             sessions: Sessions::new(),
+            read_only,
             #[cfg(unix)]
             tunnel: None,
             server_version: format!("MySQL {server_version}"),
@@ -300,16 +302,41 @@ impl DatabaseDriver for MySqlDriver {
     }
 
     async fn server_sessions(&self) -> Result<Vec<ServerSession>> {
-        let rows = sqlx::query(catalog::SESSIONS)
-            .fetch_all(self.pool.ready().await?)
+        let mut conn = self
+            .pool
+            .ready()
+            .await?
+            .acquire()
             .await
-            .map_err(|error| DriverError::query(catalog::SESSIONS, &error))?;
+            .map_err(|e| DriverError::catalog(&e))?;
+        let rows = match sqlx::query(catalog::SESSIONS).fetch_all(&mut *conn).await {
+            Ok(rows) => rows,
+            Err(_) => sqlx::query(catalog::SESSIONS_BASIC)
+                .fetch_all(&mut *conn)
+                .await
+                .map_err(|e| DriverError::query(catalog::SESSIONS_BASIC, &e))?,
+        };
+        let waits: Option<Vec<(i64, i64)>> = sqlx::query_as(catalog::WAITS)
+            .fetch_all(&mut *conn)
+            .await
+            .ok();
         Ok(rows
             .iter()
             .filter_map(|row| {
                 let text = |column: &str| row.try_get::<String, _>(column).unwrap_or_default();
+                let id = row.try_get("id").ok()?;
                 Some(ServerSession {
-                    id: row.try_get("id").ok()?,
+                    id,
+                    instance: text("instance"),
+                    backend: text("backend"),
+                    statement_id: row.try_get("statement_id").ok().flatten(),
+                    blocked_by: waits.as_ref().map(|pairs| {
+                        pairs
+                            .iter()
+                            .filter(|(waiting, _)| *waiting == id)
+                            .map(|(_, blocker)| *blocker)
+                            .collect()
+                    }),
                     user: text("user_name"),
                     database: text("database_name"),
                     client: text("client"),
@@ -323,18 +350,52 @@ impl DatabaseDriver for MySqlDriver {
             .collect())
     }
 
-    async fn end_session(&self, id: i64, terminate: bool) -> Result<()> {
-        // An integer, so nothing to quote; `KILL` takes no bound parameter.
+    async fn end_session(&self, target: &ServerSession, terminate: bool) -> Result<()> {
+        if self.read_only || !target.can_target(terminate) {
+            return Err(DriverError::message(
+                "",
+                "Session control requires a writable profile and a verified target.",
+            ));
+        }
+        let mut conn = self
+            .pool
+            .ready()
+            .await?
+            .acquire()
+            .await
+            .map_err(|e| DriverError::catalog(&e))?;
+        let same = sqlx::query(catalog::CHECK_TARGET)
+            .bind(target.id)
+            .bind(&target.instance)
+            .bind(&target.backend)
+            .bind(&target.statement_id)
+            .bind(&target.state)
+            .bind(&target.query)
+            .bind(&target.user)
+            .bind(&target.database)
+            .bind(&target.client)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(|e| DriverError::query(catalog::CHECK_TARGET, &e))?
+            .is_some();
+        if !same {
+            return Err(DriverError::message(
+                "",
+                "The server, session or statement changed. Refresh and check the target.",
+            ));
+        }
+        // KILL only accepts an integer. Keep the verified connection across
+        // both statements. MySQL has no conditional KILL primitive.
         let sql = if terminate {
-            format!("KILL {id}")
+            format!("KILL {}", target.id)
         } else {
-            format!("KILL QUERY {id}")
+            format!("KILL QUERY {}", target.id)
         };
         sqlx::query(AssertSqlSafe(sql.clone()))
-            .execute(self.pool.ready().await?)
+            .execute(&mut *conn)
             .await
             .map(|_| ())
-            .map_err(|error| DriverError::query(&sql, &error))
+            .map_err(|e| DriverError::query(&sql, &e))
     }
 
     async fn definition(&self, object: &DbObject) -> Result<String> {
@@ -469,7 +530,7 @@ impl DatabaseDriver for MySqlDriver {
         let mut lease = self.lease(&bound.sql).await?;
         let tracking = token.track(lease.session());
         let rows = query.fetch_all(lease.conn()).await;
-        drop(tracking);
+        tracking.finish().await;
         lease.settle(&rows);
         let rows = rows.map_err(|error| DriverError::query(&bound.sql, &error))?;
 
@@ -493,7 +554,7 @@ impl DatabaseDriver for MySqlDriver {
         let count = sqlx::query_scalar(AssertSqlSafe(bound.sql.clone()))
             .fetch_one(lease.conn())
             .await;
-        drop(tracking);
+        tracking.finish().await;
         lease.settle(&count);
         count.map_err(|error| DriverError::query(&bound.sql, &error))
     }
@@ -634,18 +695,11 @@ impl DatabaseDriver for MySqlDriver {
     }
 
     async fn cancel(&self, token: &QueryToken) -> Result<bool> {
-        let Some(session) = token.session() else {
+        let _guard = token.cancelling.lock().await;
+        let Some(target) = token.target() else {
             return Ok(false);
         };
-        // `KILL` takes a literal, not a parameter. The id is a number this
-        // driver read back from the server itself, so there is nothing here
-        // for a statement to be smuggled in through.
-        let kill = format!("KILL QUERY {session}");
-        sqlx::query(AssertSqlSafe(kill.clone()))
-            .execute(self.pool.ready().await?)
-            .await
-            .map_err(|error| DriverError::query(kill, &error))?;
-        Ok(true)
+        stop_own(self.pool.ready().await?, target).await
     }
 
     fn editor_transaction(&self) -> TransactionState {
@@ -715,7 +769,7 @@ impl MySqlDriver {
                 .await
                 .map(|done| Ran::Affected(done.rows_affected()))
         };
-        drop(tracking);
+        tracking.finish().await;
 
         let cut_short =
             matches!(&ran, Ok(Ran::Rows(rows)) if rows.len() > ResultSet::QUERY_ROW_CAP);
@@ -802,17 +856,31 @@ fn bind_value<'q>(
     }
 }
 
+async fn stop_own(pool: &sqlx::MySqlPool, target: Target) -> Result<bool> {
+    let mut conn = pool.acquire().await.map_err(|e| DriverError::catalog(&e))?;
+    let instance: String = sqlx::query_scalar("SELECT @@GLOBAL.server_uuid")
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| DriverError::catalog(&e))?;
+    if target.instance.is_empty() || target.instance != instance {
+        return Ok(false);
+    }
+    let kill = format!("KILL QUERY {}", target.id);
+    sqlx::query(AssertSqlSafe(kill.clone()))
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| DriverError::query(kill, &e))?;
+    Ok(true)
+}
+
 impl SessionId for sqlx::MySql {
-    fn session_id(
-        conn: &mut Self::Connection,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = std::result::Result<u64, sqlx::Error>> + Send + '_>,
-    > {
+    fn session_id(conn: &mut Self::Connection) -> SessionFuture<'_> {
         Box::pin(async move {
-            let session: u64 = sqlx::query_scalar("SELECT CONNECTION_ID()")
-                .fetch_one(conn)
-                .await?;
-            Ok(session as u64)
+            let (id, instance): (u64, String) =
+                sqlx::query_as("SELECT CONNECTION_ID(), @@GLOBAL.server_uuid")
+                    .fetch_one(conn)
+                    .await?;
+            Ok(Target { id, instance })
         })
     }
     fn transaction_state(
@@ -837,12 +905,10 @@ impl SessionId for sqlx::MySql {
 
     fn stop_session(
         pool: &sqlx::Pool<Self>,
-        session: u64,
+        target: Target,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
         Box::pin(async move {
-            // A literal, as in `cancel`: the id is a number the server gave.
-            let kill = format!("KILL QUERY {session}");
-            let _ = sqlx::query(AssertSqlSafe(kill)).execute(pool).await;
+            let _ = stop_own(pool, target).await;
         })
     }
 

@@ -58,7 +58,9 @@ pub const OBJECTS: &str = "
 
 /// Client threads, busiest first. The event scheduler and replication
 /// threads report `Daemon` and are not something to cancel.
-pub const SESSIONS: &str = "
+// Process list access can be granted without access to performance_schema.
+// Such rows still appear, but cannot be the target of a signal.
+pub const SESSIONS_BASIC: &str = "
     SELECT CAST(ID AS SIGNED)          AS id,
            COALESCE(USER, '')          AS user_name,
            COALESCE(DB, '')            AS database_name,
@@ -72,6 +74,39 @@ pub const SESSIONS: &str = "
      WHERE COMMAND <> 'Daemon'
      ORDER BY COMMAND = 'Sleep', TIME DESC
 ";
+
+pub const SESSIONS: &str = "
+    SELECT CAST(p.ID AS SIGNED) AS id,
+           @@GLOBAL.server_uuid AS instance,
+           CAST(t.THREAD_ID AS CHAR) AS backend,
+           CAST(s.EVENT_ID AS CHAR) AS statement_id,
+           COALESCE(p.USER, '') AS user_name,
+           COALESCE(p.DB, '') AS database_name,
+           COALESCE(p.HOST, '') AS client,
+           COALESCE(p.COMMAND, '') AS state,
+           NULLIF(p.STATE, '') AS waiting_on,
+           COALESCE(p.INFO, '') AS query,
+           CAST(p.TIME AS DOUBLE) AS running_for,
+           CAST(p.ID = CONNECTION_ID() AS SIGNED) AS is_self
+    FROM information_schema.PROCESSLIST p
+    LEFT JOIN performance_schema.threads t ON t.PROCESSLIST_ID = p.ID
+    LEFT JOIN performance_schema.events_statements_current s ON s.THREAD_ID = t.THREAD_ID
+    WHERE p.COMMAND <> 'Daemon'
+    ORDER BY p.COMMAND = 'Sleep', p.TIME DESC";
+pub const WAITS: &str = "
+    SELECT DISTINCT CAST(waiting_pid AS SIGNED), CAST(blocking_pid AS SIGNED)
+      FROM sys.innodb_lock_waits WHERE waiting_pid IS NOT NULL AND blocking_pid IS NOT NULL";
+
+/// Re-read on the same physical connection that will issue KILL.
+pub const CHECK_TARGET: &str = "
+    SELECT 1 FROM information_schema.PROCESSLIST p
+    JOIN performance_schema.threads t ON t.PROCESSLIST_ID = p.ID
+    LEFT JOIN performance_schema.events_statements_current s ON s.THREAD_ID = t.THREAD_ID
+    WHERE p.ID=? AND p.ID<>CONNECTION_ID() AND @@GLOBAL.server_uuid=?
+      AND CAST(t.THREAD_ID AS CHAR)=? AND CAST(s.EVENT_ID AS CHAR) <=> ?
+      AND BINARY p.COMMAND=? AND BINARY COALESCE(p.INFO,'')=?
+      AND BINARY COALESCE(p.USER,'')=? AND BINARY COALESCE(p.DB,'')=?
+      AND BINARY COALESCE(p.HOST,'')=?";
 
 /// `COLUMN_TYPE` rather than `DATA_TYPE`: the former is `varchar(255)` and
 /// `int unsigned`, the latter just `varchar` and `int`.

@@ -4320,6 +4320,10 @@ fn the_activity_panel_draws_and_escape_backs_out(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
     let session = |id: i64, state: &str, query: &str, seconds: f64, is_self: bool| ServerSession {
         id,
+        instance: "server-1".into(),
+        backend: id.to_string(),
+        statement_id: Some("query-1".into()),
+        blocked_by: Some(if id == 101 { vec![102] } else { vec![] }),
         user: "app".into(),
         database: "shop".into(),
         client: "10.0.0.4 · api".into(),
@@ -4346,10 +4350,12 @@ fn the_activity_panel_draws_and_escape_backs_out(cx: &mut TestAppContext) {
             loaded: true,
             error: None,
             show_idle: false,
-            confirming: Some((101, true)),
+            confirming: None,
             generation: 1,
         });
+        view.ask_end_session(101, true, cx);
         let panel = view.activity.as_ref().unwrap();
+        assert!(panel.confirming.is_some());
         assert_eq!(panel.visible().len(), 3, "the plain idle one is hidden");
         cx.notify();
     });

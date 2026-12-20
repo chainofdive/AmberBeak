@@ -31,20 +31,44 @@ pub struct ActivityPanel {
     pub loaded: bool,
     pub error: Option<String>,
     pub show_idle: bool,
-    /// A row waiting on "are you sure?": its id, and whether it is the
-    /// whole session (true) or just its statement.
-    pub confirming: Option<(i64, bool)>,
+    /// Keep the exact row the user chose across the live refresh loop.
+    pub confirming: Option<(ServerSession, bool)>,
     /// Bumped each time the panel opens; a refresh loop from an earlier
     /// opening sees the number change and stops.
     pub(crate) generation: u64,
 }
 
 impl ActivityPanel {
-    /// The rows drawn: everything, or everything but the idle.
+    /// Disarm a stale confirmation even if a new query has reused its id.
+    pub(crate) fn replace(&mut self, sessions: Vec<ServerSession>) {
+        if let Some((target, terminate)) = &self.confirming {
+            if !sessions
+                .iter()
+                .any(|s| s.same_target(target) && s.can_target(*terminate))
+            {
+                self.confirming = None;
+            }
+        }
+        self.sessions = sessions;
+    }
+
+    /// Keep idle blockers visible even when ordinary sleepers are hidden.
     pub fn visible(&self) -> Vec<&ServerSession> {
+        let blockers: std::collections::HashSet<i64> = self
+            .sessions
+            .iter()
+            .filter_map(|s| s.blocked_by.as_ref())
+            .flatten()
+            .copied()
+            .collect();
         self.sessions
             .iter()
-            .filter(|session| self.show_idle || !session.is_idle() || session.is_self)
+            .filter(|session| {
+                self.show_idle
+                    || !session.is_idle()
+                    || session.is_self
+                    || blockers.contains(&session.id)
+            })
             .collect()
     }
 }
@@ -137,7 +161,7 @@ impl DbUi {
                     };
                     match landed {
                         Some(Ok(sessions)) => {
-                            panel.sessions = sessions;
+                            panel.replace(sessions);
                             panel.error = None;
                         }
                         Some(Err(error)) => panel.error = Some(error.to_string()),
@@ -175,7 +199,7 @@ impl DbUi {
                         .filter(|panel| panel.generation == generation),
                     landed,
                 ) {
-                    panel.sessions = sessions;
+                    panel.replace(sessions);
                     panel.loaded = true;
                     cx.notify();
                 }
@@ -187,14 +211,34 @@ impl DbUi {
 
     pub(crate) fn ask_end_session(&mut self, id: i64, terminate: bool, cx: &mut Context<Self>) {
         if let Some(panel) = self.activity.as_mut() {
-            panel.confirming = Some((id, terminate));
+            panel.confirming = panel
+                .sessions
+                .iter()
+                .find(|s| s.id == id && s.can_target(terminate))
+                .cloned()
+                .map(|s| (s, terminate));
         }
         cx.notify();
     }
 
     pub(crate) fn end_session(&mut self, id: i64, terminate: bool, cx: &mut Context<Self>) {
-        if let Some(panel) = self.activity.as_mut() {
-            panel.confirming = None;
+        let Some(panel) = self.activity.as_mut() else {
+            return;
+        };
+        let generation = panel.generation;
+        let Some((target, confirmed_terminate)) = panel.confirming.take() else {
+            return;
+        };
+        if confirmed_terminate != terminate
+            || target.id != id
+            || !panel
+                .sessions
+                .iter()
+                .any(|s| s.same_target(&target) && s.can_target(terminate))
+        {
+            self.status = Status::error("Target changed. Select the session again.");
+            cx.notify();
+            return;
         }
         // Somebody else's work, on a connection marked safe to browse.
         if self.refuse_if_read_only("Ending a session", cx) {
@@ -208,10 +252,17 @@ impl DbUi {
         } else {
             format!("Cancelled the statement on session {id}")
         };
-        let task = commands::end_session(&self.runtime, driver, id, terminate);
+        let task = commands::end_session(&self.runtime, driver, target, terminate);
         cx.spawn(async move |this, cx| {
             let landed = task.await;
             this.update(cx, |this, cx| {
+                if this
+                    .activity
+                    .as_ref()
+                    .is_none_or(|p| p.generation != generation)
+                {
+                    return;
+                }
                 this.status = match landed {
                     Some(Ok(())) => Status::info(what),
                     Some(Err(error)) => Status::error(error.to_string()),
@@ -241,8 +292,18 @@ impl DbUi {
             .iter()
             .filter(|session| !session.is_idle())
             .count();
+        let waiting = panel
+            .sessions
+            .iter()
+            .filter(|s| s.blocked_by.as_ref().is_some_and(|b| !b.is_empty()))
+            .count();
+        let waits = if panel.sessions.iter().any(|s| s.blocked_by.is_none()) {
+            "Blocker details unavailable".into()
+        } else {
+            format!("{waiting} blocked")
+        };
         let headline = format!(
-            "{} session{} · {active} busy",
+            "{} session{} · {active} busy · {waits}",
             panel.sessions.len(),
             if panel.sessions.len() == 1 { "" } else { "s" }
         );
@@ -276,11 +337,35 @@ impl DbUi {
                 // Long-running is what the panel exists to find.
                 let slow = busy && session.running_for.is_some_and(|s| s >= 10.0);
                 let idle_in_tx = session.state.contains("idle in transaction");
-                let confirming = panel.confirming.filter(|(target, _)| *target == id);
+                let confirming = panel
+                    .confirming
+                    .as_ref()
+                    .filter(|(target, _)| target.same_target(session))
+                    .map(|(_, terminate)| *terminate);
+                let blocker_label =
+                    session
+                        .blocked_by
+                        .as_ref()
+                        .filter(|b| !b.is_empty())
+                        .map(|ids| {
+                            format!(
+                                "Blocked by {}",
+                                ids.iter()
+                                    .map(|id| if *id == 0 {
+                                        "prepared transaction".into()
+                                    } else {
+                                        format!("#{id}")
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            )
+                        });
 
                 let actions: AnyElement = if session.is_self {
                     caption("this app", theme).into_any_element()
-                } else if let Some((_, terminate)) = confirming {
+                } else if !session.can_target(true) || self.is_read_only() {
+                    caption("view only", theme).into_any_element()
+                } else if let Some(terminate) = confirming {
                     div()
                         .flex()
                         .items_center()
@@ -314,7 +399,7 @@ impl DbUi {
                         .gap_1()
                         // Idle in a transaction there is no statement to
                         // cancel; ending the session is what lets go.
-                        .when(busy && !session.state.starts_with("idle"), |row| {
+                        .when(session.can_target(false), |row| {
                             row.child(
                                 button(("activity-cancel", index), "Cancel", theme, false)
                                     .on_click(cx.listener(move |this, _, _window, cx| {
@@ -374,6 +459,13 @@ impl DbUi {
                                     })
                                     .child(SharedString::from(session.state.clone())),
                             )
+                            .children(blocker_label.map(|text| {
+                                div()
+                                    .truncate()
+                                    .text_size(metrics::text_size_small())
+                                    .text_color(theme.warning)
+                                    .child(SharedString::from(text))
+                            }))
                             .children(session.waiting_on.clone().map(|waiting| {
                                 div()
                                     .truncate()
@@ -556,4 +648,57 @@ mod tests {
             "SELECT * FROM t WHERE a = 1"
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_refresh_keeps_a_sleeping_blocker_visible_and_drops_stale_confirmation() {
+    let waiter = ServerSession {
+        id: 7,
+        instance: "instance".into(),
+        backend: "thread".into(),
+        statement_id: Some("12".into()),
+        user: "app".into(),
+        database: "db".into(),
+        client: "localhost".into(),
+        state: "Query".into(),
+        query: "SELECT 1".into(),
+        waiting_on: Some("Lock".into()),
+        blocked_by: Some(vec![8]),
+        running_for: Some(1.),
+        is_self: false,
+    };
+    let blocker = ServerSession {
+        id: 8,
+        state: "Sleep".into(),
+        blocked_by: Some(vec![]),
+        ..waiter.clone()
+    };
+    let mut panel = ActivityPanel {
+        sessions: vec![],
+        loaded: true,
+        error: None,
+        show_idle: false,
+        confirming: Some((waiter.clone(), false)),
+        generation: 0,
+    };
+    panel.replace(vec![
+        ServerSession {
+            running_for: Some(4.),
+            ..waiter.clone()
+        },
+        blocker.clone(),
+    ]);
+    assert_eq!(panel.visible().len(), 2);
+    assert!(panel.confirming.is_some());
+    panel.replace(vec![
+        ServerSession {
+            statement_id: Some("13".into()),
+            blocked_by: Some(vec![]),
+            ..waiter
+        },
+        blocker,
+    ]);
+    assert!(panel.confirming.is_none());
+    assert_eq!(panel.visible().len(), 1);
 }

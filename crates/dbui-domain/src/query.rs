@@ -589,6 +589,14 @@ mod sort_tests {
 pub struct ServerSession {
     /// The engine's id for it: a Postgres backend pid, a MySQL thread id.
     pub id: i64,
+    /// Identity on the server that supplied this snapshot, not the host alias.
+    pub instance: String,
+    /// Backend start time (Postgres) or performance schema thread (MySQL).
+    pub backend: String,
+    /// Query start time or statement event. An absent value forbids cancellation.
+    pub statement_id: Option<String>,
+    /// None means this role could not inspect lock information.
+    pub blocked_by: Option<Vec<i64>>,
     pub user: String,
     pub database: String,
     /// Where it connects from, and what it calls itself when it says.
@@ -606,6 +614,33 @@ pub struct ServerSession {
 }
 
 impl ServerSession {
+    pub fn can_target(&self, terminate: bool) -> bool {
+        self.id > 0
+            && !self.is_self
+            && !self.instance.is_empty()
+            && !self.backend.is_empty()
+            && !self.state.is_empty()
+            && if self.is_idle() || self.state.starts_with("idle") {
+                terminate
+            } else {
+                self.statement_id.is_some() && !self.query.is_empty()
+            }
+    }
+
+    /// Compare the target only. Elapsed time and lock waits naturally change
+    /// while the confirmation is open.
+    pub fn same_target(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.instance == other.instance
+            && self.backend == other.backend
+            && self.statement_id == other.statement_id
+            && self.query == other.query
+            && self.state == other.state
+            && self.user == other.user
+            && self.database == other.database
+            && self.client == other.client
+    }
+
     /// Whether it is doing nothing, and so safe to leave off a short list.
     pub fn is_idle(&self) -> bool {
         let state = self.state.to_ascii_lowercase();

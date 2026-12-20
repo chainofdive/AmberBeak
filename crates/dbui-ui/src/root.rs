@@ -1592,6 +1592,8 @@ impl DbUi {
     /// until a real fetch lands. Same-named tables across two connections is
     /// the ordinary case -- staging and production -- not an exotic one.
     fn swap_front_tabs(&mut self, previous: Option<ConnectionId>, cx: &mut Context<Self>) {
+        self.activity = None;
+        self.production_guard = None;
         // Fold any half-finished row edit -- the open cell included -- into
         // the outgoing tab set before it is put away, or the change is lost on
         // the way out.

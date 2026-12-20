@@ -272,6 +272,12 @@ pub const TYPE_WARMUP: &str = "
 /// WAL writer) are the server's own and cannot be told anything useful.
 pub const SESSIONS: &str = "
     SELECT pid::bigint AS id,
+           concat_ws('/', host(inet_server_addr()), inet_server_port()::text,
+                                extract(epoch from pg_postmaster_start_time())::text) AS instance,
+           extract(epoch from backend_start)::text AS backend,
+           extract(epoch from query_start)::text AS statement_id,
+           CASE WHEN wait_event_type = 'Lock' THEN pg_catalog.pg_blocking_pids(pid)::bigint[]
+                ELSE ARRAY[]::bigint[] END AS blocked_by,
            COALESCE(usename, '') AS user_name,
            COALESCE(datname, '') AS database_name,
            COALESCE(host(client_addr), 'local')
@@ -288,8 +294,31 @@ pub const SESSIONS: &str = "
      ORDER BY state = 'idle', query_start
 ";
 
-pub const CANCEL_SESSION: &str = "SELECT pg_catalog.pg_cancel_backend($1::int)";
-pub const TERMINATE_SESSION: &str = "SELECT pg_catalog.pg_terminate_backend($1::int)";
+/// Identity must be checked in the statement that sends the signal.
+pub const CANCEL_SESSION: &str =
+    "SELECT pg_catalog.pg_cancel_backend(pid) FROM pg_catalog.pg_stat_activity
+    WHERE pid = $1::int AND pid <> pg_backend_pid()
+    AND concat_ws('/', host(inet_server_addr()), inet_server_port()::text,
+                                extract(epoch from pg_postmaster_start_time())::text) = $2
+    AND extract(epoch from backend_start)::text = $3
+    AND extract(epoch from query_start)::text IS NOT DISTINCT FROM $4
+    AND state = $5 AND COALESCE(query, '') = $6
+    AND COALESCE(usename::text, '')=$7 AND COALESCE(datname::text, '')=$8 AND state='active'";
+pub const TERMINATE_SESSION: &str =
+    "SELECT pg_catalog.pg_terminate_backend(pid) FROM pg_catalog.pg_stat_activity
+    WHERE pid = $1::int AND pid <> pg_backend_pid()
+    AND concat_ws('/', host(inet_server_addr()), inet_server_port()::text,
+                                extract(epoch from pg_postmaster_start_time())::text) = $2
+    AND extract(epoch from backend_start)::text = $3
+    AND extract(epoch from query_start)::text IS NOT DISTINCT FROM $4
+    AND state = $5 AND COALESCE(query, '') = $6
+    AND COALESCE(usename::text, '')=$7 AND COALESCE(datname::text, '')=$8";
+pub const CURRENT_SOCKET: &str =
+    "SELECT pg_backend_pid(), concat_ws('/', host(inet_server_addr()), inet_server_port()::text,
+                                extract(epoch from pg_postmaster_start_time())::text)";
+pub const STOP_OWN: &str = "SELECT pg_catalog.pg_cancel_backend($1::int)
+    WHERE concat_ws('/', host(inet_server_addr()), inet_server_port()::text,
+                                extract(epoch from pg_postmaster_start_time())::text) = $2";
 
 /// Every schema, including the empty ones.
 ///
