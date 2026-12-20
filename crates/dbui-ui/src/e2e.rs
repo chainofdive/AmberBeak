@@ -1761,15 +1761,15 @@ fn shift_click_and_drag_take_a_range(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn cmd_click_toggles_one_row_at_a_time(cx: &mut TestAppContext) {
+fn secondary_click_toggles_one_row_at_a_time(cx: &mut TestAppContext) {
     let (view, cx) = open_table_with_rows(cx, 4);
 
     view.update(cx, |view, cx| {
         view.grid_pointer_down(0, None, gpui::Modifiers::default(), cx);
-        view.grid_pointer_down(2, None, gpui::Modifiers::command(), cx);
+        view.grid_pointer_down(2, None, gpui::Modifiers::secondary_key(), cx);
         assert_eq!(selected_rows(view), vec![0, 2]);
 
-        view.grid_pointer_down(2, None, gpui::Modifiers::command(), cx);
+        view.grid_pointer_down(2, None, gpui::Modifiers::secondary_key(), cx);
         assert_eq!(selected_rows(view), vec![0], "clicking again removes it");
     });
 }
