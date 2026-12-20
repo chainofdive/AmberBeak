@@ -242,14 +242,13 @@ impl DbUi {
                 .is_some_and(|f| f.field == FindField::Query)
         {
             self.find_refresh();
-        } else if self.focus == Focus::SidebarSearch {
-            if self
+        } else if self.focus == Focus::SidebarSearch
+            && self
                 .sidebar_cursor
                 .as_ref()
                 .is_some_and(|item| !self.sidebar_visible_items().contains(item))
-            {
-                self.sidebar_cursor = None;
-            }
+        {
+            self.sidebar_cursor = None;
         }
         cx.notify();
     }

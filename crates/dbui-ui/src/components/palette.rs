@@ -144,13 +144,13 @@ const ACTIONS: &[ActionDef] = &[
     ActionDef {
         id: ActionId::NextTab,
         label: "Next Tab",
-        shortcut: Some("⌃⇥"),
+        shortcut: Some(shortcut!("⌃⇥", "Ctrl+Tab")),
         section: "Navigate",
     },
     ActionDef {
         id: ActionId::PrevTab,
         label: "Previous Tab",
-        shortcut: Some("⌃⇧⇥"),
+        shortcut: Some(shortcut!("⌃⇧⇥", "Ctrl+Shift+Tab")),
         section: "Navigate",
     },
     ActionDef {
@@ -1135,7 +1135,11 @@ impl DbUi {
             PaletteRow::Saved { name, sql } => {
                 let (name, sql) = (name.clone(), sql.clone());
                 self.close_palette(cx);
-                self.load_sql_into_editor(&sql, &format!("Opened “{name}” — ⌘↵ to run"), cx);
+                self.load_sql_into_editor(
+                    &sql,
+                    &format!("Opened “{name}” — {} to run", crate::root::RUN_KEY),
+                    cx,
+                );
             }
         }
     }
@@ -1413,7 +1417,7 @@ impl DbUi {
                                 this.close_palette(cx);
                                 this.load_sql_into_editor(
                                     &sql,
-                                    &format!("Opened “{name}” — ⌘↵ to run"),
+                                    &format!("Opened “{name}” — {} to run", crate::root::RUN_KEY),
                                     cx,
                                 );
                             }),

@@ -29,6 +29,11 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
+// Format shortcuts at the point of use. A server message, object name or
+// conflicting cell value can itself contain a command symbol.
+pub(crate) const RUN_KEY: &str = shortcut!("⌘↵", "Ctrl+Enter");
+const SAVE_KEY: &str = shortcut!("⌘S", "Ctrl+S");
+
 /// Which surface the keyboard is talking to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
@@ -2555,7 +2560,7 @@ impl DbUi {
     /// user wants to look at before it goes anywhere, and some of them are the
     /// DELETE that made them open the history in the first place.
     pub(crate) fn put_sql_in_editor(&mut self, sql: &str, cx: &mut Context<Self>) {
-        self.load_sql_into_editor(sql, "Loaded from history — ⌘↵ to run", cx);
+        self.load_sql_into_editor(sql, &format!("Loaded from history — {RUN_KEY} to run"), cx);
     }
 
     /// Put `sql` in the query tab's editor in place of what is there.
@@ -2650,7 +2655,11 @@ impl DbUi {
             .unwrap_or(0);
         self.saved_queries.save(name, &sql, at);
         self.status = match self.write_saved_queries() {
-            Ok(()) => Status::info(format!("Saved “{}” — ⌘⇧O to open it again", name.trim())),
+            Ok(()) => Status::info(format!(
+                "Saved “{}” — {} to open it again",
+                name.trim(),
+                shortcut!("⌘⇧O", "Ctrl+Shift+O")
+            )),
             Err(message) => Status::error(message),
         };
         cx.notify();
@@ -2707,7 +2716,7 @@ impl DbUi {
             editor.ensure_editor_caret_visible();
         }
         self.focus = Focus::Editor;
-        self.status = Status::info(format!("{name} — fill it in, ⌘↵ to run"));
+        self.status = Status::info(format!("{name} — fill it in, {RUN_KEY} to run"));
         cx.notify();
     }
 
@@ -4118,7 +4127,7 @@ impl DbUi {
             Ok(count) => {
                 let plural = if count == 1 { "row" } else { "rows" };
                 self.status = Status::info(format!(
-                    "{count} {plural} staged for deletion — ⌘S to commit"
+                    "{count} {plural} staged for deletion — {SAVE_KEY} to commit"
                 ));
             }
             Err(message) => self.status = Status::error(message),
@@ -4140,7 +4149,10 @@ impl DbUi {
             };
             let rows = selection.ordered();
             if rows.is_empty() {
-                return Err("Select a row first — ⌘A selects them all".into());
+                return Err(format!(
+                    "Select a row first — {} selects them all",
+                    shortcut!("⌘A", "Ctrl+A")
+                ));
             }
             let mut keys = Vec::with_capacity(rows.len());
             for row in rows {
@@ -4660,7 +4672,7 @@ impl DbUi {
         self.detail_input = None;
         self.detail_value_menu = None;
         self.focus = Focus::Detail;
-        self.status = Status::info("New row staged — ⌘S to commit");
+        self.status = Status::info(format!("New row staged — {SAVE_KEY} to commit"));
         cx.notify();
     }
 
@@ -4729,7 +4741,7 @@ impl DbUi {
         let count = copies.len();
         self.stage_inserts(copies, cx);
         let plural = if count == 1 { "row" } else { "rows" };
-        self.status = Status::info(format!("{count} {plural} {verb} — ⌘S to commit"));
+        self.status = Status::info(format!("{count} {plural} {verb} — {SAVE_KEY} to commit"));
         cx.notify();
     }
 
@@ -4753,7 +4765,7 @@ impl DbUi {
         };
         let Some(copy) = copy else { return };
         self.stage_inserts(vec![copy], cx);
-        self.status = Status::info("Row duplicated — ⌘S to commit");
+        self.status = Status::info(format!("Row duplicated — {SAVE_KEY} to commit"));
         cx.notify();
     }
 
@@ -4939,7 +4951,7 @@ impl DbUi {
         self.status = Status::info(if ignored > 0 {
             format!("{verb} {count} {plural} — {ignored} column(s) ignored")
         } else {
-            format!("{verb} {count} {plural} — ⌘S to commit")
+            format!("{verb} {count} {plural} — {SAVE_KEY} to commit")
         });
         cx.notify();
     }
@@ -5350,7 +5362,7 @@ impl DbUi {
 
         match where_it_is {
             Some(label) => {
-                format!("{reason} — {count} staged on “{label}”. Switch to that tab and press ⌘S.",)
+                format!("{reason} — {count} staged on “{label}”. Switch to that tab and press {SAVE_KEY}.",)
             }
             None => reason.to_string(),
         }
@@ -5393,16 +5405,16 @@ impl DbUi {
                 Some(index) if self.tabs.items[index].pending_change_count() > 0 => Ok(index),
                 Some(_) => Err(format!("Nothing left to commit on “{label}”")),
                 None => Err(format!(
-                    "“{label}” is not the tab in front — switch back to it and press ⌘S."
+                    "“{label}” is not the tab in front — switch back to it and press {SAVE_KEY}."
                 )),
             },
             CloseTarget::TabGroup(_) => Err(format!(
-                "⌘S commits one tab at a time — {changes} staged across {label}. \
-                 Switch to each tab and press ⌘S."
+                "{SAVE_KEY} commits one tab at a time — {changes} staged across {label}. \
+                 Switch to each tab and press {SAVE_KEY}."
             )),
             CloseTarget::Connection(_) => Err(format!(
-                "⌘S commits one tab at a time — {changes} staged on “{label}”. \
-                 Switch to each tab and press ⌘S."
+                "{SAVE_KEY} commits one tab at a time — {changes} staged on “{label}”. \
+                 Switch to each tab and press {SAVE_KEY}."
             )),
         })
     }
@@ -7627,7 +7639,7 @@ fn step_setting(value: u32, direction: i32, step: u32, max: u32) -> u32 {
     let notch = value / step;
     let notch = if direction < 0 {
         // A value between notches steps down to the one below it, not past it.
-        if value % step == 0 {
+        if value.is_multiple_of(step) {
             notch.saturating_sub(1)
         } else {
             notch

@@ -36,16 +36,6 @@ impl DbUi {
             Status::Info(text) => (text.clone(), theme.text_muted),
             Status::Error(text) => (text.clone(), theme.danger),
         };
-        #[cfg(not(target_os = "macos"))]
-        let message: SharedString = if message.contains('⌘') {
-            message
-                .replace('⌘', "Ctrl+")
-                .replace('⇧', "Shift+")
-                .replace('↵', "Enter")
-                .into()
-        } else {
-            message
-        };
         // The light says how it went; the text says what it was. Idle is the
         // green one -- "nothing is wrong" is the useful reading of an app with
         // nothing to report.

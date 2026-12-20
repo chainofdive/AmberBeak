@@ -126,7 +126,7 @@ impl SchemaSheet {
         }
         let at = index - self.fields.len();
         let column = self.new_columns.get_mut(at / 2)?;
-        Some(if at % 2 == 0 {
+        Some(if at.is_multiple_of(2) {
             &mut column.name
         } else {
             &mut column.data_type

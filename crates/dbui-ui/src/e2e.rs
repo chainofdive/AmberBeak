@@ -11730,3 +11730,84 @@ fn production_ddl_previews_again_before_execution(cx: &mut TestAppContext) {
     settle_sheet(&view, cx);
     assert_eq!(read_back(&db.path, count)[0][0], "1");
 }
+
+/// Exercise native composition, an actual server-side wait, the Stop binding
+/// and a second read on the same editor tab. No persistent objects required.
+fn hangul_stop_and_rerun(cx: &mut TestAppContext, driver: Driver) {
+    use gpui::EntityInputHandler as _;
+    if !live_tests_requested() {
+        return;
+    }
+    let config = live_config(driver, "hangul");
+    let id = config.id;
+    let (view, cx) = open_with(cx, Workspace::from_configs(vec![config]));
+    view.update(cx, |ui, cx| ui.connect(id, cx));
+    settle(&view, cx, |ui| ui.workspace.active_driver().is_some());
+    view.update(cx, |ui, _| assert!(ui.workspace.active_driver().is_some()));
+    cx.simulate_keystrokes("secondary-e");
+    view.update_in(cx, |ui, window, cx| {
+        ui.replace_text_in_range(None, "SELECT '주문' AS label WHERE '주문' = '", window, cx);
+        ui.replace_and_mark_text_in_range(None, "주무", Some(2..2), window, cx);
+        ui.replace_and_mark_text_in_range(None, "주문", Some(2..2), window, cx);
+        ui.replace_text_in_range(None, "주문", window, cx);
+        ui.replace_text_in_range(None, "'", window, cx);
+        assert_eq!(
+            sql_editor_text(ui),
+            "SELECT '주문' AS label WHERE '주문' = '주문'"
+        );
+    });
+    cx.simulate_keystrokes("secondary-enter");
+    settle_column(&view, cx, 0, &["주문"]);
+    let tab = view.update(cx, |ui, _| {
+        assert_eq!(grid_column(ui, 0), ["주문"], "{}", describe(&ui.status));
+        ui.tabs.active_id().unwrap()
+    });
+
+    let marker = format!("duck_stop_{}", std::process::id());
+    let (wait, running) = match driver {
+        Driver::Postgres => (
+            format!("SELECT pg_sleep(30) AS {marker}"),
+            format!("SELECT count(*) FROM pg_stat_activity WHERE state='active' AND query LIKE 'SELECT pg_sleep(30) AS {marker}%'"),
+        ),
+        Driver::MySql => (
+            format!("SELECT SLEEP(30) AS {marker}"),
+            format!("SELECT count(*) FROM information_schema.processlist WHERE info LIKE 'SELECT SLEEP(30) AS {marker}%'"),
+        ),
+        Driver::Sqlite => unreachable!(),
+    };
+    view.update(cx, |ui, cx| ui.put_sql_in_editor(&wait, cx));
+    cx.simulate_keystrokes("secondary-enter");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while live_exec(driver, &running)[0][0] != "1" {
+        cx.run_until_parked();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "waiting query missing on {driver}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    cx.simulate_keystrokes("secondary-.");
+    settle(&view, cx, |ui| ui.loads_in_flight == 0);
+    view.update(cx, |ui, cx| {
+        assert_eq!(describe(&ui.status), "info: Cancelled");
+        assert_eq!(ui.tabs.active_id(), Some(tab));
+        ui.put_sql_in_editor("SELECT '재조회' AS label", cx);
+    });
+    assert_eq!(live_exec(driver, &running)[0][0], "0");
+    cx.simulate_keystrokes("secondary-enter");
+    settle_column(&view, cx, 0, &["재조회"]);
+    view.update(cx, |ui, _| {
+        assert_eq!(ui.tabs.active_id(), Some(tab));
+        assert_eq!(grid_column(ui, 0), ["재조회"], "{}", describe(&ui.status));
+    });
+}
+
+#[gpui::test]
+fn hangul_stop_and_rerun_postgres(cx: &mut TestAppContext) {
+    hangul_stop_and_rerun(cx, Driver::Postgres);
+}
+
+#[gpui::test]
+fn hangul_stop_and_rerun_mysql(cx: &mut TestAppContext) {
+    hangul_stop_and_rerun(cx, Driver::MySql);
+}

@@ -142,8 +142,7 @@ impl DbUi {
                                         "Ctrl+S commits them and keeps this open. Esc cancels."
                                     )
                                 } else {
-                                    "⌘S commits one tab at a time, so it cannot take these. \
-                                 Esc cancels."
+                                    "Save each tab separately to keep its changes. Esc cancels."
                                 },
                                 theme,
                             ))
