@@ -8580,6 +8580,9 @@ fn a_commit_landing_behind_a_connection_switch_spares_the_other_connection(
             0,
             "the batch that landed is no longer staged against it"
         );
+    });
+    settle_column(&view, cx, 1, &["Ada Lovelace", "Grace"]);
+    view.update(cx, |view, cx| {
         view.begin_cell_edit(0, 1, cx);
         view.cell_editor.set_text("Ada, again");
         view.finish_cell_edit(cx);
@@ -8678,6 +8681,9 @@ fn a_commit_in_flight_survives_a_new_connection_being_added(cx: &mut TestAppCont
     // And the tab is commit-able again rather than stuck mid-commit.
     view.update(cx, |view, cx| {
         view.select_connection(first, cx);
+    });
+    settle_column(&view, cx, 1, &["Ada Lovelace", "Grace"]);
+    view.update(cx, |view, cx| {
         view.begin_cell_edit(0, 1, cx);
         view.cell_editor.set_text("Ada, again");
         view.finish_cell_edit(cx);
@@ -11481,6 +11487,42 @@ fn filtered_edit_commits_live(cx: &mut TestAppContext, driver: Driver) {
         "the commit under a filter reached {driver}, not just the grid"
     );
 
+    // The original lost-update reproducer. A separate client changes
+    // the same cell between the grid edit and the keyboard commit.
+    settle_column(&view, cx, 1, &["Grace Hopper"]);
+    view.update(cx, |view, cx| {
+        view.begin_cell_edit(0, 1, cx);
+        view.cell_editor.set_text("내 변경");
+        view.finish_cell_edit(cx);
+    });
+    live_exec(
+        driver,
+        &format!("UPDATE {TABLE} SET name='다른 담당자' WHERE id=2"),
+    );
+    cx.simulate_keystrokes("secondary-s");
+    settle(&view, cx, |view| matches!(&view.status, Status::Error(_)));
+    view.update(cx, |view, _| {
+        let message = describe(&view.status);
+        assert!(
+            message.contains("Conflict")
+                && message.contains("다른 담당자")
+                && message.contains("내 변경"),
+            "{message}"
+        );
+        assert_eq!(view.collect_batch_edits().len(), 1);
+        assert!(matches!(
+            view.tabs.active(),
+            Some(WorkspaceTab::Table {
+                conflict: Some(_),
+                change_bubble_expanded: true,
+                ..
+            })
+        ));
+    });
+    assert_eq!(
+        live_exec(driver, &format!("SELECT name FROM {TABLE} WHERE id=2"))[0][0],
+        "다른 담당자"
+    );
     live_exec(driver, &format!("DROP TABLE IF EXISTS {TABLE}"));
 }
 

@@ -4138,7 +4138,14 @@ impl DbUi {
                 let pk = crate::tabs::row_pk(&view.set.columns, &values.0, &view.structure)
                     .map_err(|message| format!("Cannot delete: {message}"))?;
                 let label = crate::tabs::pk_label(&pk);
-                keys.push((pk, label));
+                let original = view
+                    .set
+                    .columns
+                    .iter()
+                    .zip(&values.0)
+                    .map(|(col, v)| (col.name.clone(), v.clone()))
+                    .collect();
+                keys.push((pk, label, original));
             }
             keys
         };
@@ -4154,7 +4161,7 @@ impl DbUi {
         };
 
         let mut staged = 0usize;
-        for (pk, label) in keys {
+        for (pk, label, original) in keys {
             // A row on its way out has nothing left to update. Dropping the
             // edit keeps the bubble from listing a change that will never be
             // written, and the UPDATE from running against a doomed row.
@@ -4162,7 +4169,11 @@ impl DbUi {
             if pending_deletes.iter().any(|row| row.matches_pk(&pk)) {
                 continue;
             }
-            pending_deletes.push(crate::tabs::PendingRowDelete { pk, label });
+            pending_deletes.push(crate::tabs::PendingRowDelete {
+                pk,
+                label,
+                original,
+            });
             staged += 1;
         }
         if staged > 0 {
@@ -5276,9 +5287,11 @@ impl DbUi {
             pending_inserts,
             editing_insert,
             change_bubble_expanded,
+            conflict,
             ..
         }) = self.tabs.active_mut()
         {
+            *conflict = None;
             pending_edits.clear();
             pending_deletes.clear();
             pending_inserts.clear();
@@ -5549,6 +5562,11 @@ impl DbUi {
                 .iter()
                 .map(|edit| RowUpdate {
                     pk: edit.pk.clone(),
+                    original: edit
+                        .changes
+                        .iter()
+                        .map(|c| (c.column.clone(), c.old_value.clone()))
+                        .collect(),
                     changes: edit
                         .changes
                         .iter()
@@ -5558,7 +5576,10 @@ impl DbUi {
                 .collect(),
             deletes: deletes
                 .iter()
-                .map(|row| dbui_app::RowDelete { pk: row.pk.clone() })
+                .map(|row| dbui_app::RowDelete {
+                    pk: row.pk.clone(),
+                    original: row.original.clone(),
+                })
                 .collect(),
         };
 
@@ -5583,8 +5604,21 @@ impl DbUi {
                 // answering every later ⌘S with "Already committing".
                 let in_front = this.workspace.active_id() == Some(connection);
                 if let Some(tabs) = this.connection_tabs_mut(connection) {
-                    if let Some(WorkspaceTab::Table { saving, .. }) = tabs.get_mut(tab_id) {
+                    if let Some(WorkspaceTab::Table {
+                        saving,
+                        conflict,
+                        change_bubble_expanded,
+                        ..
+                    }) = tabs.get_mut(tab_id)
+                    {
                         *saving = false;
+                        *conflict = match &landed {
+                            Some(Err(dbui_app::DriverError::Conflict(message))) => {
+                                *change_bubble_expanded = true;
+                                Some(message.clone())
+                            }
+                            _ => None,
+                        };
                     }
                 }
                 let is_active = in_front && this.tabs.active_id() == Some(tab_id);
@@ -5610,9 +5644,20 @@ impl DbUi {
                                 change_bubble_expanded,
                                 selection,
                                 draft,
+                                result,
+                                selected_row,
                                 ..
                             }) = tabs.get_mut(tab_id)
                             {
+                                // A tab stashed during commit cannot be refreshed through
+                                // the front connection. Invalidate its old row snapshots so
+                                // selecting it reloads the committed values, including any
+                                // changes made by triggers and defaults.
+                                if !in_front {
+                                    *result = None;
+                                    *selected_row = None;
+                                    *draft = None;
+                                }
                                 pending_edits.clear();
                                 pending_deletes.clear();
                                 pending_inserts.clear();
@@ -5641,7 +5686,7 @@ impl DbUi {
                         // can only be asked for while this commit's connection
                         // is still the one in front. Behind, it would read this
                         // table through a stranger's socket. The tab keeps the
-                        // rows it already had until it is opened again.
+                        // result empty until it is opened again.
                         if in_front {
                             this.load_table(tab_id, cx);
                         }

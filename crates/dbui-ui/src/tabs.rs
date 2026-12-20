@@ -22,6 +22,8 @@ pub enum TablePane {
 /// One column change inside a pending row edit.
 #[derive(Clone)]
 pub struct FieldChange {
+    /// The actual typed value, retained across page changes and refreshes.
+    pub old_value: Value,
     pub column: String,
     /// The stored value, normalized the same way as `new_text` so that the
     /// diff shows the change and not the difference in layout between them.
@@ -57,6 +59,7 @@ impl PendingRowEdit {
 /// before anything reaches the server.
 #[derive(Clone)]
 pub struct PendingRowDelete {
+    pub original: Vec<(String, Value)>,
     pub pk: Vec<(String, Value)>,
     pub label: String,
 }
@@ -585,7 +588,12 @@ impl RowDraft {
                     }
                     continue;
                 }
-                let Some(original) = values.0.get(index) else {
+                let prior =
+                    existing.and_then(|edit| edit.changes.iter().find(|c| c.column == *name));
+                let Some(original) = prior
+                    .map(|change| &change.old_value)
+                    .or_else(|| values.0.get(index))
+                else {
                     continue;
                 };
                 // Untouched fields are skipped before they are parsed, not
@@ -601,6 +609,7 @@ impl RowDraft {
                     continue;
                 }
                 changes.push(FieldChange {
+                    old_value: original.clone(),
                     column: name.clone(),
                     old_text: display_change_text(original),
                     new_text: display_change_text(&parsed),
@@ -788,6 +797,7 @@ pub enum WorkspaceTab {
         /// Which staged insert the detail sidebar is editing, if any.
         editing_insert: Option<usize>,
         change_bubble_expanded: bool,
+        conflict: Option<String>,
         /// True while a transactional save for this tab is in flight.
         saving: bool,
         pane: TablePane,
@@ -887,6 +897,7 @@ impl WorkspaceTab {
             pending_inserts: Vec::new(),
             editing_insert: None,
             change_bubble_expanded: false,
+            conflict: None,
             saving: false,
             pane: TablePane::Data,
             filters_open: false,

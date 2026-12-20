@@ -549,6 +549,7 @@ impl DatabaseDriver for PostgresDriver {
         self.apply_changes(
             table,
             &RowBatch::of_updates(vec![RowUpdate {
+                original: Vec::new(),
                 pk: pk.to_vec(),
                 changes: changes.to_vec(),
             }]),
@@ -589,8 +590,22 @@ impl DatabaseDriver for PostgresDriver {
             .await
             .map_err(|error| DriverError::query("BEGIN", &error))?;
 
+        let checks = crate::conflict::checks(batch);
+        for rows in checks.chunks(64) {
+            let check = crate::conflict::select(Driver::Postgres, table, rows)?;
+            let mut query = sqlx::query(AssertSqlSafe(check.sql.clone())).persistent(false);
+            for value in &check.binds {
+                query = bind_value(query, value);
+            }
+            let values = query
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(|e| DriverError::query(&check.sql, &e))?;
+            crate::conflict::verify(rows, &build_result_set(values, rows.len()))?;
+        }
+
         let mut total = 0u64;
-        for bound in &statements {
+        for (i, bound) in statements.iter().enumerate() {
             let mut query = sqlx::query(AssertSqlSafe(bound.sql.clone()));
             for value in &bound.binds {
                 query = bind_value(query, value);
@@ -599,6 +614,11 @@ impl DatabaseDriver for PostgresDriver {
                 .execute(&mut *tx)
                 .await
                 .map_err(|error| DriverError::query(&bound.sql, &error))?;
+            if !checks.is_empty() && i >= batch.inserts.len() && done.rows_affected() != 1 {
+                return Err(DriverError::Conflict(
+                    "The write did not identify exactly one row.".into(),
+                ));
+            }
             total += done.rows_affected();
         }
 

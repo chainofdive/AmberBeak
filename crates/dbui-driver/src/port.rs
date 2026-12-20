@@ -190,6 +190,7 @@ pub trait DatabaseDriver: Send + Sync {
         self.apply_changes(
             table,
             &RowBatch::of_updates(vec![RowUpdate {
+                original: Vec::new(),
                 pk: pk.to_vec(),
                 changes: changes.to_vec(),
             }]),
@@ -312,6 +313,9 @@ impl Drop for Tracking<'_> {
 /// One pending row change for [`DatabaseDriver::apply_changes`].
 #[derive(Debug, Clone)]
 pub struct RowUpdate {
+    /// Original typed values of all columns being changed. Empty only for
+    /// low-level callers requesting an unconditional update by key.
+    pub original: Vec<(String, Value)>,
     pub pk: Vec<(String, Value)>,
     pub changes: Vec<(String, Value)>,
 }
@@ -319,6 +323,8 @@ pub struct RowUpdate {
 /// One pending row removal for [`DatabaseDriver::apply_changes`].
 #[derive(Debug, Clone)]
 pub struct RowDelete {
+    /// Full row before staging. Empty only for unconditional low-level DML.
+    pub original: Vec<(String, Value)>,
     pub pk: Vec<(String, Value)>,
 }
 

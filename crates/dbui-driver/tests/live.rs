@@ -912,11 +912,13 @@ both_engines!(
                 &table,
                 &[
                     RowUpdate {
+                        original: Vec::new(),
                         pk: vec![("id".into(), Value::Int(1))],
                         changes: vec![("nickname".into(), Value::Text("should-not-stick".into()))],
                     },
                     // name is NOT NULL — this second statement must abort the tx.
                     RowUpdate {
+                        original: Vec::new(),
                         pk: vec![("id".into(), Value::Int(2))],
                         changes: vec![("name".into(), Value::Null)],
                     },
@@ -957,14 +959,17 @@ both_engines!(
                 &RowBatch {
                     inserts: Vec::new(),
                     updates: vec![RowUpdate {
+                        original: Vec::new(),
                         pk: vec![("id".into(), Value::Int(1))],
                         changes: vec![("nickname".into(), Value::Text("Lovelace".into()))],
                     }],
                     deletes: vec![
                         RowDelete {
+                            original: Vec::new(),
                             pk: vec![("id".into(), Value::Int(4))],
                         },
                         RowDelete {
+                            original: Vec::new(),
                             pk: vec![("id".into(), Value::Int(5))],
                         },
                     ],
@@ -1028,11 +1033,13 @@ both_engines!(
                 &RowBatch {
                     inserts: Vec::new(),
                     updates: vec![RowUpdate {
+                        original: Vec::new(),
                         pk: vec![("id".into(), Value::Int(1))],
                         changes: vec![("nickname".into(), Value::Text("should-not-stick".into()))],
                     }],
                     // A child row references this one, so the FK aborts the tx.
                     deletes: vec![RowDelete {
+                        original: Vec::new(),
                         pk: vec![("id".into(), Value::Int(2))],
                     }],
                 },
@@ -1072,6 +1079,7 @@ both_engines!(
                     inserts: Vec::new(),
                     updates: Vec::new(),
                     deletes: vec![RowDelete {
+                        original: Vec::new(),
                         pk: vec![("id".into(), Value::Int(9_999))],
                     }],
                 },
@@ -1215,6 +1223,7 @@ both_engines!(
                         ],
                     }],
                     updates: vec![RowUpdate {
+                        original: Vec::new(),
                         pk: vec![("id".into(), Value::Int(1))],
                         changes: vec![("nickname".into(), Value::Text("Lovelace".into()))],
                     }],
@@ -1260,6 +1269,7 @@ both_engines!(
                         ],
                     }],
                     updates: vec![RowUpdate {
+                        original: Vec::new(),
                         pk: vec![("id".into(), Value::Int(2))],
                         changes: vec![("nickname".into(), Value::Text("should-not-stick".into()))],
                     }],
@@ -1958,5 +1968,89 @@ both_engines!(
             ["id", "body"]
         );
         assert!(columns[0].is_primary_key);
+    }
+);
+
+both_engines!(
+    original_values_guard_edits_and_deletes,
+    |fx: Fixture| async move {
+        use dbui_driver::{RowBatch, RowDelete, RowInsert, RowUpdate};
+        let table = fx.table("guarded");
+        let name = table.quoted(fx.driver());
+        fx.execute(&format!(
+            "CREATE TABLE {name} (team BIGINT, id BIGINT, note VARCHAR(64), PRIMARY KEY(team,id))"
+        ))
+        .await
+        .unwrap();
+        fx.execute(&format!(
+            "INSERT INTO {name} VALUES (1,7,NULL),(2,7,'Case')"
+        ))
+        .await
+        .unwrap();
+        let other = dbui_driver::connect(&config(fx.driver())).await.unwrap();
+        let key = |team| {
+            vec![
+                ("team".into(), Value::Int(team)),
+                ("id".into(), Value::Int(7)),
+            ]
+        };
+        let field = |v| vec![("note".into(), v)];
+        let change = |team, old| RowUpdate {
+            pk: key(team),
+            original: field(old),
+            changes: field(Value::Text("local".into())),
+        };
+        let mut batch = RowBatch {
+            inserts: vec![RowInsert { values: key(3) }],
+            updates: vec![
+                change(1, Value::Null),
+                change(2, Value::Text("Case".into())),
+            ],
+            deletes: vec![],
+        };
+        other
+            .execute(&format!("UPDATE {name} SET note = 'case' WHERE team=2"))
+            .await
+            .unwrap();
+        let err = fx.apply_changes(&table, &batch).await.unwrap_err();
+        assert!(matches!(err, DriverError::Conflict(_)), "{err}");
+        assert_eq!(fx.row_count(&table, "").await.unwrap(), 2);
+        assert_eq!(fx.row_count(&table, "note IS NULL").await.unwrap(), 1);
+        batch.updates.pop();
+        assert_eq!(fx.apply_changes(&table, &batch).await.unwrap(), 2);
+        let original = |team, v| {
+            let mut all = key(team);
+            all.extend(field(v));
+            all
+        };
+        let stale = RowBatch {
+            deletes: vec![RowDelete {
+                pk: key(2),
+                original: original(2, Value::Text("case".into())),
+            }],
+            ..Default::default()
+        };
+        other
+            .execute(&format!("UPDATE {name} SET note=NULL WHERE team=2"))
+            .await
+            .unwrap();
+        assert!(matches!(
+            fx.apply_changes(&table, &stale).await,
+            Err(DriverError::Conflict(_))
+        ));
+        assert_eq!(fx.row_count(&table, "").await.unwrap(), 3);
+        let current = RowBatch {
+            deletes: vec![RowDelete {
+                pk: key(2),
+                original: original(2, Value::Null),
+            }],
+            ..Default::default()
+        };
+        assert_eq!(fx.apply_changes(&table, &current).await.unwrap(), 1);
+        assert!(matches!(
+            fx.apply_changes(&table, &current).await,
+            Err(DriverError::Conflict(_))
+        ));
+        other.close().await;
     }
 );

@@ -320,10 +320,12 @@ async fn a_batch_commits_inserts_edits_and_deletions_together() {
                     ],
                 }],
                 updates: vec![RowUpdate {
+                    original: Vec::new(),
                     pk: vec![("id".into(), Value::Int(1))],
                     changes: vec![("nickname".into(), Value::Text("Lovelace".into()))],
                 }],
                 deletes: vec![RowDelete {
+                    original: Vec::new(),
                     pk: vec![("id".into(), Value::Int(5))],
                 }],
             },
@@ -361,6 +363,7 @@ async fn a_failing_statement_rolls_the_batch_back() {
                     ],
                 }],
                 updates: vec![RowUpdate {
+                    original: Vec::new(),
                     pk: vec![("id".into(), Value::Int(2))],
                     changes: vec![("nickname".into(), Value::Text("should-not-stick".into()))],
                 }],
@@ -632,6 +635,7 @@ async fn a_default_valued_column_is_omitted_by_the_insert_and_refused_by_the_upd
         .apply_changes(
             &table,
             &RowBatch::of_updates(vec![RowUpdate {
+                original: Vec::new(),
                 pk: vec![("id".into(), Value::Int(1))],
                 changes: vec![("body".into(), Value::Default)],
             }]),

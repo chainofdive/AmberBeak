@@ -24,6 +24,9 @@ pub enum DriverError {
     #[error("Could not read the database catalog: {0}")]
     Catalog(String),
 
+    #[error("Conflict · {0} · No changes saved")]
+    Conflict(String),
+
     #[error("The connection is closed")]
     Closed,
 

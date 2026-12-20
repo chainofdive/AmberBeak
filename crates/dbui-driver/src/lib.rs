@@ -7,6 +7,7 @@
 
 mod auth;
 pub use auth::sso_login;
+mod conflict;
 mod error;
 mod mysql;
 mod port;

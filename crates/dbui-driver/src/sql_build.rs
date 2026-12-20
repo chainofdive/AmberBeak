@@ -297,7 +297,7 @@ fn placeholder(driver: Driver, index: usize) -> String {
 /// operator that does not exist. The variants below are the ones this crate
 /// carries as strings but the server stores as something else, so the cast is
 /// what puts them back. MySQL coerces on its own and needs none of this.
-fn typed_placeholder(driver: Driver, index: usize, value: &Value) -> String {
+pub(crate) fn typed_placeholder(driver: Driver, index: usize, value: &Value) -> String {
     let placeholder = placeholder(driver, index);
     if driver != Driver::Postgres {
         return placeholder;

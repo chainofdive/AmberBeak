@@ -148,6 +148,17 @@ impl DbUi {
                 .child(save),
         );
 
+        if let Some(WorkspaceTab::Table {
+            conflict: Some(message),
+            ..
+        }) = self.tabs.active()
+        {
+            bubble=bubble.child(div().px_3().pb_2().text_color(theme.danger)
+                .child(SharedString::from(format!("Conflict · {message}")))
+                .child(div().text_size(metrics::text_size_small()).text_color(theme.text_muted)
+                    .child("Nothing was saved. Copy your edits before discarding and reloading.")));
+        }
+
         if expanded {
             let mut rows: Vec<AnyElement> = Vec::new();
             for label in &inserts {
