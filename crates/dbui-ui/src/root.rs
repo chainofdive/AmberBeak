@@ -2043,6 +2043,10 @@ impl DbUi {
         let run = self.next_run;
         self.next_run += 1;
         let load_key = (Some(connection), tab_id);
+        // A new page or filter invalidates an exact count still in progress.
+        if let Some((_, count)) = self.running.remove(&load_key) {
+            count.stop();
+        }
         // The load this one replaces -- a page turned twice, or a tab brought
         // back to the front before its first load came in -- would only be
         // thrown away as stale when it landed. Stopped instead: on a big
@@ -7063,20 +7067,118 @@ fn h_offset_for(start: f32, width: f32, viewport: f32, scrolled: f32) -> Option<
 }
 
 fn table_summary(contents: &dbui_app::TableContents) -> String {
-    let shown = contents.rows.rows.len();
-    let base = match contents.total_rows {
-        Some(total) => format!(
-            "Rows {}–{} of {}",
-            contents.page.offset + 1,
-            contents.page.offset + shown as u64,
-            total
-        ),
-        None => format!("{shown} rows"),
-    };
-    if contents.where_clause.trim().is_empty() {
-        base
+    row_range_summary(
+        contents.page,
+        contents.rows.rows.len(),
+        contents.total_rows,
+        &contents.where_clause,
+    )
+}
+
+fn row_range_summary(page: Page, shown: usize, total: Option<i64>, filter: &str) -> String {
+    let mut label = if shown == 0 {
+        "0 rows".to_owned()
     } else {
-        format!("{base} · filtered")
+        format!("Rows {}–{}", page.offset + 1, page.offset + shown as u64)
+    };
+    if let Some(total) = total.filter(|&n| n > 0) {
+        label.push_str(&format!(" of {total}"));
+    }
+    if !filter.trim().is_empty() {
+        label.push_str(" · filtered");
+    }
+    label
+}
+
+impl DbUi {
+    pub(crate) fn count_rows(&mut self, cx: &mut Context<Self>) {
+        let (Some(driver), Some(connection), Some(tab)) = (
+            self.workspace.active_driver(),
+            self.workspace.active_id(),
+            self.tabs.active(),
+        ) else {
+            return;
+        };
+        let Some(ResultSource::Table {
+            table,
+            where_clause,
+            total_rows: None,
+            ..
+        }) = tab.result().map(|v| &v.source)
+        else {
+            return;
+        };
+        let (id, seq) = (tab.id(), tab.load_seq());
+        let key = (Some(connection), id);
+        if self.running.contains_key(&key) || self.table_loads.contains_key(&key) {
+            return;
+        }
+        let timeout = self
+            .workspace
+            .active()
+            .map(|e| e.config.query_timeout_secs)
+            .filter(|t| *t != 0)
+            .map(|t| std::time::Duration::from_secs(t.into()));
+        let (handle, stop) = commands::stop_signal(timeout);
+        let task = commands::count_table(
+            &self.runtime,
+            driver,
+            table.clone(),
+            where_clause.clone(),
+            stop,
+        );
+        let run = self.next_run;
+        self.next_run += 1;
+        self.running.insert(key, (run, handle));
+        self.loads_in_flight += 1;
+        self.status = Status::busy("Counting matching rows…");
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                if this.abandoned.remove(&run) {
+                    return;
+                }
+                let held = this.running.get(&key).is_some_and(|(id, _)| *id == run);
+                if held {
+                    this.running.remove(&key);
+                }
+                this.finish_tab_load(connection, id, seq, |this, current, active| {
+                    if !current || !held {
+                        return;
+                    }
+                    match result {
+                        Some(Ok(n)) => {
+                            if let Some(view) =
+                                this.tabs.get_mut(id).and_then(WorkspaceTab::result_mut)
+                            {
+                                if let ResultSource::Table {
+                                    total_rows,
+                                    page,
+                                    where_clause,
+                                    ..
+                                } = &mut view.source
+                                {
+                                    *total_rows = Some(n);
+                                    view.summary = row_range_summary(
+                                        *page,
+                                        view.set.rows.len(),
+                                        Some(n),
+                                        where_clause,
+                                    );
+                                }
+                            }
+                        }
+                        Some(Err(e)) if active => this.status = Status::error(e.to_string()),
+                        None if active => this.status = Status::error("The count stopped"),
+                        _ => {}
+                    }
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 }
 

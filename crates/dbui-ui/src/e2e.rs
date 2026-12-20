@@ -3611,7 +3611,7 @@ fn stop_ends_a_runaway_query(cx: &mut TestAppContext) {
     view.update(cx, |view, cx| {
         view.put_sql_in_editor(
             "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) \
-             SELECT count(*) FROM (SELECT i FROM n LIMIT 5000000000)",
+             SELECT count(*) FROM (SELECT i FROM n WHERE i > 5000000000)",
             cx,
         );
         view.run_query(cx);
@@ -7142,14 +7142,14 @@ fn closing_a_loading_tab_does_not_leave_the_footer_loading(cx: &mut TestAppConte
         .unwrap()
         .block_on(driver.execute(
             "CREATE VIEW endless AS WITH RECURSIVE n(i) AS \
-             (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i FROM n LIMIT 5000000000",
+             (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i FROM n WHERE i > 5000000000",
         ))
         .expect("create the view");
 
     view.update(cx, |view, cx| {
         view.open_table_tab(TableRef::new("main", "endless"), cx);
     });
-    // Long enough for the load to be out on the endless count.
+    // The first qualifying row itself now takes long enough to cancel.
     std::thread::sleep(std::time::Duration::from_millis(200));
     cx.run_until_parked();
     view.update(cx, |view, cx| {
@@ -7187,7 +7187,7 @@ fn a_replaced_load_does_not_keep_the_footer_loading(cx: &mut TestAppContext) {
         .unwrap()
         .block_on(driver.execute(
             "CREATE VIEW endless AS WITH RECURSIVE n(i) AS \
-             (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i FROM n LIMIT 5000000000",
+             (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i FROM n WHERE i > 5000000000",
         ))
         .expect("create the view");
 
@@ -11562,5 +11562,29 @@ fn ime_sidebar_search_retains_focus_when_confirmed(cx: &mut TestAppContext) {
     view.update(cx, |ui, _| {
         assert_eq!(ui.focus, Focus::SidebarSearch);
         assert_eq!(ui.sidebar_filter.text(), "주문");
+    });
+}
+
+#[gpui::test]
+fn exact_count_is_opt_in_and_does_not_replace_the_loaded_page(cx: &mut TestAppContext) {
+    let (view, cx, _db) = open_connected(cx, "deferred-count");
+    view.update(cx, |ui, cx| {
+        ui.open_table_tab(TableRef::new("main", "members"), cx)
+    });
+    settle_loaded(&view, cx);
+    view.update(cx, |ui, cx| ui.set_page_size(1, cx));
+    settle_loaded(&view, cx);
+    view.update(cx, |ui, cx| {
+        let result = ui.tabs.active().unwrap().result().unwrap();
+        assert_eq!(result.set.rows.len(), 1);
+        assert!(result.set.truncated);
+        assert_eq!(ui.page_position(), None);
+        ui.count_rows(cx);
+        assert!(ui.active_run_is_stoppable());
+    });
+    settle_loaded(&view, cx);
+    view.update(cx, |ui, _| {
+        assert_eq!(ui.page_position(), Some((1, 2)));
+        assert_eq!(grid_column(ui, 1), ["Ada"]);
     });
 }

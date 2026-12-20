@@ -37,7 +37,7 @@ pub fn refresh_catalog(
     runtime.spawn(async move { driver.catalog().await })
 }
 
-/// A page of a table's rows, plus its columns and total size.
+/// A page and its columns. Only report a total when the page proves it.
 ///
 /// The columns are read *first*, because their primary key is what the page is
 /// ordered by. An unordered `LIMIT`/`OFFSET` is not pagination: the engine may
@@ -45,7 +45,7 @@ pub fn refresh_catalog(
 /// while another never appears at all.
 ///
 /// `stop` ends it early -- the tab it was loading into has closed -- at
-/// whichever of the three reads it had reached, on the server as well.
+/// whichever of the two reads it had reached, on the server as well.
 pub fn open_table(
     runtime: &DbRuntime,
     driver: Arc<dyn DatabaseDriver>,
@@ -59,9 +59,7 @@ pub fn open_table(
         let driver = driver.as_ref();
         let label = table.qualified();
 
-        // The two that are allowed to fail without failing the load -- a
-        // table with no readable columns still has rows, a count that errors
-        // still leaves a page -- are still not allowed to swallow a stop.
+        // A metadata failure must not hide rows, but a stop still wins.
         let token = QueryToken::new();
         let columns =
             match until_stopped(driver, &label, &token, driver.columns(&table), &mut stop).await {
@@ -80,18 +78,15 @@ pub fn open_table(
         )
         .await?;
 
-        let token = QueryToken::new();
-        let total_rows = match until_stopped(
-            driver,
-            &label,
-            &token,
-            driver.row_count_tracked(&table, &where_clause, &token),
-            &mut stop,
-        )
-        .await
-        {
-            Err(error @ DriverError::Cancelled { .. }) => return Err(error),
-            count => count.ok(),
+        // A lookahead row already tells us whether Next should be enabled.
+        // Never block the page on a COUNT(*) scan. An empty page at a
+        // positive offset only provides an upper bound after a concurrent delete.
+        let total_rows = if !rows.truncated && (page.offset == 0 || !rows.rows.is_empty()) {
+            page.offset
+                .checked_add(rows.rows.len() as u64)
+                .and_then(|total| i64::try_from(total).ok())
+        } else {
+            None
         };
 
         Ok(TableContents {
@@ -106,6 +101,27 @@ pub fn open_table(
     })
 }
 
+/// Explicit exact count, separately cancellable from the page it describes.
+pub fn count_table(
+    runtime: &DbRuntime,
+    driver: Arc<dyn DatabaseDriver>,
+    table: TableRef,
+    where_clause: String,
+    mut stop: Stop,
+) -> Task<Outcome<i64>> {
+    runtime.spawn(async move {
+        let token = QueryToken::new();
+        until_stopped(
+            driver.as_ref(),
+            &table.qualified(),
+            &token,
+            driver.row_count_tracked(&table, &where_clause, &token),
+            &mut stop,
+        )
+        .await
+    })
+}
+
 /// Where an export's rows go, a page at a time.
 ///
 /// The app layer reads; the UI decides what the file looks like. Errors are
@@ -115,17 +131,9 @@ pub trait PageSink: Send + 'static {
     fn finish(&mut self) -> Result<(), String>;
 }
 
-/// How many rows an export reads per round trip: enough that the round trips
-/// are not the cost, few enough that a wide table's page is not the problem.
-const EXPORT_PAGE: u32 = 5_000;
-
-/// Read every row of `table` that `where_clause` matches, in `sort` order,
-/// and hand them to `sink` as they arrive. Resolves to how many were read.
-///
-/// Paged by the same ordering the grid uses -- the sort, then the key -- so no
-/// row is read twice or skipped between pages. A table with neither key nor
-/// sort has no order that holds still between reads, so it is read in one go
-/// instead: slower to start, but it is every row exactly once.
+/// Stream a single SELECT, preserving the grid order and filter. An OFFSET
+/// loop is unstable during concurrent changes and an unbounded fetch would
+/// keep the entire result of a keyless table in memory.
 pub fn export_table(
     runtime: &DbRuntime,
     driver: Arc<dyn DatabaseDriver>,
@@ -138,36 +146,18 @@ pub fn export_table(
         let columns = driver.columns(&table).await.unwrap_or_default();
         let keys = key_columns(&columns);
         let order = dbui_domain::order_for(sort.as_ref(), &keys);
-        let stable = sort.is_some() || !keys.is_empty();
-        let limit = if stable { EXPORT_PAGE } else { u32::MAX - 1 };
-
-        let mut offset = 0u64;
-        let mut read = 0u64;
-        loop {
-            let set = driver
-                .table_rows(&table, Page { limit, offset }, &where_clause, &order)
-                .await
-                .map_err(|error| error.to_string())?;
-            let count = set.rows.len() as u64;
-            let more = set.truncated;
-            sink.page(
-                &set.columns,
-                set.rows.into_iter().map(|row| row.0).collect(),
-            )?;
-            read += count;
-            offset += count;
-            if !more || count == 0 {
-                break;
-            }
-        }
+        let read = driver
+            .stream_table(&table, &where_clause, &order, &mut |columns, rows| {
+                sink.page(columns, rows)
+            })
+            .await
+            .map_err(|e| e.to_string())?;
         sink.finish()?;
         Ok(read)
     })
 }
 
-/// Run `sql` again and write every row it returns through `sink`, a page at
-/// a time -- for a result the editor cut off at its row cap. The editor
-/// shows ten thousand rows; a file can hold them all.
+/// One explicit execution straight to a file, independent of grid export.
 pub fn export_query(
     runtime: &DbRuntime,
     driver: Arc<dyn DatabaseDriver>,
@@ -755,10 +745,10 @@ mod tests {
             .expect("the connection is free");
     }
 
-    /// A page load whose tab closes is stopped, not left to run: here the
-    /// count over an endless view, which would otherwise never come back.
+    /// An endless view must yield its first page immediately. The expensive
+    /// exact count is opt-in, and can be stopped without losing that page.
     #[tokio::test(flavor = "multi_thread")]
-    async fn stop_ends_a_table_load_as_cancelled() {
+    async fn a_page_does_not_wait_for_an_endless_count() {
         let runtime = DbRuntime::new().expect("runtime");
         let (_file, driver) = sqlite("load").await;
         driver
@@ -780,14 +770,31 @@ mod tests {
             None,
             stop,
         );
+        let contents = tokio::time::timeout(Duration::from_secs(3), load)
+            .await
+            .expect("the page did not wait for count")
+            .expect("task")
+            .expect("page");
+        assert_eq!(contents.rows.rows.len(), 10);
+        assert!(contents.rows.truncated);
+        assert_eq!(contents.total_rows, None);
+        drop(handle);
+        let (handle, stop) = stop_signal(None);
+        let counting = count_table(
+            &runtime,
+            driver.clone(),
+            contents.table,
+            String::new(),
+            stop,
+        );
         tokio::time::sleep(Duration::from_millis(200)).await;
         handle.stop();
-        let result = load.await.expect("the load answers");
+        let result = counting.await.expect("the count answers");
 
         assert!(
             matches!(result, Err(DriverError::Cancelled { .. })),
             "{:?}",
-            result.map(|contents| contents.total_rows)
+            result
         );
         assert!(started.elapsed() < Duration::from_secs(5));
         driver
@@ -876,7 +883,7 @@ mod tests {
         let (read, ids, pages, finished) = export_all(driver, "t").await;
         assert_eq!(read, 12_345);
         assert_eq!(ids, (1..=12_345).collect::<Vec<i64>>());
-        assert_eq!(pages, 3, "5000 + 5000 + 2345");
+        assert_eq!(pages, 13, "bounded pages of 1000 rows");
         assert!(finished);
     }
 
@@ -896,7 +903,7 @@ mod tests {
 
         let (read, mut ids, pages, _) = export_all(driver, "t").await;
         assert_eq!(read, 7_000);
-        assert_eq!(pages, 1);
+        assert_eq!(pages, 7, "one query must still stream bounded pages");
         ids.sort_unstable();
         assert_eq!(ids, (1..=7_000).collect::<Vec<i64>>());
     }

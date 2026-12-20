@@ -55,6 +55,23 @@ pub trait DatabaseDriver: Send + Sync {
         Ok(None)
     }
 
+    async fn stream_table(
+        &self,
+        table: &TableRef,
+        filter: &str,
+        order: &[SortKey],
+        sink: &mut crate::stream::RowSink<'_>,
+    ) -> Result<u64> {
+        let driver = self.driver();
+        let sql = format!(
+            "SELECT * FROM {}{}{}",
+            table.quoted(driver),
+            crate::sql_build::where_clause(filter).sql,
+            crate::sql_build::order_by(driver, order)
+        );
+        self.stream_query(&sql, sink).await
+    }
+
     /// Run a query and hand every row it returns to `sink`, a page at a time
     /// -- no row cap, and never more than a page in memory. For exporting a
     /// result bigger than the editor keeps. Not on the editor's session: an

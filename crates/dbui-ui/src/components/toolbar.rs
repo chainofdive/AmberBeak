@@ -84,7 +84,7 @@ impl DbUi {
                             .map(|total| {
                                 tab_page.offset + u64::from(tab_page.limit) >= total.max(0) as u64
                             })
-                            .unwrap_or(false),
+                            .unwrap_or_else(|| result.as_ref().is_some_and(|v| !v.set.truncated)),
                     ),
                     Some(_) => (page.offset == 0, false),
                     None => (true, true),

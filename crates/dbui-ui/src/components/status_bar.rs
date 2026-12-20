@@ -15,6 +15,17 @@ use gpui::{div, prelude::*, AnyElement, Context, Rgba, SharedString};
 impl DbUi {
     pub(crate) fn render_status_bar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let position = self.page_position();
+        let can_count = matches!(
+            self.tabs
+                .active()
+                .and_then(|tab| tab.result())
+                .map(|view| &view.source),
+            Some(ResultSource::Table {
+                total_rows: None,
+                ..
+            })
+        );
+        let counting = can_count && self.active_run_is_stoppable();
         let paging = self.paging_state();
         let chrome = self.chrome_theme();
         let theme = &chrome;
@@ -115,6 +126,25 @@ impl DbUi {
                     .child(text)
             }))
             .children(summary.map(|text| div().text_color(theme.text_muted).child(text)))
+            .when(can_count, |bar| {
+                bar.child(
+                    div()
+                        .id("exact-count")
+                        .cursor_pointer()
+                        .text_color(theme.accent)
+                        .hover(|item| item.bg(theme.hover))
+                        .rounded_md()
+                        .px_1()
+                        .child(if counting { "Stop count" } else { "Count rows" })
+                        .on_click(cx.listener(move |ui, _, _, cx| {
+                            if counting {
+                                ui.stop_query(cx);
+                            } else {
+                                ui.count_rows(cx);
+                            }
+                        })),
+                )
+            })
             .children(position.map(|(page, pages)| {
                 div()
                     .text_color(theme.text_muted)
@@ -174,7 +204,7 @@ impl DbUi {
         };
         let at_end = total_rows
             .map(|total| page.offset + u64::from(page.limit) >= total.max(0) as u64)
-            .unwrap_or(false);
+            .unwrap_or(!view.set.truncated);
         Some((page.offset == 0, at_end))
     }
 
