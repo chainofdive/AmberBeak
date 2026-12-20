@@ -2507,12 +2507,22 @@ impl DbUi {
         if self.ask_for_params(&statements, true, cx) {
             return;
         }
+        self.dispatch_plans(&statements, cx);
+    }
+
+    pub(crate) fn dispatch_plans(&mut self, statements: &[String], cx: &mut Context<Self>) {
         let driver = self.sql_dialect();
-        let explained = statements
+        match statements
             .iter()
             .map(|sql| dbui_app::plan::explain_sql(driver, sql))
-            .collect();
-        self.dispatch_statements(explained, cx);
+            .collect::<Result<Vec<_>, _>>()
+        {
+            Ok(explained) => self.dispatch_statements(explained, cx),
+            Err(message) => {
+                self.status = Status::error(message);
+                cx.notify();
+            }
+        }
     }
 
     /// Keep the result on screen in a tab of its own, to compare the next

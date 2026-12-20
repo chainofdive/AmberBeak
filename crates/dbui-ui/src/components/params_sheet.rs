@@ -83,15 +83,12 @@ impl DbUi {
             .statements
             .iter()
             .map(|sql| params::substitute(dialect, sql, |name| values.get(name).cloned()))
-            .map(|sql| {
-                if sheet.explain {
-                    dbui_app::plan::explain_sql(dialect, &sql)
-                } else {
-                    sql
-                }
-            })
             .collect();
-        self.dispatch_statements(filled, cx);
+        if sheet.explain {
+            self.dispatch_plans(&filled, cx);
+        } else {
+            self.dispatch_statements(filled, cx);
+        }
     }
 
     pub(crate) fn close_param_sheet(&mut self, cx: &mut Context<Self>) {

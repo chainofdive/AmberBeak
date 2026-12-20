@@ -110,24 +110,30 @@ impl Plan {
 /// The statement that asks `driver` for a plan of `sql`, in the form
 /// [`Plan::from_result`] reads best. Never runs `sql`: no `ANALYZE`.
 ///
-/// Returned unchanged when it already is an `EXPLAIN`, so the command can be
-/// pressed on one the user wrote themselves.
-pub fn explain_sql(driver: Driver, sql: &str) -> String {
+/// Refuse pre-wrapped execution plans with ANALYZE options. Running such
+/// SQL is an explicit editor operation, separate from the plan command.
+pub fn explain_sql(driver: Driver, sql: &str) -> Result<String, &'static str> {
     let sql = sql.trim().trim_end_matches(';').trim();
+    if dbui_domain::split_statements_for(driver, sql).len() != 1 {
+        return Err("Select one complete statement to explain.");
+    }
     let first = sql
-        .split_whitespace()
+        .split(|c: char| !c.is_ascii_alphabetic())
         .next()
         .unwrap_or_default()
         .to_ascii_uppercase();
-    if first == "EXPLAIN" || first == "DESCRIBE" || first == "DESC" {
-        return sql.to_string();
+    if matches!(first.as_str(), "EXPLAIN" | "DESCRIBE" | "DESC") {
+        let upper = sql.to_ascii_uppercase();
+        if upper.contains("ANALYZE") || upper.contains("ANALYSE") || sql.contains("/*!") {
+            return Err("EXPLAIN ANALYZE can execute the query. Select just the underlying SQL to preview its plan.");
+        }
+        return Ok(sql.to_string());
     }
-    match driver {
+    Ok(match driver {
         Driver::Postgres => format!("EXPLAIN (FORMAT JSON) {sql}"),
-        // JSON rather than TREE: MariaDB has no TREE, and both have JSON.
         Driver::MySql => format!("EXPLAIN FORMAT=JSON {sql}"),
         Driver::Sqlite => format!("EXPLAIN QUERY PLAN {sql}"),
-    }
+    })
 }
 
 fn cell_text(value: &Value) -> Option<&str> {
@@ -694,21 +700,26 @@ mod tests {
     #[test]
     fn explaining_asks_each_engine_its_own_way_and_never_analyzes() {
         assert_eq!(
-            explain_sql(Driver::Postgres, "SELECT 1;"),
+            explain_sql(Driver::Postgres, "SELECT 1;").unwrap(),
             "EXPLAIN (FORMAT JSON) SELECT 1"
         );
         assert_eq!(
-            explain_sql(Driver::MySql, "SELECT 1"),
+            explain_sql(Driver::MySql, "SELECT 1").unwrap(),
             "EXPLAIN FORMAT=JSON SELECT 1"
         );
         assert_eq!(
-            explain_sql(Driver::Sqlite, "SELECT 1"),
+            explain_sql(Driver::Sqlite, "SELECT 1").unwrap(),
             "EXPLAIN QUERY PLAN SELECT 1"
         );
-        assert_eq!(
-            explain_sql(Driver::Postgres, "explain analyze select 1"),
+        for sql in [
             "explain analyze select 1",
-            "one the user wrote is theirs"
-        );
+            "EXPLAIN(analyse true) DELETE FROM members",
+            "EXPLAIN /* wait */ (analyze, buffers) DELETE FROM members",
+            "SELECT 1;DELETE FROM members",
+        ] {
+            assert!(explain_sql(Driver::Postgres, sql).is_err());
+        }
+        assert!(explain_sql(Driver::MySql, "EXPLAIN ANALYZE SELECT 1").is_err());
+        assert!(explain_sql(Driver::MySql, "SELECT 'analyze'").is_ok());
     }
 }

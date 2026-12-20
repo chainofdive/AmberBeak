@@ -45,7 +45,7 @@ async fn plan_of(config: &ConnectionConfig, setup: &[&str], sql: &str) -> Plan {
             .await
             .unwrap_or_else(|error| panic!("{error}\n{statement}"));
     }
-    let explained = explain_sql(config.driver, sql);
+    let explained = explain_sql(config.driver, sql).unwrap();
     let result = db
         .execute(&explained)
         .await
