@@ -349,7 +349,7 @@ both_engines!(
         let other = dbui_driver::connect(&config(fx.driver()))
             .await
             .expect("second connection");
-        let marker = format!("dbui_cancel_{}", fx.schema().len());
+        let marker = format!("dbui_cancel_{}", std::process::id());
         let sleep = match fx.driver() {
             Driver::Postgres => format!("SELECT pg_sleep(30) AS {marker}"),
             _ => format!("SELECT SLEEP(30) AS {marker}"),
@@ -367,7 +367,10 @@ both_engines!(
                 sessions.iter().any(|s| s.is_self),
                 "our own connection is marked"
             );
-            if let Some(session) = sessions.iter().find(|s| s.query.contains(&marker)) {
+            if let Some(session) = sessions
+                .iter()
+                .find(|s| !s.is_idle() && s.query.contains(&marker))
+            {
                 found = Some(session.clone());
                 break;
             }
@@ -800,7 +803,9 @@ both_engines!(
         // `TableRef::quoted` exists to hold.
         let nasty = match fx.driver() {
             Driver::Postgres | Driver::Sqlite => "we\"ird; DROP TABLE people; --",
-            Driver::MySql => "we`ird; DROP TABLE people; --",
+            // Windows MySQL stores table names in lowercase by default.
+            // Keep the round trip exact even with lower_case_table_names=1.
+            Driver::MySql => "we`ird; drop table people; --",
         };
         let table = fx.table(nasty);
         let quoted = table.quoted(fx.driver());
