@@ -4,6 +4,8 @@ Run tests against isolated PostgreSQL and MySQL instances as described in the [R
 
 ## macOS developer builds
 
+Use Python 3.9 or newer for the notices generator. The build includes the project's MIT license, the font license and `ThirdPartyNotices.txt` generated from locked Cargo dependencies. See [upstream license files](packaging/licenses/README.md) for additional source notices.
+
 1. Run `make bundle` to build for the current CPU. This installs no certificates and leaves the application in `build/DuckDB.app`. The default signature is ad hoc. Keychain access may require approval again after a rebuild.
 2. Run `make verify` to check the property list, identity and signature. Launch with `open build/DuckDB.app`.
 3. Run `make zip-app` for a local archive and SHA-256 checksum. The command never publishes or uploads anything.

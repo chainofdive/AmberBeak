@@ -46,6 +46,7 @@ else
 endif
 	cp LICENSE "$(RES)/"
 	cp crates/dbui-ui/assets/fonts/OFL.txt "$(RES)/GeistMono-OFL.txt"
+	python3 packaging/notices.py >"$(RES)/ThirdPartyNotices.txt"
 	codesign --force --options runtime --identifier "$(BUNDLE_ID)" --sign "$(SIGN_ID)" "$(APP)"
 	$(MAKE) verify
 
@@ -54,6 +55,8 @@ verify:
 	test "$$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$(APP)/Contents/Info.plist")" = "$(BUNDLE_ID)"
 	codesign --verify --strict --verbose=2 "$(APP)"
 	test -x "$(BIN)"
+	test -s "$(RES)/ThirdPartyNotices.txt"
+	test -s "$(RES)/GeistMono-OFL.txt"
 
 zip-app: bundle
 	ditto -c -k --keepParent "$(APP)" "$(ZIP)"

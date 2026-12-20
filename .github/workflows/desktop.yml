@@ -44,6 +44,14 @@ jobs:
           cargo fmt --all -- --check
       - name: Build native executable
         run: cargo build --locked -p duckdb-desktop
+      - name: Check Mac notices and measurement tools
+        if: runner.os == 'macOS'
+        run: |
+          python3 packaging/notices.py > "$RUNNER_TEMP/ThirdPartyNotices.txt"
+          grep -q "option-ext " "$RUNNER_TEMP/ThirdPartyNotices.txt"
+          python3 -m py_compile scripts/bench-macos.py scripts/bench-csv.py
+          bash -n scripts/bench-grid.sh
+          cargo check --locked -p duckdb-desktop --features dbui-ui/startup-probe
       - name: Linux test servers
         if: runner.os == 'Linux'
         run: |
