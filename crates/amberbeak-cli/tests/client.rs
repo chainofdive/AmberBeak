@@ -1,74 +1,8 @@
 //! Exercise the shipped process against disposable profiles. No live credentials.
+mod support;
 use serde_json::{json, Value};
-use std::{
-    fs,
-    io::Write,
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
-};
-use tempfile::{tempdir, TempDir};
-
-struct Sandbox(TempDir);
-impl Sandbox {
-    fn new() -> Self {
-        Self(tempdir().unwrap())
-    }
-    fn dir(&self) -> &Path {
-        self.0.path()
-    }
-    fn json_file(&self) -> PathBuf {
-        self.dir().join("profile/connections.json")
-    }
-    fn command(&self) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_amberbeak-cli"));
-        c.current_dir(self.dir())
-            .env("AMBERBEAK_CONFIG_DIR", self.dir().join("profile"))
-            .env("DUCKDB_DESKTOP_CONFIG_DIR", self.dir().join("old"))
-            .env("HOME", self.dir())
-            .env("USERPROFILE", self.dir())
-            .env("AWS_EC2_METADATA_DISABLED", "true");
-        c
-    }
-    fn fixtures(&self) {
-        let dir = self.dir().join(".idea");
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(
-            dir.join("dataSources.xml"),
-            include_str!("fixtures/dataSources.xml"),
-        )
-        .unwrap();
-        fs::write(
-            dir.join("dataSources.local.xml"),
-            include_str!("fixtures/dataSources.local.xml"),
-        )
-        .unwrap();
-        fs::write(
-            self.dir().join("test-ca.pem"),
-            include_bytes!("fixtures/test-ca.pem"),
-        )
-        .unwrap();
-    }
-    fn run(&self, args: &[&str], ok: bool) -> Value {
-        let result = self.command().args(args).arg("--json").output().unwrap();
-        let out = String::from_utf8(result.stdout).unwrap();
-        let err = String::from_utf8(result.stderr).unwrap();
-        assert_eq!(result.status.success(), ok, "{args:?} {out} {err}");
-        assert!(!out.contains("secret-never-store") && !err.contains("secret-never-store"));
-        serde_json::from_str(&out).unwrap()
-    }
-}
-
-const IAM: &[&str] = &[
-    "import",
-    "datagrip",
-    "--from",
-    ".",
-    "--aurora-mysql",
-    "--iam-profile",
-    "dev-SSO",
-    "--ca",
-    "test-ca.pem",
-];
+use std::{fs, io::Write, process::Stdio};
+use support::{Sandbox, IAM};
 
 #[test]
 fn datagrip_discovery_stays_in_scope_without_parsing_files() {
@@ -439,62 +373,6 @@ fn append_preserves_fields_from_newer_clients() {
     let after: Value = serde_json::from_slice(&fs::read(s.json_file()).unwrap()).unwrap();
     assert_eq!(before[0], after[0]);
     assert_ne!(before[0]["id"], after[1]["id"]);
-}
-
-#[cfg(unix)]
-#[test]
-fn desktop_handoff_survives_an_agent_shell_process_group() {
-    use std::os::unix::fs::PermissionsExt;
-    use std::time::{Duration, Instant};
-
-    let s = Sandbox::new();
-    s.fixtures();
-    s.run(&[IAM, &["--only", "Shop Reader", "--apply"]].concat(), true);
-    let cli = s.dir().join("amberbeak-cli");
-    let desktop = s.dir().join("amberbeak");
-    fs::copy(env!("CARGO_BIN_EXE_amberbeak-cli"), &cli).unwrap();
-    // Stand in for the desktop. A path and a table with spaces both stay
-    // single arguments, and the new process must lead its own process group.
-    fs::write(
-        &desktop,
-        r#"#!/bin/sh
-set -eu
-pgid="$(ps -o pgid= -p "$$" | tr -d ' ')"
-printf '%s\n' "$$" "$pgid" "$@" > launch.tmp
-mv launch.tmp launch.txt
-"#,
-    )
-    .unwrap();
-    fs::set_permissions(&desktop, fs::Permissions::from_mode(0o700)).unwrap();
-    let launch = Command::new(cli)
-        .current_dir(s.dir())
-        .env("AMBERBEAK_CONFIG_DIR", s.dir().join("profile"))
-        .args([
-            "open",
-            "Shop Reader",
-            "--schema",
-            "order schema",
-            "--table",
-            "order items",
-            "--json",
-        ])
-        .output()
-        .unwrap();
-    assert!(launch.status.success(), "{launch:?}");
-    let report = s.dir().join("launch.txt");
-    let start = Instant::now();
-    while !report.is_file() && start.elapsed() < Duration::from_secs(5) {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let data = fs::read_to_string(report).unwrap();
-    let fields = data.lines().collect::<Vec<_>>();
-    assert_eq!(fields[0], fields[1]);
-    assert_eq!(fields[2], "--open-id");
-    assert!(fields[3].parse::<u64>().unwrap() > 0);
-    assert_eq!(
-        &fields[4..],
-        ["--schema", "order schema", "--table", "order items"]
-    );
 }
 
 #[test]

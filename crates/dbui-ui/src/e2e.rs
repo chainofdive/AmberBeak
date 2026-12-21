@@ -8903,6 +8903,24 @@ fn a_group_guard_refuses_the_commit_and_stays_up(cx: &mut TestAppContext) {
     });
 }
 
+/// Send the real save shortcut without running the executor to completion.
+/// Both tests need to put a newer message on screen while the commit is
+/// pending, even when SQLite completes immediately on the other thread.
+fn save_before_reply(view: &Entity<DbUi>, cx: &mut VisualTestContext, message: Status) {
+    cx.update(|window, app| {
+        window.dispatch_keystroke(gpui::Keystroke::parse("secondary-s").unwrap(), app);
+        view.update(app, |view, cx| {
+            assert!(view.close_guard.is_none(), "save should answer the guard");
+            assert!(
+                matches!(view.status, Status::Busy(_)),
+                "the commit is in flight"
+            );
+            view.status = message;
+            cx.notify();
+        });
+    });
+}
+
 /// A commit sent from under the guard is in the air while the user goes on
 /// working in front of it, so it answers back only while its own
 /// "Committing…" line is still the one showing. Whatever they have been told
@@ -8930,13 +8948,7 @@ fn a_late_commit_does_not_write_over_what_the_user_was_told(cx: &mut TestAppCont
         assert!(view.close_guard.is_some(), "it asked");
     });
 
-    cx.simulate_keystrokes("secondary-s");
-
-    // The tab in front says something of its own while the commit is away.
-    view.update(cx, |view, cx| {
-        view.status = Status::error("something else entirely");
-        cx.notify();
-    });
+    save_before_reply(&view, cx, Status::error("something else entirely"));
     settle(&view, cx, |view| {
         view.tabs.items[0].pending_change_count() == 0
     });
@@ -8987,13 +8999,7 @@ fn a_guarded_commit_that_rolls_back_says_so_from_behind(cx: &mut TestAppContext)
     // same file, so the commit reaches the engine and comes back refused.
     read_back(&path, "DROP TABLE members");
 
-    cx.simulate_keystrokes("secondary-s");
-
-    // And the tab in front says something of its own while it is away.
-    view.update(cx, |view, cx| {
-        view.status = Status::info("still browsing");
-        cx.notify();
-    });
+    save_before_reply(&view, cx, Status::info("still browsing"));
     settle(&view, cx, |view| matches!(view.status, Status::Error(_)));
 
     view.update(cx, |view, _| {
