@@ -16,10 +16,10 @@ from pathlib import Path
 
 
 def sample(binary):
-    with tempfile.TemporaryDirectory(prefix="duckdb-startup-") as scratch:
-        env = dict(os.environ, DUCKDB_DESKTOP_CONFIG_DIR=scratch,
-                   DUCKDB_STARTUP_PROBE="1")
-        env.pop("DUCKDB_GRID_PROBE", None)
+    with tempfile.TemporaryDirectory(prefix="amberbeak-startup-") as scratch:
+        env = dict(os.environ, AMBERBEAK_CONFIG_DIR=scratch,
+                   AMBERBEAK_STARTUP_PROBE="1")
+        env.pop("AMBERBEAK_GRID_PROBE", None)
         before = time.perf_counter()
         with subprocess.Popen([binary], stderr=subprocess.PIPE, env=env, bufsize=0) as process:
             try:
@@ -29,7 +29,7 @@ def sample(binary):
                         line = process.stderr.readline()
                         if not line:
                             raise RuntimeError("probe closed before drawing")
-                        if line.strip() == b"DUCKDB_FRAME_READY":
+                        if line.strip() == b"AMBERBEAK_FRAME_READY":
                             break
                     else:
                         raise RuntimeError("no frame, check the startup-probe feature")

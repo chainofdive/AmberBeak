@@ -4,11 +4,11 @@ The executable and four libraries form a five-crate workspace. Each arrow
 is a direct dependency declared in Cargo.toml.
 
 ```
-duckdb-desktop → dbui-ui → dbui-app → dbui-driver → dbui-domain
+amberbeak → dbui-ui → dbui-app → dbui-driver → dbui-domain
 ```
 
-The executable starts the GPUI application. Its package name keeps the
-command distinct from the separate DuckDB database engine.
+The `amberbeak` executable starts the GPUI application. The library names
+retain the upstream dbui prefix to keep future merges straightforward.
 
 ## The layers
 
@@ -106,9 +106,12 @@ The application saves connection settings, preferences and session metadata
 as separate JSON files. Sibling temporary files are renamed into place.
 Passwords are stored through the OS credential service. An unread password
 preserves the previous credential. If a save fails, the UI reports the issue.
-A nonempty `DUCKDB_DESKTOP_CONFIG_DIR` selects both the settings directory and
+A nonempty `AMBERBEAK_CONFIG_DIR` selects both the settings directory and
 a separate credential service suffix derived from that path. Tests use
-isolated namespaces.
+isolated namespaces. The store resolves the path and service together
+at startup. A saved preview profile keeps its original keychain service
+when there is no AmberBeak profile. The two namespaces are never merged.
+See [settings and upgrades](README.md#settings-and-upgrades).
 
 Production profiles skip automatic query history and editor restoration.
 They prompt before committing grid edits, running recognized writes or

@@ -8,7 +8,7 @@ binary="$(cd "$(dirname "$binary")" && pwd)/$(basename "$binary")"
 cd "$(dirname "$0")/.."
 umask 077
 work="$(mktemp -d)"
-export COMPOSE_PROJECT_NAME="duckdbgrid$$" DBUI_PG_PORT=0 DBUI_MYSQL_PORT=0
+export COMPOSE_PROJECT_NAME="amberbeakgrid$$" DBUI_PG_PORT=0 DBUI_MYSQL_PORT=0
 cleanup() {
     docker compose down -v
     rm -rf -- "$work"
@@ -38,8 +38,8 @@ SQL
 
 probe() {
     echo "Running $1"
-    DUCKDB_DESKTOP_CONFIG_DIR="$work/$1" DUCKDB_STARTUP_PROBE=1 \
-    DUCKDB_GRID_PROBE="$1" DUCKDB_GRID_PORT="$2" \
+    AMBERBEAK_CONFIG_DIR="$work/$1" AMBERBEAK_STARTUP_PROBE=1 \
+    AMBERBEAK_GRID_PROBE="$1" AMBERBEAK_GRID_PORT="$2" \
     python3 - "$binary" <<'PY'
 import subprocess, sys
 try:
@@ -49,7 +49,7 @@ except subprocess.TimeoutExpired as e:
     sys.exit(f"Window timed out. Keep the display awake and the app visible. {e.output!r}")
 print(p.stdout, flush=True)
 p.check_returncode()
-if "DUCKDB_GRID_DONE" not in p.stdout:
+if "AMBERBEAK_GRID_DONE" not in p.stdout:
     sys.exit("Missing grid measurements. Check the startup-probe feature.")
 PY
 }

@@ -22,7 +22,7 @@ def cargo(*args):
 def dependencies():
     host = next(row.split()[1] for row in subprocess.check_output(
         ["rustc", "-vV"], text=True).splitlines() if row.startswith("host:"))
-    tree = cargo("tree", "-p", "duckdb-desktop", "--edges", "normal,no-proc-macro",
+    tree = cargo("tree", "-p", "amberbeak", "--edges", "normal,no-proc-macro",
                  "--prefix", "none", "--format", "{p}", "--target", host)
     keys = set(re.findall(r"^(\S+) v(\S+)", tree, re.MULTILINE))
     metadata = json.loads(cargo("metadata", "--format-version", "1",
@@ -81,7 +81,7 @@ def main():
                 raise RuntimeError(f"review missing license text for {label}")
         for text in dict.fromkeys(texts):
             notices[text].append(label)
-    print("DuckDB desktop client\nThird-party notices\n")
+    print("AmberBeak desktop client\nThird-party notices\n")
     print("The list covers the resolved native Cargo runtime graph. Some packages")
     print("may be removed during linking. Source archives are linked below.")
     print("The included license texts may present multiple licensing options.\n")

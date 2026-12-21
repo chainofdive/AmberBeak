@@ -46,7 +46,7 @@ def measure(libproc, binary, rows):
 
     with subprocess.Popen(
         [binary, "--ignored", "--nocapture", "measure_streamed_csv"],
-        env=dict(os.environ, DUCKDB_CSV_ROWS=str(rows)),
+        env=dict(os.environ, AMBERBEAK_CSV_ROWS=str(rows)),
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
     ) as process:
         start = 0

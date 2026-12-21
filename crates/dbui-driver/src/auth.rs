@@ -310,7 +310,7 @@ echo 'db.example.us-west-2.rds.amazonaws.com:5432/?Action=connect&X-Amz-Signatur
     #[tokio::test]
     #[ignore = "requires a dedicated dummy AWS CLI v2 profile"]
     async fn aws_cli_generates_a_token() {
-        let aws = std::env::var_os("DUCKDB_TEST_AWS_CLI").expect("path to isolated AWS CLI");
+        let aws = std::env::var_os("AMBERBEAK_TEST_AWS_CLI").expect("path to isolated AWS CLI");
         let token = example(aws.into()).token().await.unwrap();
         assert!(token.contains("DBUser=operator"));
         assert!(token.contains("X-Amz-Expires=900"));
@@ -336,14 +336,14 @@ echo 'db.example.us-west-2.rds.amazonaws.com:5432/?Action=connect&X-Amz-Signatur
     async fn local_tls_validates_ca_and_hostname() {
         use dbui_domain::TlsMode;
         for (driver, key) in [
-            (Driver::Postgres, "DUCKDB_TLS_PG"),
-            (Driver::MySql, "DUCKDB_TLS_MYSQL"),
+            (Driver::Postgres, "AMBERBEAK_TLS_PG"),
+            (Driver::MySql, "AMBERBEAK_TLS_MYSQL"),
         ] {
             let mut config = ConnectionConfig::new(driver);
             config.tls = TlsMode::VerifyIdentity;
             config.port = std::env::var(key).unwrap().parse().unwrap();
             config.password = "dbui".to_owned();
-            config.ca_path = std::env::var("DUCKDB_TLS_CA").unwrap();
+            config.ca_path = std::env::var("AMBERBEAK_TLS_CA").unwrap();
             let db = crate::connect(&config)
                 .await
                 .expect("valid localhost certificate");
@@ -440,8 +440,8 @@ echo 'db.example.us-west-2.rds.amazonaws.com:5432/?Action=connect&X-Amz-Signatur
         sqlx::postgres::PgConnectOptions::new()
             .database("dbui_test")
             .ssl_mode(sqlx::postgres::PgSslMode::VerifyFull)
-            .ssl_root_cert(std::env::var("DUCKDB_TLS_CA").unwrap()),
-        "DUCKDB_TLS_PG",
+            .ssl_root_cert(std::env::var("AMBERBEAK_TLS_CA").unwrap()),
+        "AMBERBEAK_TLS_PG",
         sqlx::postgres::PgPoolOptions,
         "SELECT pg_backend_pid()",
         i32
@@ -451,9 +451,9 @@ echo 'db.example.us-west-2.rds.amazonaws.com:5432/?Action=connect&X-Amz-Signatur
         local_tls_mysql_rotation,
         sqlx::mysql::MySqlConnectOptions::new()
             .ssl_mode(sqlx::mysql::MySqlSslMode::VerifyIdentity)
-            .ssl_ca(std::env::var("DUCKDB_TLS_CA").unwrap())
+            .ssl_ca(std::env::var("AMBERBEAK_TLS_CA").unwrap())
             .enable_cleartext_plugin(true),
-        "DUCKDB_TLS_MYSQL",
+        "AMBERBEAK_TLS_MYSQL",
         sqlx::mysql::MySqlPoolOptions,
         "SELECT CONNECTION_ID()",
         u64

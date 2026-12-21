@@ -680,7 +680,7 @@ fn display_name(path: &Path) -> String {
 #[ignore = "requires local PostgreSQL and up to 260 MB of temporary space"]
 fn measure_streamed_csv() {
     use std::io::{BufRead as _, BufReader};
-    let count: u64 = std::env::var("DUCKDB_CSV_ROWS")
+    let count: u64 = std::env::var("AMBERBEAK_CSV_ROWS")
         .unwrap_or_else(|_| "1000000".into())
         .parse()
         .unwrap();

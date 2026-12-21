@@ -3,23 +3,23 @@
 SHELL := /bin/bash
 VERSION := $(shell awk '/^version = / {gsub(/"/, "", $$3); print $$3; exit}' Cargo.toml)
 CARGO_TARGET_DIR ?= target
-APP := build/DuckDB.app
+APP := build/AmberBeak.app
 RES := $(APP)/Contents/Resources
-BIN := $(APP)/Contents/MacOS/DuckDB
-BUNDLE_ID := com.chainofdive.duckdb.desktop
+BIN := $(APP)/Contents/MacOS/AmberBeak
+BUNDLE_ID := com.chainofdive.amberbeak
 SIGN_ID ?= -
 ICON ?= lagoon
 ARCH := $(shell uname -m)
-ZIP := build/DuckDB-$(VERSION)-macos-$(ARCH).zip
+ZIP := build/AmberBeak-$(VERSION)-macos-$(ARCH).zip
 
 .PHONY: all run build test fmt lint icon bundle verify zip-app
 all: build
 
 run:
-	cargo run --locked -p duckdb-desktop
+	cargo run --locked -p amberbeak
 
 build:
-	cargo build --locked --release -p duckdb-desktop
+	cargo build --locked --release -p amberbeak
 
 test:
 	cargo test --locked --workspace
@@ -37,13 +37,13 @@ bundle: build
 	test "$$(uname -s)" = Darwin
 	mkdir -p "$(APP)/Contents/MacOS" "$(RES)"
 	sed 's/__VERSION__/$(VERSION)/g' packaging/Info.plist.in >"$(APP)/Contents/Info.plist"
-	install -m 755 "$(CARGO_TARGET_DIR)/release/duckdb-desktop" "$(BIN)"
+	install -m 755 "$(CARGO_TARGET_DIR)/release/amberbeak" "$(BIN)"
 	/usr/bin/strip -x "$(BIN)"
 ifeq ($(ICON),lagoon)
-	cp packaging/DuckDB.icns "$(RES)/DuckDB.icns"
+	cp packaging/AmberBeak.icns "$(RES)/AmberBeak.icns"
 else
 	packaging/icon.sh "$(ICON)"
-	cp "build/icons/$(ICON).icns" "$(RES)/DuckDB.icns"
+	cp "build/icons/$(ICON).icns" "$(RES)/AmberBeak.icns"
 endif
 	cp LICENSE "$(RES)/"
 	cp crates/dbui-ui/assets/fonts/OFL.txt "$(RES)/GeistMono-OFL.txt"
@@ -54,6 +54,11 @@ endif
 verify:
 	plutil -lint "$(APP)/Contents/Info.plist"
 	test "$$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$(APP)/Contents/Info.plist")" = "$(BUNDLE_ID)"
+	for key in CFBundleName CFBundleDisplayName CFBundleExecutable CFBundleIconFile; do \
+		test "$$(/usr/libexec/PlistBuddy -c "Print :$$key" "$(APP)/Contents/Info.plist")" = AmberBeak || exit 1; \
+	done
+	test -s "$(RES)/AmberBeak.icns"
+	test -s "$(RES)/LICENSE"
 	codesign --verify --strict --verbose=2 "$(APP)"
 	test -x "$(BIN)"
 	test -s "$(RES)/ThirdPartyNotices.txt"

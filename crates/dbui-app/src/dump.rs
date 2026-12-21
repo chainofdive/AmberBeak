@@ -105,7 +105,7 @@ pub async fn dump(
     let mut w = Writer { out };
 
     w.line(&format!(
-        "-- DuckDB desktop dump · {}",
+        "-- AmberBeak desktop dump · {}",
         driver.server_version()
     ))?;
     w.line(&format!("-- Schemas: {}", schemas.join(", ")))?;

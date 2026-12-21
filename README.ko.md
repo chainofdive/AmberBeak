@@ -1,8 +1,8 @@
 <img src="packaging/icons/Lagoon.svg" alt="오리와 데이터베이스 아이콘" width="112">
 
-# DuckDB 데스크톱 클라이언트
+# AmberBeak 데스크톱 클라이언트
 
-PostgreSQL, MySQL, SQLite를 다루는 무료 데스크톱 앱입니다. [dbui v0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e)을 기반으로 Rust와 GPUI를 사용합니다. [분석용 데이터베이스 DuckDB](https://duckdb.org/)와는 독립된 프로젝트이며 `.duckdb` 파일은 지원하지 않습니다.
+PostgreSQL, MySQL, SQLite를 다루는 무료 데스크톱 앱입니다. [dbui v0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e)을 기반으로 Rust와 GPUI를 사용합니다.
 
 **개발 미리보기** · [English](README.md) · [검증 결과](docs/VALIDATION.md) · [MIT 라이선스](LICENSE)
 
@@ -13,17 +13,17 @@ PostgreSQL, MySQL, SQLite를 다루는 무료 데스크톱 앱입니다. [dbui v
 Xcode 명령줄 도구, Rust 안정 버전, Python 3.9 이상을 준비합니다. 개발에는 Rust 1.100.0을 사용했습니다.
 
 ```sh
-git clone https://github.com/chainofdive/DuckDB.git
-cd DuckDB
+git clone https://github.com/chainofdive/AmberBeak.git
+cd AmberBeak
 make bundle
-open build/DuckDB.app
+open build/AmberBeak.app
 ```
 
-현재 Mac의 CPU에 맞춰 빌드합니다. 기본 앱은 로컬용 임시 서명을 사용합니다. 다른 기기에 배포하려면 [패키징 안내](RELEASING.md)를 확인하세요. 기존 dbui와 설정, 키체인 항목, 업데이트 경로가 분리됩니다. 기존 연결을 자동으로 가져오지 않습니다.
+현재 Mac의 CPU에 맞춰 빌드합니다. 기본 앱은 로컬용 임시 서명을 사용합니다. 다른 기기에 배포하려면 [패키징 안내](RELEASING.md)를 확인하세요. 원본 dbui와는 설정과 키체인 항목이 분리됩니다. 자동 업데이트는 실행하지 않습니다.
 
 기본 아이콘은 오리와 데이터베이스를 합친 **Lagoon**입니다. [세 가지 디자인](RELEASING.md#app-icons)을 비교하고 `make bundle ICON=grid` 또는 `make bundle ICON=prompt`로 다른 아이콘을 사용할 수 있습니다.
 
-Windows에서는 MSVC 빌드 도구가 필요합니다. Linux 의존성은 [빌드 설정](.github/workflows/desktop.yml)을 참고하세요. 두 플랫폼에서 `cargo run --release --locked -p duckdb-desktop`으로 실행할 수 있습니다. Windows에서 SSH 터널을 지정한 연결은 차단됩니다.
+Windows에서는 MSVC 빌드 도구가 필요합니다. Linux 의존성은 [빌드 설정](.github/workflows/desktop.yml)을 참고하세요. 두 플랫폼에서 `cargo run --release --locked -p amberbeak`으로 실행할 수 있습니다. Windows에서 SSH 터널을 지정한 연결은 차단됩니다.
 
 ## 첫 연결과 조회
 
@@ -57,7 +57,13 @@ Windows에서는 MSVC 빌드 도구가 필요합니다. Linux 의존성은 [빌�
 
 일반 비밀번호 접속에는 AWS 도구가 필요 없습니다. RDS·Aurora IAM 접속에는 [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html), 접속 권한이 있는 프로필, 실제 DB 엔드포인트와 인증서가 필요합니다. **AWS IAM**을 선택하고 프로필과 리전을 입력하세요. IAM Identity Center를 쓴다면 **SSO login**을 눌러 브라우저에서 인증합니다. [연결 절차와 검증 범위](docs/AWS.md)를 참고하세요.
 
-설정은 운영체제의 설정 폴더 아래 `duckdb-desktop`에 저장됩니다. 별도 설정을 원하면 `DUCKDB_DESKTOP_CONFIG_DIR`에 경로를 지정하세요. 해당 경로에 따라 자격 증명 저장 공간도 분리됩니다. 앱을 삭제해도 설정은 남습니다. 비밀번호가 필요 없으면 앱에서 해당 연결을 먼저 삭제하세요.
+## 설정과 이전 버전 사용자를 위한 안내
+
+처음 설치하면 운영체제의 설정 폴더 아래 `amberbeak`에 설정을 저장합니다. 비밀번호는 운영체제의 자격 증명 저장소에서 `com.chainofdive.amberbeak` 서비스로 관리합니다. `AMBERBEAK_CONFIG_DIR`을 지정하면 경로별로 설정과 자격 증명이 분리됩니다. 앱을 삭제해도 설정은 남습니다.
+
+이 프로젝트의 이전 DuckDB 데스크톱 미리보기를 사용했다면 먼저 이전 앱을 종료하세요. 새 설정 폴더가 없고 `duckdb-desktop`에 저장한 데이터가 있으면 해당 폴더와 기존 키체인 항목을 그대로 사용합니다. macOS가 키체인 접근 승인을 다시 요청할 수 있습니다. 기존에 별도 경로를 지정했다면 `DUCKDB_DESKTOP_CONFIG_DIR`을 유지하세요. 두 환경 변수를 모두 설정하면 새 변수가 우선합니다.
+
+AmberBeak은 [분석용 데이터베이스 DuckDB](https://duckdb.org/)와 독립된 프로젝트이며 `.duckdb` 파일은 지원하지 않습니다.
 
 ## 라이선스
 

@@ -43,7 +43,7 @@ jobs:
           sudo apt-get install -y libasound2-dev libdbus-1-dev libfontconfig-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb-xkb-dev libxcb-xfixes0-dev libxcb-render0-dev libxcb-shape0-dev libvulkan-dev libssl-dev libzstd-dev libxkbcommon-dev
           cargo fmt --all -- --check
       - name: Build native executable
-        run: cargo build --locked -p duckdb-desktop
+        run: cargo build --locked -p amberbeak
       - name: Check Mac notices and measurement tools
         if: runner.os == 'macOS'
         run: |
@@ -51,7 +51,7 @@ jobs:
           grep -q "option-ext " "$RUNNER_TEMP/ThirdPartyNotices.txt"
           python3 -m py_compile scripts/bench-macos.py scripts/bench-csv.py
           bash -n scripts/bench-grid.sh
-          cargo check --locked -p duckdb-desktop --features dbui-ui/startup-probe
+          cargo check --locked -p amberbeak --features dbui-ui/startup-probe
       - name: Linux test servers
         if: runner.os == 'Linux'
         run: |

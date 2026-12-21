@@ -87,7 +87,7 @@ impl DbUi {
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_size(metrics::scaled(24.))
                             .text_color(t.text)
-                            .child("DuckDB"),
+                            .child("AmberBeak"),
                     )
                     .child(
                         div()

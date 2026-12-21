@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/dbui",
+    "crates/amberbeak",
     "crates/dbui-domain",
     "crates/dbui-driver",
     "crates/dbui-app",

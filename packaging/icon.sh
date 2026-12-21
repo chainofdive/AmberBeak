@@ -11,7 +11,7 @@ case "$icon" in
 esac
 dir="$(mktemp -d)"
 trap 'rm -rf "$dir"' EXIT
-setdir="$dir/DuckDB.iconset"
+setdir="$dir/AmberBeak.iconset"
 dest="../build/icons"
 mkdir -p "$setdir" "$dest"
 sips -s format png -Z 1024 "$source_file" --out "$dir/master.png" >/dev/null

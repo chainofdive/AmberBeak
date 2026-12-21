@@ -52,18 +52,18 @@ use gpui::{
 /// Open the window and run until it closes.
 pub fn run() {
     #[cfg(feature = "startup-probe")]
-    let probe = std::env::var("DUCKDB_STARTUP_PROBE").as_deref() == Ok("1")
+    let probe = std::env::var("AMBERBEAK_STARTUP_PROBE").as_deref() == Ok("1")
         && std::env::var_os(store::CONFIG_DIR_VAR).is_some_and(|p| !p.is_empty());
     #[cfg(not(feature = "startup-probe"))]
     let probe = false;
     // The grid benchmark needs a visible display link. An idle startup
     // benchmark can run unfocused without taking over the desktop.
-    let activate = !probe || std::env::var_os("DUCKDB_GRID_PROBE").is_some();
+    let activate = !probe || std::env::var_os("AMBERBEAK_GRID_PROBE").is_some();
     let runtime = match DbRuntime::new() {
         Ok(runtime) => runtime,
         // Nothing can work without it, and there is no window yet to say so in.
         Err(error) => {
-            eprintln!("DuckDB: could not start the database runtime: {error}");
+            eprintln!("AmberBeak: could not start the database runtime: {error}");
             std::process::exit(1);
         }
     };
@@ -107,10 +107,10 @@ pub fn run() {
         let bounds = Bounds::centered(None, size(px(1200.), px(780.)), cx);
         let options = WindowOptions {
             focus: activate,
-            app_id: Some("com.chainofdive.duckdb.desktop".into()),
+            app_id: Some("com.chainofdive.amberbeak".into()),
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
-                title: Some("DuckDB".into()),
+                title: Some("AmberBeak".into()),
                 // We draw our own titlebar; see `components::titlebar`.
                 appears_transparent: true,
                 traffic_light_position: Some(point(px(14.), px(12.))),
@@ -245,8 +245,8 @@ pub(crate) fn key_bindings() -> Vec<KeyBinding> {
 fn menus() -> Vec<Menu> {
     vec![
         Menu {
-            name: "DuckDB".into(),
-            items: vec![MenuItem::action("Quit DuckDB", Quit)],
+            name: "AmberBeak".into(),
+            items: vec![MenuItem::action("Quit AmberBeak", Quit)],
         },
         Menu {
             name: "Connection".into(),
@@ -406,6 +406,6 @@ fn load_bundled_fonts(cx: &mut App) {
         .map(|bytes| std::borrow::Cow::Borrowed(*bytes))
         .collect();
     if let Err(error) = cx.text_system().add_fonts(blobs) {
-        eprintln!("DuckDB: could not register bundled fonts: {error}");
+        eprintln!("AmberBeak: could not register bundled fonts: {error}");
     }
 }

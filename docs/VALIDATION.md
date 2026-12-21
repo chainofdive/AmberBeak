@@ -1,6 +1,6 @@
 # Desktop preview validation
 
-These measurements cover the independent DuckDB desktop client on one development Mac. The supported file database is SQLite. See [build instructions](../README.md), [AWS setup](AWS.md) and [Desktop CI](https://github.com/chainofdive/DuckDB/actions/workflows/desktop.yml).
+These measurements cover the desktop preview on one development Mac before the rename to AmberBeak. The commands below use the current package name. The supported file database is SQLite. See [build instructions](../README.md), [AWS setup](AWS.md) and [Desktop CI](https://github.com/chainofdive/AmberBeak/actions/workflows/desktop.yml).
 
 ## What was tested
 
@@ -50,20 +50,20 @@ The largest sampled increase was **3.2031 MiB**, within the 128 MiB target. The 
 Start Docker and use an active desktop. Leave the grid window visible. The grid and TLS scripts use temporary Compose projects, random loopback ports and disposable volumes. The CSV block starts a dedicated PostgreSQL service, uses its assigned loopback port and removes it on exit. Allow space for Cargo builds, Docker images and one CSV file.
 
 ```sh
-cargo build --locked --release -p duckdb-desktop --features dbui-ui/startup-probe
-scripts/bench-grid.sh target/release/duckdb-desktop
+cargo build --locked --release -p amberbeak --features dbui-ui/startup-probe
+scripts/bench-grid.sh target/release/amberbeak
 (
   set -e
   tmp=$(mktemp -d)
   trap 'rm -rf -- "$tmp"' EXIT
-  cp target/release/duckdb-desktop "$tmp/probe"
+  cp target/release/amberbeak "$tmp/probe"
   strip -x "$tmp/probe"
   codesign -s - --force "$tmp/probe"
   python3 scripts/bench-macos.py "$tmp/probe" --runs 20
 )
 (
   set -e
-  export COMPOSE_PROJECT_NAME="duckdbcsv$$" DBUI_PG_PORT=0
+  export COMPOSE_PROJECT_NAME="amberbeakcsv$$" DBUI_PG_PORT=0
   trap 'docker compose down -v' EXIT
   docker compose up -d --wait postgres
   DBUI_PG_PORT=$(docker compose port postgres 5432 | awk -F: '{print $NF}')

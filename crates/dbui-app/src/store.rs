@@ -2,7 +2,7 @@
 //!
 //! [`ConnectionConfig::password`] is `skip_serializing`, so
 //! `connections.json` holds hosts and usernames and nothing that grants
-//! access on its own. Passwords are stored under the service name `com.chainofdive.duckdb.desktop`,
+//! access on its own. Passwords are stored under the selected profile service,
 //! keyed by connection id, and hydrated back into memory on load. An SSH
 //! tunnel's password is a second secret beside the first, under its own
 //! account, and goes through exactly the same rules.
@@ -11,9 +11,11 @@ use dbui_domain::{ConnectionConfig, ConnectionId};
 use keyring::Entry;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
-const KEYCHAIN_SERVICE: &str = "com.chainofdive.duckdb.desktop";
+const KEYCHAIN_SERVICE: &str = "com.chainofdive.amberbeak";
+const LEGACY_KEYCHAIN_SERVICE: &str = "com.chainofdive.duckdb.desktop";
+const LEGACY_CONFIG_DIR_VAR: &str = "DUCKDB_DESKTOP_CONFIG_DIR";
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -29,15 +31,9 @@ pub enum StoreError {
     Parse { path: PathBuf, message: String },
 }
 
-/// Environment variable pointing DuckDB at a different configuration directory.
-pub const CONFIG_DIR_VAR: &str = "DUCKDB_DESKTOP_CONFIG_DIR";
+/// Environment variable pointing AmberBeak at a different configuration directory.
+pub const CONFIG_DIR_VAR: &str = "AMBERBEAK_CONFIG_DIR";
 
-/// `~/.config/duckdb-desktop` (or the platform equivalent), unless [`CONFIG_DIR_VAR`]
-/// says otherwise.
-///
-/// The override is what lets a second profile exist side by side — and what
-/// keeps the UI tests, which persist a session as they click around, out of
-/// the developer's own configuration.
 /// Write a file by renaming a sibling temp file over it.
 ///
 /// A plain write truncates before it fills, so anything reading -- or a crash
@@ -69,22 +65,92 @@ pub fn write_atomic(path: &Path, text: &str) -> Result<(), StoreError> {
     Ok(())
 }
 
-pub fn config_dir() -> Result<PathBuf, StoreError> {
-    if let Some(dir) = std::env::var_os(CONFIG_DIR_VAR) {
-        if !dir.is_empty() {
-            return Ok(PathBuf::from(dir));
-        }
-    }
-    let base = dirs::config_dir().ok_or(StoreError::NoConfigDir)?;
-    Ok(base.join("duckdb-desktop"))
+/// Connection IDs are local to each profile. Select its settings and keychain
+/// namespace together so the same ID in another profile cannot leak a password.
+struct Profile {
+    dir: PathBuf,
+    service: String,
 }
 
-/// `~/.config/duckdb-desktop/connections.json` (or the platform equivalent).
+impl Profile {
+    fn select(
+        current_override: Option<PathBuf>,
+        legacy_override: Option<PathBuf>,
+        base: Option<PathBuf>,
+    ) -> Option<Self> {
+        for (path, service) in [
+            (current_override, KEYCHAIN_SERVICE),
+            (legacy_override, LEGACY_KEYCHAIN_SERVICE),
+        ] {
+            if let Some(dir) = path.filter(|p| !p.as_os_str().is_empty()) {
+                // Preserve the preview's hash scheme for its custom profiles.
+                use std::hash::{DefaultHasher, Hash, Hasher};
+                let mut hasher = DefaultHasher::new();
+                std::path::absolute(&dir)
+                    .as_deref()
+                    .unwrap_or(&dir)
+                    .hash(&mut hasher);
+                return Some(Self {
+                    dir,
+                    service: format!("{service}.profile.{:016x}", hasher.finish()),
+                });
+            }
+        }
+
+        let base = base?;
+        let current = base.join("amberbeak");
+        let legacy = base.join("duckdb-desktop");
+        // A preview launch alone writes an empty session. Only saved user
+        // data needs the old profile. Use it in place, without moving secrets.
+        if matches!(current.try_exists(), Ok(false))
+            && [
+                "connections.json",
+                "prefs.json",
+                "saved_queries.json",
+                "history.json",
+            ]
+            .iter()
+            .any(|name| legacy.join(name).try_exists().unwrap_or(true))
+        {
+            return Some(Self {
+                dir: legacy,
+                service: LEGACY_KEYCHAIN_SERVICE.into(),
+            });
+        }
+        Some(Self {
+            dir: current,
+            service: KEYCHAIN_SERVICE.into(),
+        })
+    }
+}
+
+/// Pin the choice for the process, including when another instance creates
+/// a directory while this window still has unsaved changes.
+fn active_profile() -> Result<&'static Profile, StoreError> {
+    static PROFILE: OnceLock<Option<Profile>> = OnceLock::new();
+    PROFILE
+        .get_or_init(|| {
+            Profile::select(
+                std::env::var_os(CONFIG_DIR_VAR).map(PathBuf::from),
+                std::env::var_os(LEGACY_CONFIG_DIR_VAR).map(PathBuf::from),
+                dirs::config_dir(),
+            )
+        })
+        .as_ref()
+        .ok_or(StoreError::NoConfigDir)
+}
+
+/// The active AmberBeak configuration directory.
+pub fn config_dir() -> Result<PathBuf, StoreError> {
+    Ok(active_profile()?.dir.clone())
+}
+
+/// `~/.config/amberbeak/connections.json` (or the platform equivalent).
 pub fn connections_path() -> Result<PathBuf, StoreError> {
     Ok(config_dir()?.join("connections.json"))
 }
 
-/// `~/.config/duckdb-desktop/prefs.json` — UI preferences like the active theme.
+/// `~/.config/amberbeak/prefs.json` — UI preferences like the active theme.
 pub fn prefs_path() -> Result<PathBuf, StoreError> {
     Ok(config_dir()?.join("prefs.json"))
 }
@@ -284,9 +350,9 @@ pub fn save(path: &Path, configs: &[ConnectionConfig]) -> Result<(), StoreError>
     if is_unloaded(path) {
         return Err(StoreError::Write {
             path: path.to_path_buf(),
-            message: "it could not be read when DuckDB started, and saving would \
+            message: "it could not be read when AmberBeak started, and saving would \
                       discard the connections it holds -- repair or move the \
-                      file, then restart DuckDB"
+                      file, then restart AmberBeak"
                 .into(),
         });
     }
@@ -502,23 +568,18 @@ fn delete_password_at(connections: &Path, id: ConnectionId) -> bool {
 }
 
 fn secret_entry(id: ConnectionId, secret: Secret) -> keyring::Result<Entry> {
-    Entry::new(&keychain_service(), &secret.account(id))
+    Entry::new(&keychain_service()?, &secret.account(id))
 }
 
 /// A test run or a second profile must never overwrite the password of an
 /// unrelated connection that happens to have the same numeric id.
-fn keychain_service() -> String {
+fn keychain_service() -> keyring::Result<String> {
     if cfg!(test) {
-        return format!("{KEYCHAIN_SERVICE}.tests.{}", std::process::id());
+        return Ok(format!("{KEYCHAIN_SERVICE}.tests.{}", std::process::id()));
     }
-    if let Some(dir) = std::env::var_os(CONFIG_DIR_VAR).filter(|dir| !dir.is_empty()) {
-        use std::hash::{DefaultHasher, Hash, Hasher};
-        let mut hasher = DefaultHasher::new();
-        let path = PathBuf::from(dir);
-        std::path::absolute(&path).unwrap_or(path).hash(&mut hasher);
-        return format!("{KEYCHAIN_SERVICE}.profile.{:016x}", hasher.finish());
-    }
-    KEYCHAIN_SERVICE.into()
+    active_profile()
+        .map(|profile| profile.service.clone())
+        .map_err(|error| keyring::Error::PlatformFailure(Box::new(error)))
 }
 
 #[cfg(test)]
@@ -556,6 +617,66 @@ mod tests {
     use super::*;
     use dbui_domain::Driver;
 
+    #[test]
+    fn a_preview_profile_keeps_its_files_and_password_namespace_together() {
+        let root = tempfile::tempdir().unwrap();
+        let base = root.path();
+        let old = base.join("duckdb-desktop");
+        let new = base.join("amberbeak");
+        let select = || Profile::select(None, None, Some(base.into())).unwrap();
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(old.join("session.json"), "{}").unwrap();
+        assert_eq!(select().dir, new);
+        assert_eq!(select().service, "com.chainofdive.amberbeak");
+
+        for name in [
+            "connections.json",
+            "prefs.json",
+            "saved_queries.json",
+            "history.json",
+        ] {
+            let file = old.join(name);
+            std::fs::write(&file, "[]").unwrap();
+            assert_eq!(select().dir, old);
+            assert_eq!(select().service, "com.chainofdive.duckdb.desktop");
+            assert!(!new.exists());
+            std::fs::remove_file(file).unwrap();
+        }
+        std::fs::write(old.join("connections.json"), "[]").unwrap();
+        std::fs::create_dir(&new).unwrap();
+        assert_eq!(select().dir, new);
+        assert_eq!(select().service, KEYCHAIN_SERVICE);
+    }
+
+    #[test]
+    fn custom_profiles_prefer_amberbeak_and_preserve_legacy_hashes() {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("one");
+        let other = root.path().join("two");
+        let mut hash = DefaultHasher::new();
+        std::path::absolute(&dir).unwrap().hash(&mut hash);
+
+        let legacy = Profile::select(Some(PathBuf::new()), Some(dir.clone()), None).unwrap();
+        assert_eq!(legacy.dir, dir);
+        assert_eq!(
+            legacy.service,
+            format!(
+                "com.chainofdive.duckdb.desktop.profile.{:016x}",
+                hash.finish()
+            )
+        );
+
+        let selected = Profile::select(Some(dir.clone()), Some(other.clone()), None).unwrap();
+        assert_eq!(selected.dir, dir);
+        assert_eq!(
+            selected.service,
+            format!("com.chainofdive.amberbeak.profile.{:016x}", hash.finish())
+        );
+        let second = Profile::select(Some(other), None, None).unwrap();
+        assert_ne!(selected.service, second.service);
+    }
+
     fn temp_path(name: &str) -> PathBuf {
         let mut path = std::env::temp_dir();
         path.push(format!("dbui-store-test-{}-{name}", std::process::id()));
@@ -579,7 +700,7 @@ mod tests {
         let id = config.id;
 
         // Keychain may be unavailable in some CI sandboxes; still verify JSON.
-        assert_ne!(keychain_service(), KEYCHAIN_SERVICE);
+        assert_ne!(keychain_service().unwrap(), KEYCHAIN_SERVICE);
         let keychain_ok = store_password(id, &config.password).is_ok();
         let saved = save(&path, std::slice::from_ref(&config));
         if keychain_ok {

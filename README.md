@@ -1,24 +1,24 @@
-<img src="packaging/icons/Lagoon.svg" alt="DuckDB desktop icon" width="112">
+<img src="packaging/icons/Lagoon.svg" alt="AmberBeak duck and database icon" width="112">
 
-# DuckDB
+# AmberBeak
 
-[한국어 안내](README.ko.md) · [Validation and benchmarks](docs/VALIDATION.md) · [Build checks](https://github.com/chainofdive/DuckDB/actions/workflows/desktop.yml)
+[한국어 안내](README.ko.md) · [Validation and benchmarks](docs/VALIDATION.md) · [Build checks](https://github.com/chainofdive/AmberBeak/actions/workflows/desktop.yml)
 
-An independent desktop client for **PostgreSQL, MySQL and SQLite**, built with Rust and GPUI. This is a community fork of [JosueRhea/dbui](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e). It is unaffiliated with the [DuckDB analytical database](https://duckdb.org/) and does not open its database files.
+A free, native desktop client for **PostgreSQL, MySQL and SQLite**, built with Rust and GPUI. This is a community fork of [JosueRhea/dbui](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e).
 
 **Development preview** · MIT · No paid tiers, accounts or limits on connections and tabs. Test against a disposable database before using this build for operational work.
 
 ## Build from source
 
-Use a recent stable Rust toolchain (1.100.0 used for development) and native build tools for your platform. The Cargo package and executable are named `duckdb-desktop` to avoid conflicting with the database engine CLI.
+Use a recent stable Rust toolchain (1.100.0 used for development) and native build tools for your platform. Both the Cargo package and the executable are named `amberbeak`.
 
 ```sh
-git clone https://github.com/chainofdive/DuckDB.git
-cd DuckDB
-cargo run --release --locked -p duckdb-desktop
+git clone https://github.com/chainofdive/AmberBeak.git
+cd AmberBeak
+cargo run --release --locked -p amberbeak
 ```
 
-On macOS install the Xcode command line tools and Python 3.9+, then run `make bundle` for a locally signed `build/DuckDB.app`. This builds for the host CPU and uses GPUI runtime shaders. See [packaging notes](RELEASING.md) before distributing a build.
+On macOS install the Xcode command line tools and Python 3.9+, then run `make bundle` for a locally signed `build/AmberBeak.app`. This builds for the host CPU and uses GPUI runtime shaders. See [packaging notes](RELEASING.md) before distributing a build.
 
 ## Start here
 
@@ -31,16 +31,22 @@ On macOS install the Xcode command line tools and Python 3.9+, then run `make bu
 - Tag sensitive connections as **Production**. Automatic query history and editor restoration are disabled for those profiles. Explicitly saved SQL and exports still contain whatever you save. Use database permissions to enforce read-only access.
 - The optional assistant invokes an external Claude CLI only on request. Database information can leave your machine. It is disabled for Production connections.
 
-The app uses the OS configuration directory under `duckdb-desktop` and the credential service `com.chainofdive.duckdb.desktop`. Set `DUCKDB_DESKTOP_CONFIG_DIR` to select a separate configuration directory and a path-specific credential service. Upstream profiles are not imported automatically. No background updater runs.
+## Settings and upgrades
+
+Fresh installs use the `amberbeak` folder in the OS configuration directory and the credential service `com.chainofdive.amberbeak`. Set `AMBERBEAK_CONFIG_DIR` for a separate profile. Each custom directory has a path-specific credential service. No background updater runs.
+
+Upgrading from this fork's DuckDB desktop preview? Quit the old app before launching AmberBeak. When the new folder is absent, AmberBeak reuses an existing `duckdb-desktop` profile with saved data and its original credential service. No files or passwords are copied. macOS may ask you to approve Keychain access again. Keep using `DUCKDB_DESKTOP_CONFIG_DIR` for an existing custom profile. The new variable takes precedence when both are set.
+
+The upstream dbui profile is separate. AmberBeak is independent of the [DuckDB analytical database](https://duckdb.org/) and does not open `.duckdb` files.
 
 ## Development
 
 `cargo test --workspace --locked` runs the offline suites. Live integration tests create, modify and drop objects. **Use only dedicated test servers.** The included Docker Compose file binds PostgreSQL and MySQL to loopback.
 
 ```sh
-docker compose -p duckdb-desktop-test up -d --wait
+docker compose -p amberbeak-test up -d --wait
 DBUI_LIVE_TESTS=1 cargo test --workspace --locked
-docker compose -p duckdb-desktop-test down -v
+docker compose -p amberbeak-test down -v
 ```
 
 The internal `dbui-*` library names and `DBUI_*_TESTS` switch remain for upstream compatibility. See [architecture](ARCHITECTURE.md).

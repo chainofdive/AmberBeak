@@ -12,8 +12,8 @@ const STEPS: usize = 220;
 
 pub fn start(target: FocusHandle, root: Entity<DbUi>, window: &mut Window, cx: &mut App) {
     assert!(target.is_focused(window));
-    eprintln!("DUCKDB_FRAME_READY");
-    let driver = match std::env::var("DUCKDB_GRID_PROBE").as_deref() {
+    eprintln!("AMBERBEAK_FRAME_READY");
+    let driver = match std::env::var("AMBERBEAK_GRID_PROBE").as_deref() {
         Ok("pg") => Driver::Postgres,
         Ok("mysql") => Driver::MySql,
         _ => {
@@ -33,7 +33,10 @@ pub fn start(target: FocusHandle, root: Entity<DbUi>, window: &mut Window, cx: &
     };
     let mut config = ConnectionConfig::new(driver);
     config.host = "127.0.0.1".into();
-    config.port = std::env::var("DUCKDB_GRID_PORT").unwrap().parse().unwrap();
+    config.port = std::env::var("AMBERBEAK_GRID_PORT")
+        .unwrap()
+        .parse()
+        .unwrap();
     config.database = "dbui_test".into();
     config.password = "dbui".into();
     config.tls = TlsMode::Disable;
@@ -123,7 +126,7 @@ impl Grid {
                     assert!(f32::from(scroll.y) < -1000.0, "must really scroll");
                     stats("page_ms", &mut self.pages);
                     stats("frame_ms", &mut self.frames[1..]);
-                    eprintln!("DUCKDB_GRID_DONE");
+                    eprintln!("AMBERBEAK_GRID_DONE");
                     cx.quit();
                     return;
                 }
