@@ -607,7 +607,7 @@ impl DbUi {
         };
         let total = statements.len();
         let done = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let (handle, stop) = commands::stop_signal(None);
+        let (handle, stop) = commands::stop_signal(self.query_timeout());
         self.script_stop = Some(handle);
         let task = commands::run_script(&self.runtime, driver, statements, stop, done.clone());
         self.status = Status::busy(format!("Running {name}… 0 of {total}"));

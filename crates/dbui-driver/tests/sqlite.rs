@@ -107,6 +107,38 @@ async fn an_editor_query_stops_at_the_row_cap() {
 
     let after = db.execute_tracked("SELECT 42", &token).await.expect("next");
     assert_eq!(after.rows().unwrap().rows[0].0[0].to_text(), "42");
+
+    for (request, expected) in [(0, 1), (1, 1), (500, 500), (870, 870), (usize::MAX, cap)] {
+        let token = dbui_driver::QueryToken::with_row_limit(request);
+        let run = db.execute_tracked(&sql, &token).await.unwrap();
+        assert_eq!(run.statement, sql);
+        assert_eq!(run.rows().unwrap().rows.len(), expected);
+        assert!(run.rows().unwrap().truncated);
+        let exact = db.execute_tracked("SELECT 1", &token).await.unwrap();
+        assert!(!exact.rows().unwrap().truncated);
+    }
+}
+
+#[tokio::test]
+async fn row_limits_only_clip_the_preview_of_a_write() {
+    let db = open("capped-returning").await;
+    let token = dbui_driver::QueryToken::with_row_limit(1);
+    let result = db
+        .execute_tracked(
+            "UPDATE people SET nickname = 'changed' RETURNING id",
+            &token,
+        )
+        .await
+        .unwrap();
+    let set = result.rows().unwrap();
+    assert!(set.truncated);
+    assert_eq!(set.rows.len(), 1);
+    assert_eq!(
+        db.row_count(&db.people(), "nickname = 'changed'")
+            .await
+            .unwrap(),
+        5
+    );
 }
 
 /// The editor's session says when a typed `BEGIN` is still open.

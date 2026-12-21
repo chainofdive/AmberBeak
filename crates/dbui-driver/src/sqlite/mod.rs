@@ -16,7 +16,6 @@ use dbui_domain::{
     ForeignKey, Index, ObjectKind, Page, QueryOutcome, QueryResult, QueryStats, ResultSet,
     Row as DomainRow, Schema, SortKey, Table, TableRef, TransactionState, Value,
 };
-use futures_util::{StreamExt as _, TryStreamExt as _};
 use sqlx::pool::PoolConnection;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool, SqlitePoolOptions, SqliteRow};
 use sqlx::Sqlite;
@@ -454,6 +453,7 @@ impl DatabaseDriver for SqliteDriver {
     }
 
     async fn execute_tracked(&self, sql: &str, token: &QueryToken) -> Result<QueryResult> {
+        let row_limit = token.row_limit();
         let started = Instant::now();
 
         let mut conn = self.interruptible_connection(sql, token).await?;
@@ -464,15 +464,15 @@ impl DatabaseDriver for SqliteDriver {
         // plan still has the old columns, which PostgreSQL refuses and SQLite
         // answers with no rows at all.
         let outcome = if query::returns_rows(sql) {
-            // One row past the cap says whether there were more; the
-            // statement is reset without stepping through the rest.
-            sqlx::query(AssertSqlSafe(sql.to_string()))
-                .persistent(false)
-                .fetch(&mut *conn)
-                .take(ResultSet::QUERY_ROW_CAP + 1)
-                .try_collect()
-                .await
-                .map(|rows| QueryOutcome::Rows(build_result_set(rows, ResultSet::QUERY_ROW_CAP)))
+            crate::stream::preview(
+                sqlx::query(AssertSqlSafe(sql.to_string()))
+                    .persistent(false)
+                    .fetch(&mut *conn),
+                sql,
+                row_limit,
+            )
+            .await
+            .map(|preview| QueryOutcome::Rows(build_result_set(preview.rows, row_limit)))
         } else {
             sqlx::query(AssertSqlSafe(sql.to_string()))
                 .persistent(false)

@@ -268,6 +268,9 @@ pub trait DatabaseDriver: Send + Sync {
 /// want to stop it.
 #[derive(Debug, Clone, Default)]
 pub struct QueryToken {
+    /// The editor snapshots its limit for a single invocation. Internal
+    /// requests without an editor still use the driver's existing ceiling.
+    row_limit: Option<usize>,
     session: Arc<Mutex<Option<crate::sessions::Target>>>,
     /// A leased socket cannot go back to the cache until a concurrent
     /// stop request has finished using its identity.
@@ -280,6 +283,17 @@ pub struct QueryToken {
 impl QueryToken {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn with_row_limit(rows: usize) -> Self {
+        Self {
+            row_limit: Some(rows.clamp(1, ResultSet::QUERY_ROW_CAP)),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn row_limit(&self) -> usize {
+        self.row_limit.unwrap_or(ResultSet::QUERY_ROW_CAP)
     }
 
     /// Note the session the statement is about to run on, for as long as the

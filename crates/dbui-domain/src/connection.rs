@@ -337,9 +337,8 @@ pub struct ConnectionConfig {
     /// `default` so a connections file written before it existed still loads.
     #[serde(default)]
     pub read_only: bool,
-    /// Stop a statement that runs longer than this many seconds, on the
-    /// server as well as in the app. Zero -- the default, and what a file
-    /// written before this existed loads as -- waits for as long as it takes.
+    /// Override the app's SQL timeout in seconds. Zero inherits the app
+    /// setting, which defaults to no timeout.
     #[serde(default)]
     pub query_timeout_secs: u32,
     /// Reach the server through an SSH tunnel. Ignored by file-based engines.

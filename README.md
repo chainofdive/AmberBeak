@@ -39,13 +39,31 @@ On macOS install the Xcode command line tools and Python 3.9+, then run `make bu
 - In **Redis**, use **⌘F** to find a key or pattern. Inspect type, value and expiry. Review edits, deletion and TTL changes before saving. The [Redis guide](docs/REDIS.md) covers password and ACL logins, verified TLS and cluster-mode-disabled ElastiCache. ElastiCache IAM, Cluster and Sentinel are currently unsupported.
 - See [RDS and Aurora IAM](docs/AWS.md) for AWS CLI v2 profiles, SSO login and verified TLS. Password profiles work without the AWS CLI.
 - Open a query with **⌘E**, run it with **⌘Return** and stop it with **⌘.**. Open the command palette with **⌘⇧P**.
-- **Export** saves the displayed SQL result (up to 10,000 rows) without re-executing it. **Run to CSV** starts one new query for the full result and writes it in batches. Table counts are on demand.
+- SQL results default to **500 rows per statement**. Click **Row limit** above the editor to change the default. **Export** saves the rows already displayed. **Run to CSV** reruns the query once and streams the full result in batches. Table counts are on demand.
 - Use **Connection → Server Activity** (⌘⌥A) to inspect sessions, blocking relationships and cancellation targets. Choose **Query → Explain Query** (⌘⌥E) to request an estimated plan. Running an explicit `EXPLAIN ANALYZE` as SQL can execute the underlying statement.
 - Review staged grid edits before **⌘S**. Read the SQL preview before applying schema changes. Some engines commit DDL immediately.
 - Tag sensitive connections as **Production**. Automatic query history and editor restoration are disabled for those profiles. Explicitly saved SQL and exports still contain whatever you save. Use database permissions to enforce read-only access.
 - The optional assistant invokes an external Claude CLI only on request. Database information can leave your machine. It is disabled for Production connections.
 
 ## Settings and upgrades
+
+Open **Settings…** from the top-right sliders menu, the Mac app menu or the command palette. Use **⌘,** or **⌘;** on Mac and **Ctrl+,** or **Ctrl+;** elsewhere. Settings work before connecting. **Save** applies both sections, **Esc** cancels and **Reset** restores only the current section until you save. See also the [Korean guide](docs/SETTINGS.ko.md).
+
+| General setting | Default | Scope |
+|---|---|---|
+| SQL result limit | 500 rows | 1–10,000 per statement, starting with the next run. Existing results stay intact. |
+| Table page size | 500 rows | 1–5,000 per new or restored table tab. The toolbar still adjusts one open table. |
+| Query timeout | 0 seconds | 0–86,400. Zero disables the app timeout. A positive timeout in a connection overrides it. |
+| Save query history | On | Keep up to 500 recent statements locally. Turning it off preserves existing entries. |
+| Restore last session | On | Save tabs and SQL drafts, then reconnect the active connection at startup. |
+
+The SQL result limit leaves your SQL unchanged. It does not limit the number of rows a write can change. The timeout applies per editor or script statement, to table pages and to counts. It excludes full CSV streaming, connection setup and Redis. Cancellation can take additional time.
+
+History and drafts are independent. **Turn off both switches to stop automatically saving new SQL.** With restore off, startup skips the previous session and new session snapshots stop. Explicit CLI connection targets still work. Restored SQL drafts never execute automatically. Production profiles skip history and draft storage even with both settings on.
+
+**Appearance** offers eight themes, a 50–200% zoom control and window translucency. Click the zoom value to return to 100%. Use **Ctrl+Tab** to switch sections, **Tab** to move between controls, **Space** to toggle switches and arrow keys to change the theme or zoom.
+
+To upgrade a source install, quit the app and run `git pull --ff-only && ./scripts/install-macos.sh --replace --with-rds-ca` from the existing main checkout. Omit the CA flag if you do not use AWS. Existing connections stay in place.
 
 Fresh installs use the `amberbeak` folder in the OS configuration directory and the credential service `com.chainofdive.amberbeak`. Set `AMBERBEAK_CONFIG_DIR` for a separate profile. Each custom directory has a path-specific credential service. No background updater runs.
 

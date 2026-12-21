@@ -29,6 +29,7 @@ pub(crate) mod production_guard;
 pub(crate) mod redis;
 pub(crate) mod schema_sheet;
 pub(crate) mod scrollbar;
+pub(crate) mod settings;
 mod sidebar;
 mod status_bar;
 mod tabs;

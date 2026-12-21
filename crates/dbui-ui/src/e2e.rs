@@ -497,8 +497,7 @@ fn shift_tab_walks_backwards(cx: &mut TestAppContext) {
     });
 }
 
-/// The timeout field is seconds; blank, or anything that is not a number, is
-/// no limit at all.
+/// A blank or invalid override inherits the app's timeout.
 #[gpui::test]
 fn the_query_timeout_is_typed_in_seconds(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
@@ -508,7 +507,7 @@ fn the_query_timeout_is_typed_in_seconds(cx: &mut TestAppContext) {
         let config = view.modal.as_ref().unwrap().to_config();
         assert_eq!(
             config.query_timeout_secs, 0,
-            "a new connection waits for ever"
+            "a new connection inherits the app setting"
         );
     });
 
@@ -524,7 +523,10 @@ fn the_query_timeout_is_typed_in_seconds(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(&typing("soon"));
     view.update(cx, |view, _| {
         let config = view.modal.as_ref().unwrap().to_config();
-        assert_eq!(config.query_timeout_secs, 0, "not a number is no limit");
+        assert_eq!(
+            config.query_timeout_secs, 0,
+            "invalid input clears the override"
+        );
     });
 }
 
@@ -1726,7 +1728,7 @@ fn open_table_with_rows(
         .collect();
 
     view.update(cx, |this, cx| {
-        this.tabs.open_table(table.clone());
+        this.tabs.open_table(table.clone(), Page::DEFAULT_LIMIT);
         if let Some(WorkspaceTab::Table { result, .. }) = this.tabs.active_mut() {
             *result = Some(ResultView::new(
                 ResultSet {
@@ -2410,7 +2412,7 @@ fn a_moved_column_survives_a_relaunch(cx: &mut TestAppContext) {
     assert_eq!(order, ["name", "id"]);
 
     // And a fresh window restores it onto the result it loads next.
-    let restored = crate::tabs::Tabs::from_saved(&saved, 0);
+    let restored = crate::tabs::Tabs::from_saved(&saved, 0, dbui_app::domain::Page::DEFAULT_LIMIT);
     let mut tab = restored.items.into_iter().next().expect("the tab");
     let crate::tabs::WorkspaceTab::Table { column_order, .. } = &mut tab else {
         panic!("a table tab");
@@ -2502,7 +2504,7 @@ fn a_sort_survives_a_relaunch(cx: &mut TestAppContext) {
     assert_eq!(sort.as_ref().expect("saved").column, "name");
 
     // And a tab rebuilt from that comes back sorted the same way.
-    let restored = crate::tabs::Tabs::from_saved(&saved, 0);
+    let restored = crate::tabs::Tabs::from_saved(&saved, 0, dbui_app::domain::Page::DEFAULT_LIMIT);
     let Some(WorkspaceTab::Table { sort, .. }) = restored.active() else {
         panic!("a table tab");
     };
@@ -4543,24 +4545,23 @@ fn a_capped_result_saves_exactly_the_random_values_in_the_grid(cx: &mut TestAppC
     view.update(cx, |view, _| {
         let set = &view.tabs.active().unwrap().result().unwrap().set;
         assert!(set.truncated, "the editor stopped at its cap");
-        assert_eq!(set.rows.len(), dbui_app::domain::ResultSet::QUERY_ROW_CAP);
+        assert_eq!(
+            set.rows.len(),
+            dbui_app::domain::ResultSet::DEFAULT_QUERY_ROWS
+        );
     });
     let before = view.update(cx, |view, _| grid_column(view, 1)[0].clone());
     view.update(cx, |view, cx| {
         view.export_to_path(csv.0.clone(), crate::row_export::RowFormat::Csv, cx)
     });
     let said = settle_export(&view, cx);
-    assert!(said.contains("Exported 10000 rows"), "{said}");
+    assert!(said.contains("Exported 500 rows"), "{said}");
     let text = std::fs::read_to_string(&csv.0).unwrap();
-    assert_eq!(
-        text.lines().count(),
-        10_001,
-        "a header and the displayed rows"
-    );
+    assert_eq!(text.lines().count(), 501, "a header and the displayed rows");
     let first = text.lines().nth(1).unwrap();
     assert!(said.contains("Preview only"));
     assert_eq!(first, format!("1,{before}"));
-    assert!(text.lines().last().unwrap().starts_with("10000,"));
+    assert!(text.lines().last().unwrap().starts_with("500,"));
 }
 
 #[gpui::test]
@@ -10158,7 +10159,7 @@ fn restore_two_tabs(view: &Entity<DbUi>, cx: &mut VisualTestContext) {
     });
     cx.run_until_parked();
     view.update(cx, |view, cx| {
-        view.tabs = crate::tabs::Tabs::from_saved(&saved, 0);
+        view.tabs = crate::tabs::Tabs::from_saved(&saved, 0, dbui_app::domain::Page::DEFAULT_LIMIT);
         cx.notify();
     });
 }
@@ -11984,4 +11985,211 @@ fn redis_live_create_scan_edit_persist_and_delete_require_explicit_clicks(cx: &m
     });
     cx.run_until_parked();
     view.update(cx, |u, _| assert!(!u.redis_views.contains_key(&id)));
+}
+
+#[gpui::test]
+fn settings_shortcuts_work_over_startup_and_own_the_keyboard(cx: &mut TestAppContext) {
+    let _layout = layout_lock();
+    let (view, cx) = open_with(cx, saved_connections(1));
+    view.update(cx, |u, cx| {
+        u.connection_picker_open = true;
+        cx.notify();
+    });
+    cx.simulate_keystrokes("secondary-,");
+    draw_at_every_size(&view, cx);
+    assert!(cx.debug_bounds("settings-panel").is_some());
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_keystrokes(&typing("0"));
+    cx.simulate_keystrokes("secondary-s");
+    view.update(cx, |u, _| {
+        assert!(!u.connection_picker_open);
+        assert_eq!(u.settings.as_ref().unwrap().focused_input(), Some(0));
+        assert_eq!(u.workspace_prefs.query_row_limit, 500);
+    });
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_keystrokes(&typing("10001"));
+    cx.simulate_keystrokes("secondary-enter secondary-n enter");
+    view.update(cx, |u, _| {
+        assert!(u.settings.is_some() && u.modal.is_none());
+        assert_eq!(u.workspace_prefs.query_row_limit, 500);
+    });
+    cx.simulate_keystrokes("escape secondary-;");
+    view.update(cx, |u, _| {
+        assert_eq!(u.settings.as_ref().unwrap().inputs[0].text(), "500");
+    });
+    let button = cx.debug_bounds("settings-appearance").unwrap();
+    cx.simulate_click(button.center(), gpui::Modifiers::default());
+    draw_at_every_size(&view, cx);
+    let before = crate::theme::metrics::zoom_pct();
+    cx.simulate_keystrokes("right secondary-= escape");
+    view.update(cx, |u, _| {
+        assert!(u.settings.is_none());
+        assert_eq!(u.theme.id, crate::theme::default_theme().id);
+        assert_eq!(crate::theme::metrics::zoom_pct(), before);
+    });
+    cx.simulate_keystrokes("secondary-n secondary-,");
+    view.update(cx, |u, _| {
+        assert!(u.modal.is_some() && u.settings.is_none())
+    });
+}
+
+#[gpui::test]
+fn settings_limit_new_runs_and_tables_without_reexecuting_sql(cx: &mut TestAppContext) {
+    let _layout = layout_lock();
+    let (view, cx, _db) = open_connected(cx, "workspace-settings");
+    let sql = "SELECT id FROM members ORDER BY id";
+    view.update(cx, |u, cx| {
+        u.history.entries.clear();
+        u.put_sql_in_editor(sql, cx);
+    });
+    cx.run_until_parked();
+    let click = |cx: &mut VisualTestContext, id: &'static str| {
+        cx.run_until_parked();
+        let rect = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("missing {id}"));
+        cx.simulate_click(rect.center(), gpui::Modifiers::default());
+        cx.run_until_parked();
+    };
+    click(cx, "query-row-limit");
+    for (i, text) in ["1", "1", "13"].iter().enumerate() {
+        if i != 0 {
+            cx.simulate_keystrokes("tab");
+        }
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_keystrokes(&typing(text));
+    }
+    click(cx, "settings-history");
+    click(cx, "settings-restore");
+    click(cx, "settings-save");
+    let writes = view.update(cx, |u, _| {
+        assert!(u.settings.is_none());
+        assert_eq!(u.workspace_prefs.query_row_limit, 1);
+        assert_eq!(u.workspace_prefs.table_page_size, 1);
+        assert_eq!(u.query_timeout().unwrap().as_secs(), 13);
+        assert!(!u.workspace_prefs.save_query_history);
+        assert!(!u.workspace_prefs.restore_session);
+        assert_eq!(u.loads_in_flight, 0);
+        assert!(u.tabs.active().unwrap().result().is_none());
+        let Some(WorkspaceTab::Sql { editor, .. }) = u.tabs.active() else {
+            panic!()
+        };
+        assert_eq!(editor.text(), sql);
+        u.session_writes.get()
+    });
+
+    cx.simulate_keystrokes("secondary-enter");
+    settle(&view, cx, |u| {
+        u.tabs.active().and_then(|tab| tab.result()).is_some()
+    });
+    view.update(cx, |u, cx| {
+        let set = &u.tabs.active().unwrap().result().unwrap().set;
+        assert_eq!(set.rows.len(), 1);
+        assert!(set.truncated);
+        assert!(u.history.entries.is_empty());
+        u.open_table_tab(TableRef::new("main", "members"), cx);
+    });
+    settle(&view, cx, |u| {
+        u.tabs.active().and_then(|tab| tab.result()).is_some()
+    });
+    cx.simulate_keystrokes("secondary-,");
+    cx.simulate_keystrokes("tab secondary-a");
+    cx.simulate_keystrokes(&typing("51"));
+    cx.simulate_keystrokes("secondary-s");
+    view.update(cx, |u, cx| {
+        assert!(u.settings.is_none());
+        let Some(WorkspaceTab::Table {
+            page,
+            page_size_draft,
+            result,
+            ..
+        }) = u.tabs.active()
+        else {
+            panic!()
+        };
+        assert_eq!(page.limit, 1);
+        assert_eq!(page_size_draft.text(), "1");
+        assert_eq!(result.as_ref().unwrap().set.rows.len(), 1);
+        assert_eq!(u.workspace_prefs.table_page_size, 51);
+        u.open_table_tab(TableRef::new("main", "teams"), cx);
+        let Some(WorkspaceTab::Table {
+            page,
+            page_size_draft,
+            ..
+        }) = u.tabs.active()
+        else {
+            panic!()
+        };
+        assert_eq!(page.limit, 51);
+        assert_eq!(page_size_draft.text(), "51");
+        assert_eq!(u.session_writes.get(), writes);
+    });
+    settle(&view, cx, |u| u.loads_in_flight == 0);
+}
+
+#[gpui::test]
+fn settings_follow_keyboard_focus_in_a_short_window(cx: &mut TestAppContext) {
+    let _layout = layout_lock();
+    let (view, cx) = open(cx);
+    cx.simulate_resize(gpui::size(gpui::px(640.), gpui::px(320.)));
+    cx.simulate_keystrokes("secondary-,");
+    cx.run_until_parked();
+    let visible = |cx: &mut VisualTestContext, id: &'static str| {
+        let body = cx.debug_bounds("settings-body").expect("settings body");
+        let bounds = cx.debug_bounds(id).expect("settings control");
+        bounds.top() >= body.top() && bounds.bottom() <= body.bottom()
+    };
+    assert!(!visible(cx, "settings-restore"));
+    cx.simulate_keystrokes("tab tab tab tab");
+    cx.run_until_parked();
+    view.update(cx, |u, _| {
+        let inputs = &u.settings.as_ref().unwrap().inputs;
+        assert!(inputs.iter().all(|field| !field.has_selection()));
+    });
+    assert!(visible(cx, "settings-restore"));
+    cx.simulate_keystrokes("ctrl-tab tab tab");
+    cx.run_until_parked();
+    assert!(visible(cx, "settings-glass"));
+    cx.simulate_keystrokes("escape");
+}
+
+#[gpui::test]
+fn saving_settings_from_the_menu_does_not_commit_staged_rows(cx: &mut TestAppContext) {
+    let _layout = layout_lock();
+    let (view, cx, db) = open_connected(cx, "settings-staged-rows");
+    view.update(cx, |u, cx| {
+        u.open_table_tab(TableRef::new("main", "members"), cx)
+    });
+    settle_rows(&view, cx);
+    let original = read_back(&db.path, "SELECT name FROM members ORDER BY id");
+    view.update(cx, |u, cx| {
+        stage_one_edit(u, cx);
+        u.toggle_settings_menu(cx);
+    });
+    cx.run_until_parked();
+    let action = cx.debug_bounds("settings-open").unwrap();
+    cx.simulate_click(action.center(), gpui::Modifiers::default());
+    view.update(cx, |u, _| {
+        assert!(u.settings.is_some());
+        assert!(!u.settings_menu_open);
+    });
+    cx.simulate_keystrokes("secondary-s");
+    view.update(cx, |u, _| {
+        assert!(u.settings.is_none());
+        assert_eq!(u.collect_batch_edits().len(), 1);
+        assert!(u.production_guard.is_none());
+    });
+
+    assert_eq!(
+        read_back(&db.path, "SELECT name FROM members ORDER BY id"),
+        original
+    );
+    cx.simulate_keystrokes("secondary-shift-p");
+    cx.simulate_keystrokes(&typing("settings"));
+    cx.simulate_keystrokes("enter");
+    view.update(cx, |u, _| {
+        assert!(u.palette.is_none());
+        assert!(u.settings.is_some());
+        assert_eq!(u.collect_batch_edits().len(), 1);
+    });
 }

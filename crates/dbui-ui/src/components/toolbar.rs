@@ -188,6 +188,29 @@ impl DbUi {
                     .on_click(cx.listener(|this, _, _window, cx| this.add_row(cx))),
                 )
             })
+            .when(!is_table, |bar| {
+                bar.child(
+                    div()
+                        .id("query-row-limit")
+                        .debug_selector(|| "query-row-limit".into())
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_2()
+                        .h(metrics::control_height())
+                        .rounded_md()
+                        .cursor_pointer()
+                        .text_size(metrics::text_size_small())
+                        .text_color(theme.text_muted)
+                        .hover(|s| s.bg(theme.hover).text_color(theme.text))
+                        .child(super::icons::settings_icon(theme.text_muted))
+                        .child(format!(
+                            "Row limit  {}",
+                            self.workspace_prefs.query_row_limit
+                        ))
+                        .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx))),
+                )
+            })
             // Let the duplicate summary give up space to the controls. The
             // status bar below the grid still shows the full row range.
             .child(

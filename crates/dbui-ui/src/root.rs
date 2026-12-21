@@ -385,6 +385,7 @@ pub struct DbUi {
     pub(crate) runtime: DbRuntime,
     pub(crate) workspace: Workspace,
     pub(crate) theme: Theme,
+    pub(crate) workspace_prefs: store::WorkspacePrefs,
     pub(crate) focus_handle: FocusHandle,
     pub(crate) composition: Option<crate::ime::Composition>,
 
@@ -452,6 +453,7 @@ pub struct DbUi {
     pub(crate) connection_picker_open: bool,
     /// Titlebar gear dropdown: the app's own settings.
     pub(crate) settings_menu_open: bool,
+    pub(crate) settings: Option<crate::components::settings::SettingsSheet>,
     /// The detail panel's overflow (`⋮`) menu.
     pub(crate) detail_menu_open: bool,
     /// The rows-per-page preset dropdown in the toolbar.
@@ -763,6 +765,7 @@ impl DbUi {
             runtime,
             workspace,
             theme: Theme::default(),
+            workspace_prefs: store::WorkspacePrefs::default(),
             focus_handle,
             composition: None,
             focus: Focus::Sidebar,
@@ -788,6 +791,7 @@ impl DbUi {
             modal: None,
             connection_picker_open: false,
             settings_menu_open: false,
+            settings: None,
             detail_menu_open: false,
             page_size_menu_open: false,
             palette: None,
@@ -1085,8 +1089,9 @@ impl DbUi {
     }
 
     /// Everything the app remembers about how the window is laid out.
-    fn current_prefs(&self) -> store::Prefs {
+    pub(crate) fn current_prefs(&self) -> store::Prefs {
         store::Prefs {
+            workspace: self.workspace_prefs,
             theme: self.theme.id.to_string(),
             zoom_pct: metrics::zoom_pct(),
             sql_editor_height_px: f32::from(self.editor_height).round() as u32,
@@ -1123,6 +1128,11 @@ impl DbUi {
     }
 
     pub(crate) fn zoom_delta(&mut self, direction: i32, cx: &mut Context<Self>) {
+        if let Some(sheet) = self.settings.as_mut() {
+            sheet.adjust_zoom(direction);
+            cx.notify();
+            return;
+        }
         // Over the diagram, ⌘= and ⌘- zoom the drawing, not the app: that is
         // the thing being looked at, and it has a zoom of its own.
         if self.er_diagram.is_some() {
@@ -2015,7 +2025,8 @@ impl DbUi {
         // Same as `open_sql_tab`: what was typed reaches the staged batch
         // before the tab it belongs to stops being the one in front.
         self.stash_current_draft(cx);
-        self.tabs.open_table(table.clone());
+        self.tabs
+            .open_table(table.clone(), self.workspace_prefs.table_page_size);
         self.workspace.open_table = Some(table);
         self.selected_cell = None;
         self.persist_session();
@@ -2085,9 +2096,8 @@ impl DbUi {
             tab.set_error(None);
         }
 
-        // No timeout: a page load has never had one, and the connection's
-        // query timeout is a promise about the statements the user types.
-        let (stop_handle, stop) = commands::stop_signal(None);
+        // Browsing a page uses the same timeout as counting its rows.
+        let (stop_handle, stop) = commands::stop_signal(self.query_timeout());
         let run = self.next_run;
         self.next_run += 1;
         let load_key = (Some(connection), tab_id);
@@ -2993,13 +3003,21 @@ impl DbUi {
             .is_some_and(|e| e.config.environment.confirms_writes())
     }
 
+    pub(crate) fn query_timeout(&self) -> Option<std::time::Duration> {
+        let seconds = self
+            .workspace
+            .active()
+            .map_or(0, |entry| entry.config.query_timeout_secs);
+        self.workspace_prefs.timeout_for(seconds)
+    }
+
     /// Add statements to the history and write it out.
     ///
     /// Recorded when they are *sent*, not when they land: a statement that
     /// errored is often the one most worth getting back, and one that never
     /// returns is worth seeing too. The outcome is folded in when it arrives.
     fn record_history(&mut self, statements: &[String]) {
-        if self.active_is_production() {
+        if !self.workspace_prefs.save_query_history || self.active_is_production() {
             return;
         }
         let connection = self.workspace.active_id();
@@ -3023,7 +3041,7 @@ impl DbUi {
 
     /// Mark the most recent history entry as having failed.
     fn record_history_failure(&mut self, sql: &str) {
-        if self.active_is_production() {
+        if !self.workspace_prefs.save_query_history || self.active_is_production() {
             return;
         }
         if let Some(entry) = self
@@ -3086,13 +3104,7 @@ impl DbUi {
         }
 
         let sent = statements.clone();
-        let timeout = self
-            .workspace
-            .active()
-            .map(|entry| entry.config.query_timeout_secs)
-            .filter(|seconds| *seconds > 0)
-            .map(|seconds| std::time::Duration::from_secs(u64::from(seconds)));
-        let (stop_handle, stop) = commands::stop_signal(timeout);
+        let (stop_handle, stop) = commands::stop_signal(self.query_timeout());
         // A second run on the same tab replaces the first's handle: that run
         // is superseded -- its result will be dropped as stale -- and Stop
         // now means the one the user is looking at.
@@ -3100,7 +3112,13 @@ impl DbUi {
         self.next_run += 1;
         let run_key = (self.workspace.active_id(), tab_id);
         self.running.insert(run_key, (run, stop_handle));
-        let task = commands::run_queries(&self.runtime, driver, statements, stop);
+        let task = commands::run_queries(
+            &self.runtime,
+            driver,
+            statements,
+            self.workspace_prefs.query_row_limit,
+            stop,
+        );
         cx.spawn(async move |this, cx| {
             let landed = task.await;
             this.update(cx, |this, cx| {
@@ -3521,7 +3539,7 @@ impl DbUi {
             return;
         };
 
-        let limit = parsed.clamp(1, 5_000);
+        let limit = parsed.clamp(1, Page::MAX_LIMIT);
         if limit != parsed {
             *page_size_draft = crate::text_input::TextInput::with_text(limit.to_string(), false);
         }
@@ -6215,6 +6233,9 @@ impl DbUi {
     /// an unwritable one is not worth taking over the status bar that is
     /// describing the user's actual query.
     pub(crate) fn persist_session(&self) {
+        if !self.workspace_prefs.restore_session {
+            return;
+        }
         // How many times the session has been written, so a test can hold the
         // line that a drag writes once on release and not once a slot.
         #[cfg(test)]
@@ -6245,7 +6266,11 @@ impl DbUi {
             if !self.workspace.is_open(saved.connection) {
                 continue;
             }
-            let tabs = Tabs::from_saved(&saved.tabs, saved.active_tab);
+            let tabs = Tabs::from_saved(
+                &saved.tabs,
+                saved.active_tab,
+                self.workspace_prefs.table_page_size,
+            );
             if Some(saved.connection) == active {
                 self.tabs = tabs;
             } else {
@@ -6273,6 +6298,17 @@ impl DbUi {
     /// believes the keyboard is its own.
     fn keyboard_is_claimed(&self) -> bool {
         self.redis_active()
+            || self.dialog_is_open()
+            || self.connection_picker_open
+            || self.settings_menu_open
+            || self.detail_menu_open
+            || self.page_size_menu_open
+    }
+
+    /// Settings may replace a transient menu, including the startup picker,
+    /// but cannot cover a confirmation or steal focus from a text composition.
+    pub(crate) fn dialog_is_open(&self) -> bool {
+        self.settings.is_some()
             || self.composition.is_some()
             || self.palette.is_some()
             || self.confirm.is_some()
@@ -6284,10 +6320,6 @@ impl DbUi {
             || self.close_guard.is_some()
             || self.context_menu.is_some()
             || self.modal.is_some()
-            || self.connection_picker_open
-            || self.settings_menu_open
-            || self.detail_menu_open
-            || self.page_size_menu_open
             || self.schema_sheet.is_some()
     }
 
@@ -6310,6 +6342,10 @@ impl DbUi {
         let shift = keystroke.modifiers.shift;
         let alt = keystroke.modifiers.alt;
 
+        if self.settings.is_some() {
+            self.handle_settings_key(keystroke, cx);
+            return;
+        }
         if self.migration.is_some() {
             self.handle_migration_key(keystroke, cx);
             return;
@@ -7229,13 +7265,7 @@ impl DbUi {
         if self.running.contains_key(&key) || self.table_loads.contains_key(&key) {
             return;
         }
-        let timeout = self
-            .workspace
-            .active()
-            .map(|e| e.config.query_timeout_secs)
-            .filter(|t| *t != 0)
-            .map(|t| std::time::Duration::from_secs(t.into()));
-        let (handle, stop) = commands::stop_signal(timeout);
+        let (handle, stop) = commands::stop_signal(self.query_timeout());
         let task = commands::count_table(
             &self.runtime,
             driver,
@@ -7303,7 +7333,11 @@ impl Render for DbUi {
         if window.focused(cx).is_none() {
             window.focus(&self.focus_handle);
         }
-        if !self.workspace.is_empty() || self.modal.is_some() || self.tabs.active().is_some() {
+        if !self.workspace.is_empty()
+            || self.modal.is_some()
+            || self.settings.is_some()
+            || self.tabs.active().is_some()
+        {
             crate::load_bundled_fonts(cx);
         }
         window.set_rem_size(metrics::rem_size());
@@ -7338,6 +7372,7 @@ impl Render for DbUi {
         let er_diagram = self.render_er_diagram(cx);
         let param_sheet = self.render_param_sheet(cx);
         let migration = self.render_migration(cx);
+        let settings = self.render_settings(window, cx);
         let schema_sheet = self.render_schema_sheet(cx);
         let drag_ghost = self.render_drag_ghost();
         let input = self.native_input_layer(cx);
@@ -7443,6 +7478,11 @@ impl Render for DbUi {
             // the guard's own Enter handling was skipped. Not registering
             // them is the only thing that lets the keystroke through to the
             // panel -- stopping propagation inside `on_key` is too late.
+            .when(!self.dialog_is_open(), |root| {
+                root.on_action(
+                    cx.listener(|this, _: &crate::OpenSettings, _, cx| this.open_settings(cx)),
+                )
+            })
             .when(!self.keyboard_is_claimed(), |root| {
                 root.on_action(cx.listener(|this, _: &crate::NewConnection, _window, cx| {
                     this.open_new_connection(cx)
@@ -7650,6 +7690,7 @@ impl Render for DbUi {
             .children(schema_sheet)
             .children(production_guard)
             .children(migration)
+            .children(settings)
             // Over everything: it is the pointer's, and the pointer can be
             // anywhere.
             .children(drag_ghost)

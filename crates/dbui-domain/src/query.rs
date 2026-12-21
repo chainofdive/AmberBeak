@@ -53,14 +53,16 @@ pub enum TransactionState {
 pub struct ResultSet {
     pub columns: Vec<ColumnInfo>,
     pub rows: Vec<Row>,
-    /// Set when the adapter stopped at [`Page::limit`] -- or, for a query
-    /// typed in the editor, at [`ResultSet::QUERY_ROW_CAP`] -- and the server
-    /// had more. The status bar says so, because a silently clipped result
+    /// Set when more rows exist than fit in a table page or in the
+    /// configured SQL result. The status bar says so, because a clipped result
     /// set is how someone concludes a table has 500 rows when it has 5 million.
     pub truncated: bool,
 }
 
 impl ResultSet {
+    /// Rows retained per statement in a new SQL editor.
+    pub const DEFAULT_QUERY_ROWS: usize = 500;
+
     /// The most rows a hand-written query keeps. A table is paged, but a
     /// query's rows used to be read in full, so a `SELECT` over a big table
     /// held all of it in memory at once. Past this the result is marked
@@ -215,6 +217,7 @@ impl Page {
     /// Enough to fill any window several times over, small enough that opening
     /// a billion-row table is still instant.
     pub const DEFAULT_LIMIT: u32 = 500;
+    pub const MAX_LIMIT: u32 = 5_000;
 
     pub fn first() -> Self {
         Self {

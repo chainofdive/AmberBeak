@@ -2,7 +2,7 @@
 
 이 절차는 **Aurora MySQL 8 호환 클러스터와 AWS IAM 인증**을 기준으로 합니다. 기존 DataGrip의 연결 설정만 복사합니다. 테이블, 데이터, SQL 콘솔, 쿼리 기록, 비밀번호, AWS 세션은 옮기지 않습니다. 원본 파일은 그대로 둡니다.
 
-[English](MAC-DATAGRIP.md) · [전체 CLI 명령과 MCP](CLI.md) · [AWS 연결 원리](AWS.md)
+[English](MAC-DATAGRIP.md) · [전체 CLI 명령과 MCP](CLI.md) · [AWS 연결 원리](AWS.md) · [앱 설정과 업데이트](SETTINGS.ko.md)
 
 이미 설치했다면 앱을 종료한 뒤 최신 소스에서 `./scripts/install-macos.sh --replace --with-rds-ca`로 업데이트하세요. 기존 Aurora 연결은 그대로 유지하고, [환경과 권한만 수정](#이미-020에서-옮긴-경우)하거나 [Redis만 따로 가져오기](REDIS.ko.md)를 선택할 수 있습니다.
 

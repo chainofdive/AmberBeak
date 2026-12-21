@@ -25,6 +25,10 @@ pub(crate) struct Composition {
 
 impl DbUi {
     fn ime_input(&mut self) -> Option<&mut TextInput> {
+        if let Some(sheet) = &self.settings {
+            let field = sheet.focused_input()?;
+            return self.input_mut(InputTarget::SettingsField(field));
+        }
         if self.palette.is_some() {
             return self.input_mut(InputTarget::PaletteQuery);
         }
@@ -109,6 +113,7 @@ impl DbUi {
 
     fn ime_editor(&self) -> bool {
         !self.redis_active()
+            && self.settings.is_none()
             && self.focus == Focus::Editor
             && self.palette.is_none()
             && self.modal.is_none()
@@ -236,6 +241,8 @@ impl DbUi {
             {
                 self.auto_complete(cx);
             }
+        } else if let Some(sheet) = self.settings.as_mut() {
+            sheet.clear_error();
         } else if let Some(palette) = self.palette.as_mut() {
             palette.selected = 0;
             if palette.kind == PaletteKind::Themes {

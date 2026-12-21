@@ -875,16 +875,20 @@ impl QuerySort {
 }
 
 impl WorkspaceTab {
-    fn table(id: TabId, table: TableRef) -> Self {
+    fn table(id: TabId, table: TableRef, page_size: u32) -> Self {
+        let page_size = page_size.clamp(1, Page::MAX_LIMIT);
         Self::Table {
             id,
             load_seq: 0,
             table,
-            page: Page::first(),
+            page: Page {
+                limit: page_size,
+                offset: 0,
+            },
             where_clause: String::new(),
             sort: None,
             where_draft: TextInput::new(false),
-            page_size_draft: TextInput::with_text(Page::DEFAULT_LIMIT.to_string(), false),
+            page_size_draft: TextInput::with_text(page_size.to_string(), false),
             hidden_columns: HashSet::new(),
             column_widths: std::collections::HashMap::new(),
             column_order: Vec::new(),
@@ -1171,7 +1175,7 @@ impl WorkspaceTab {
         }
     }
 
-    fn from_saved(id: TabId, saved: &SavedTab) -> Self {
+    fn from_saved(id: TabId, saved: &SavedTab, page_size: u32) -> Self {
         match saved {
             SavedTab::Table {
                 schema,
@@ -1181,7 +1185,7 @@ impl WorkspaceTab {
                 column_order,
                 sort,
             } => {
-                let mut tab = Self::table(id, TableRef::new(schema, name));
+                let mut tab = Self::table(id, TableRef::new(schema, name), page_size);
                 if let Self::Table {
                     where_clause: clause,
                     where_draft,
@@ -1264,7 +1268,7 @@ impl Tabs {
     }
 
     /// Focus an existing tab for `table`, or push a new one. Returns the index.
-    pub fn open_table(&mut self, table: TableRef) -> usize {
+    pub fn open_table(&mut self, table: TableRef, page_size: u32) -> usize {
         if let Some(index) = self
             .items
             .iter()
@@ -1274,7 +1278,7 @@ impl Tabs {
             return index;
         }
         let id = self.alloc_id();
-        self.items.push(WorkspaceTab::table(id, table));
+        self.items.push(WorkspaceTab::table(id, table, page_size));
         self.active = self.items.len() - 1;
         self.active
     }
@@ -1388,11 +1392,12 @@ impl Tabs {
 
     /// Rebuild a tab set from disk. Every tab starts with no rows: the active
     /// one loads when the connection it belongs to is in front and connected.
-    pub fn from_saved(saved: &[SavedTab], active: usize) -> Self {
+    pub fn from_saved(saved: &[SavedTab], active: usize, page_size: u32) -> Self {
         let mut tabs = Self::default();
         for entry in saved {
             let id = tabs.alloc_id();
-            tabs.items.push(WorkspaceTab::from_saved(id, entry));
+            tabs.items
+                .push(WorkspaceTab::from_saved(id, entry, page_size));
         }
         tabs.active = active.min(tabs.items.len().saturating_sub(1));
         tabs
@@ -1555,8 +1560,8 @@ mod tests {
     #[test]
     fn open_table_assigns_stable_ids() {
         let mut tabs = Tabs::default();
-        tabs.open_table(TableRef::new("public", "a"));
-        tabs.open_table(TableRef::new("public", "b"));
+        tabs.open_table(TableRef::new("public", "a"), Page::DEFAULT_LIMIT);
+        tabs.open_table(TableRef::new("public", "b"), Page::DEFAULT_LIMIT);
         assert_eq!(tabs.items[0].id(), 0);
         assert_eq!(tabs.items[1].id(), 1);
         assert_eq!(tabs.active_id(), Some(1));
@@ -1565,7 +1570,7 @@ mod tests {
     #[test]
     fn begin_load_invalidates_prior_seq() {
         let mut tabs = Tabs::default();
-        tabs.open_table(TableRef::new("public", "a"));
+        tabs.open_table(TableRef::new("public", "a"), Page::DEFAULT_LIMIT);
         let (id, seq1) = tabs.begin_active_load().unwrap();
         assert!(tabs.load_is_current(id, seq1));
         let (id2, seq2) = tabs.begin_active_load().unwrap();
@@ -1577,9 +1582,9 @@ mod tests {
     #[test]
     fn get_mut_finds_inactive_tab() {
         let mut tabs = Tabs::default();
-        tabs.open_table(TableRef::new("public", "a"));
+        tabs.open_table(TableRef::new("public", "a"), Page::DEFAULT_LIMIT);
         let a = tabs.active_id().unwrap();
-        tabs.open_table(TableRef::new("public", "b"));
+        tabs.open_table(TableRef::new("public", "b"), Page::DEFAULT_LIMIT);
         assert_ne!(tabs.active_id(), Some(a));
         assert!(matches!(tabs.get_mut(a), Some(WorkspaceTab::Table { .. })));
     }
@@ -1591,8 +1596,8 @@ mod tests {
     #[test]
     fn a_tab_set_survives_a_save_and_reload() {
         let mut tabs = Tabs::default();
-        tabs.open_table(TableRef::new("public", "users"));
-        tabs.open_table(TableRef::new("shop", "orders"));
+        tabs.open_table(TableRef::new("public", "users"), Page::DEFAULT_LIMIT);
+        tabs.open_table(TableRef::new("shop", "orders"), Page::DEFAULT_LIMIT);
         tabs.open_sql();
         if let Some(WorkspaceTab::Sql { editor, .. }) = tabs.active_mut() {
             *editor = TextInput::with_text("select 1", true);
@@ -1600,7 +1605,7 @@ mod tests {
         tabs.activate(1);
 
         let (saved, active) = tabs.to_saved();
-        let restored = Tabs::from_saved(&saved, active);
+        let restored = Tabs::from_saved(&saved, active, Page::DEFAULT_LIMIT);
 
         assert_eq!(restored.items.len(), 3);
         assert_eq!(restored.active, 1);
@@ -1620,7 +1625,7 @@ mod tests {
     #[test]
     fn a_filtered_table_tab_comes_back_filtered() {
         let mut tabs = Tabs::default();
-        tabs.open_table(TableRef::new("public", "users"));
+        tabs.open_table(TableRef::new("public", "users"), Page::DEFAULT_LIMIT);
         if let Some(WorkspaceTab::Table {
             where_clause,
             hidden_columns,
@@ -1632,7 +1637,7 @@ mod tests {
         }
 
         let (saved, active) = tabs.to_saved();
-        let restored = Tabs::from_saved(&saved, active);
+        let restored = Tabs::from_saved(&saved, active, Page::DEFAULT_LIMIT);
 
         let WorkspaceTab::Table {
             where_clause,
@@ -1646,6 +1651,25 @@ mod tests {
         assert_eq!(where_clause, "id > 10");
         assert_eq!(where_draft.text(), "id > 10");
         assert!(hidden_columns.contains("secret"));
+    }
+
+    #[test]
+    fn restored_tables_use_the_saved_app_default_for_page_and_editor() {
+        let mut tabs = Tabs::default();
+        tabs.open_table(TableRef::new("public", "users"), 100);
+        let (saved, active) = tabs.to_saved();
+        let restored = Tabs::from_saved(&saved, active, 25);
+        let Some(WorkspaceTab::Table {
+            page,
+            page_size_draft,
+            ..
+        }) = restored.active()
+        else {
+            panic!("missing restored table");
+        };
+        assert_eq!(page.limit, 25);
+        assert_eq!(page.offset, 0);
+        assert_eq!(page_size_draft.text(), "25");
     }
 
     /// Ids are minted fresh on restore, so an in-flight load keyed off an id
@@ -1667,18 +1691,19 @@ mod tests {
                 },
             ],
             0,
+            Page::DEFAULT_LIMIT,
         );
         assert_eq!(restored.items[0].id(), 0);
         assert_eq!(restored.items[1].id(), 1);
 
         let mut restored = restored;
-        restored.open_table(TableRef::new("public", "orders"));
+        restored.open_table(TableRef::new("public", "orders"), Page::DEFAULT_LIMIT);
         assert_eq!(restored.items[2].id(), 2, "ids must not collide");
     }
 
     #[test]
     fn an_empty_save_restores_to_an_empty_tab_set() {
-        let restored = Tabs::from_saved(&[], 4);
+        let restored = Tabs::from_saved(&[], 4, Page::DEFAULT_LIMIT);
         assert!(restored.items.is_empty());
         assert_eq!(restored.active, 0);
         assert!(!restored.active_needs_load());
@@ -1688,7 +1713,7 @@ mod tests {
     #[test]
     fn clearing_results_keeps_the_tabs() {
         let mut tabs = Tabs::default();
-        tabs.open_table(TableRef::new("public", "users"));
+        tabs.open_table(TableRef::new("public", "users"), Page::DEFAULT_LIMIT);
         assert!(tabs.active_needs_load(), "a tab with no rows wants a load");
 
         if let Some(WorkspaceTab::Table { selected_row, .. }) = tabs.active_mut() {
@@ -1711,6 +1736,7 @@ mod tests {
                 text: "delete from users".into(),
             }],
             0,
+            Page::DEFAULT_LIMIT,
         );
         assert!(!tabs.active_needs_load());
     }

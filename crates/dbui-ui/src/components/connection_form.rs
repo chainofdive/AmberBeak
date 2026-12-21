@@ -22,7 +22,7 @@ pub enum Field {
     Region,
     Database,
     CaPath,
-    /// Seconds before a statement is stopped. Blank for no limit.
+    /// SQL timeout in seconds. Blank inherits the application setting.
     Timeout,
     /// A folder in the connection list. Blank for none.
     Group,
@@ -105,7 +105,7 @@ impl Field {
             Field::Profile => Some("AWS CLI profile"),
             Field::Region => Some("ap-northeast-2"),
             Field::CaPath => Some("Optional PEM bundle"),
-            Field::Timeout => Some("None · seconds"),
+            Field::Timeout => Some("App default · seconds"),
             Field::Group => Some("None · e.g. Acme"),
             Field::SshUser => Some("From ~/.ssh/config"),
             Field::SshKey => Some("Agent · ~/.ssh/config"),

@@ -46,6 +46,7 @@ impl Palette {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ActionId {
+    OpenSettings,
     NewConnection,
     ImportTablePlus,
     ImportConnections,
@@ -122,6 +123,7 @@ impl ActionId {
         matches!(
             self,
             NewConnection
+                | OpenSettings
                 | ImportTablePlus
                 | ImportConnections
                 | ImportDataGrip
@@ -508,6 +510,12 @@ const ACTIONS: &[ActionDef] = &[
         id: ActionId::ToggleAssistant,
         label: "Toggle Assistant",
         shortcut: Some(shortcut!("⌘I", "Ctrl+I")),
+        section: "View",
+    },
+    ActionDef {
+        id: ActionId::OpenSettings,
+        label: "Settings…",
+        shortcut: Some(shortcut!("⌘,", "Ctrl+,")),
         section: "View",
     },
     ActionDef {
@@ -1036,7 +1044,8 @@ impl DbUi {
         );
 
         match id {
-            ActionId::NewConnection
+            ActionId::OpenSettings
+            | ActionId::NewConnection
             | ActionId::ImportTablePlus
             | ActionId::ImportDataGrip
             | ActionId::ImportConnections
@@ -1198,6 +1207,7 @@ impl DbUi {
 
     fn run_action(&mut self, id: ActionId, cx: &mut Context<Self>) {
         match id {
+            ActionId::OpenSettings => self.open_settings(cx),
             ActionId::NewConnection => self.open_new_connection(cx),
             ActionId::ImportTablePlus => {
                 self.choose_import(dbui_app::profiles::Source::TablePlus, cx)

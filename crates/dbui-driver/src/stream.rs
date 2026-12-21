@@ -1,9 +1,45 @@
-//! Reading a query's every row a page at a time, for an export that is not
-//! bound by the editor's row cap.
+//! Bounded editor results and paged, full-result exports.
 
 use crate::error::{DriverError, Result};
 use dbui_domain::{ColumnInfo, ResultSet, Value};
 use futures_util::{Stream, TryStreamExt as _};
+
+/// One extra row signals truncation to the result builder. A truncated
+/// preview need not mean that execution stopped early.
+pub(crate) struct Preview<R> {
+    pub rows: Vec<R>,
+    pub cut_short: bool,
+}
+
+/// Bound memory even for a write with RETURNING. Cancelling that write as
+/// soon as the grid is full could roll it back or hide a late server error.
+/// Let possible writes finish, discarding surplus rows. For a read we can
+/// still stop at the first extra row and release the connection promptly.
+pub(crate) async fn preview<R>(
+    rows: impl Stream<Item = std::result::Result<R, sqlx::Error>>,
+    sql: &str,
+    limit: usize,
+) -> std::result::Result<Preview<R>, sqlx::Error> {
+    let mut rows = std::pin::pin!(rows);
+    let mut kept = Vec::new();
+    while let Some(row) = rows.try_next().await? {
+        kept.push(row);
+        if kept.len() > limit {
+            let cut_short = !dbui_domain::writes(sql);
+            if !cut_short {
+                while rows.try_next().await?.is_some() {}
+            }
+            return Ok(Preview {
+                rows: kept,
+                cut_short,
+            });
+        }
+    }
+    Ok(Preview {
+        rows: kept,
+        cut_short: false,
+    })
+}
 
 /// Where streamed rows go: the columns, then each page of values.
 pub type RowSink<'a> =
@@ -41,6 +77,34 @@ pub(crate) async fn drain<R>(
         }
         if done {
             return Ok(total);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::stream;
+
+    #[tokio::test]
+    async fn preview_stops_reads_but_reports_errors_after_truncated_writes() {
+        let rows = || stream::iter([Ok(1), Ok(2), Err(sqlx::Error::RowNotFound)]);
+        let read = preview(rows(), "SELECT id FROM people", 1).await.unwrap();
+        assert!(read.cut_short);
+        assert_eq!(read.rows, [1, 2]);
+        for sql in [
+            "UPDATE people SET nickname = 'new' RETURNING id",
+            "WITH gone AS (DELETE FROM people RETURNING id) SELECT id FROM gone",
+            "CALL update_people()",
+        ] {
+            assert!(matches!(
+                preview(rows(), sql, 1).await,
+                Err(sqlx::Error::RowNotFound)
+            ));
+            let all = stream::iter((1..=20).map(Ok));
+            let write = preview(all, sql, 1).await.unwrap();
+            assert!(!write.cut_short);
+            assert_eq!(write.rows, [1, 2]);
         }
     }
 }

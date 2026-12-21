@@ -15,7 +15,6 @@ use dbui_domain::{
     ObjectKind, Page, QueryOutcome, QueryResult, QueryStats, ResultSet, Row as DomainRow, Schema,
     ServerSession, SortKey, Table, TableRef, TlsMode, TransactionState, Value,
 };
-use futures_util::{StreamExt as _, TryStreamExt as _};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use sqlx::{AssertSqlSafe, Column as _, Row as _, SqlSafeStr as _, TypeInfo as _};
 use std::time::{Duration, Instant};
@@ -751,10 +750,11 @@ impl PostgresDriver {
         let tracking = token.track(lease.session());
         let was_open = console && self.sessions.console_transaction() != TransactionState::Idle;
 
+        let row_limit = token.row_limit();
         let started = Instant::now();
 
         enum Ran {
-            Rows(Vec<sqlx::postgres::PgRow>),
+            Rows(crate::stream::Preview<sqlx::postgres::PgRow>),
             Affected(u64),
         }
         // Never kept as a prepared statement (`persistent(false)`): run again
@@ -766,16 +766,15 @@ impl PostgresDriver {
         let ran = loop {
             attempts += 1;
             let ran = if returns_rows {
-                // One row past the cap says whether there were more. The rest
-                // are never decoded or kept, and `cut_short` stops the server
-                // sending them.
-                sqlx::query(AssertSqlSafe(sql.to_string()))
-                    .persistent(false)
-                    .fetch(lease.conn())
-                    .take(ResultSet::QUERY_ROW_CAP + 1)
-                    .try_collect()
-                    .await
-                    .map(Ran::Rows)
+                crate::stream::preview(
+                    sqlx::query(AssertSqlSafe(sql.to_string()))
+                        .persistent(false)
+                        .fetch(lease.conn()),
+                    sql,
+                    row_limit,
+                )
+                .await
+                .map(Ran::Rows)
             } else {
                 sqlx::query(AssertSqlSafe(sql.to_string()))
                     .persistent(false)
@@ -795,8 +794,7 @@ impl PostgresDriver {
         };
         tracking.finish().await;
 
-        let cut_short =
-            matches!(&ran, Ok(Ran::Rows(rows)) if rows.len() > ResultSet::QUERY_ROW_CAP);
+        let cut_short = matches!(&ran, Ok(Ran::Rows(preview)) if preview.cut_short);
         let ready = !cut_short || lease.cut_short(&self.pool).await;
         if ready && crate::sessions::survives(&ran) {
             lease.note_transaction(sql).await;
@@ -815,8 +813,8 @@ impl PostgresDriver {
         }
 
         let outcome = match ran.map_err(|error| DriverError::query(sql, &error))? {
-            Ran::Rows(rows) => {
-                let mut set = build_result_set(rows, ResultSet::QUERY_ROW_CAP);
+            Ran::Rows(preview) => {
+                let mut set = build_result_set(preview.rows, row_limit);
                 self.backfill_columns(&mut set, sql).await;
                 QueryOutcome::Rows(set)
             }

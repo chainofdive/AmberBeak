@@ -78,21 +78,27 @@ pub fn run() {
 
     // A store that cannot be read is not fatal: the app opens with no saved
     // connections, and says why on the status bar once there is one.
-    let (saved, load_error) = match store::connections_path().and_then(|path| store::load(&path)) {
-        Ok(configs) => (configs, None),
-        Err(error) => (Vec::new(), Some(error.to_string())),
-    };
+    let (saved, mut load_error) =
+        match store::connections_path().and_then(|path| store::load(&path)) {
+            Ok(configs) => (configs, None),
+            Err(error) => (Vec::new(), Some(error.to_string())),
+        };
 
-    let prefs = store::prefs_path()
-        .and_then(|path| store::load_prefs(&path))
-        .unwrap_or_default();
+    let prefs = startup::preferences(
+        store::prefs_path().and_then(|path| store::load_prefs(&path)),
+        &mut load_error,
+    );
 
     // What was open last time. Pruned against the connections that actually
     // loaded, so a session naming a deleted -- or unreadable -- connection
     // opens one tab fewer rather than a tab onto nothing.
-    let mut last_session = session::session_path()
-        .map(|path| session::load(&path))
-        .unwrap_or_default();
+    let mut last_session = if prefs.workspace.restore_session {
+        session::session_path()
+            .map(|path| session::load(&path))
+            .unwrap_or_default()
+    } else {
+        dbui_app::Session::default()
+    };
     last_session.prune(&saved.iter().map(|config| config.id).collect::<Vec<_>>());
     for tab in &mut last_session.tabs {
         if saved
@@ -161,6 +167,7 @@ pub fn run() {
                 }
 
                 let mut view = DbUi::new(runtime, workspace, focus);
+                view.workspace_prefs = prefs.workspace;
                 view.apply_theme_id(&theme_id);
                 view.apply_zoom_pct(zoom_pct);
                 view.apply_editor_height_px(editor_height_px);
@@ -209,6 +216,8 @@ pub fn run() {
 pub(crate) fn key_bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("secondary-q", Quit, None),
+        KeyBinding::new("secondary-;", OpenSettings, Some("DbUi")),
+        KeyBinding::new("secondary-,", OpenSettings, Some("DbUi")),
         KeyBinding::new("secondary-n", NewConnection, Some("DbUi")),
         KeyBinding::new("secondary-p", GoToTable, Some("DbUi")),
         KeyBinding::new("secondary-shift-p", CommandPalette, Some("DbUi")),
@@ -264,7 +273,11 @@ fn menus() -> Vec<Menu> {
     vec![
         Menu {
             name: "AmberBeak".into(),
-            items: vec![MenuItem::action("Quit AmberBeak", Quit)],
+            items: vec![
+                MenuItem::action("Settings…", OpenSettings),
+                MenuItem::separator(),
+                MenuItem::action("Quit AmberBeak", Quit),
+            ],
         },
         Menu {
             name: "Connection".into(),
@@ -346,6 +359,7 @@ gpui::actions!(
     dbui,
     [
         Quit,
+        OpenSettings,
         NewConnection,
         GoToTable,
         CommandPalette,

@@ -2,6 +2,12 @@
 
 The performance measurements below cover the desktop preview on one development Mac before the rename to AmberBeak. The commands use the current package name. The supported file database is SQLite. See [build instructions](../README.md), [AWS setup](AWS.md) and [Desktop CI](https://github.com/chainofdive/AmberBeak/actions/workflows/desktop.yml).
 
+## Settings in 0.4.0
+
+The Mac check uses a disposable profile with old layout preferences and a read-only SQLite file containing 1,100 rows. Both settings shortcuts open the sheet. Changing the SQL limit from 500 to 75 preserves the existing result until the next run. A new table opens at 25 rows, a recursive query times out with a one-second setting, and disabling history and restore keeps the new SQL out of both files. Relaunching with restore off opens the connection picker. With restore back on, the app reopens the table with 25 rows. Keyboard navigation was checked at 200% zoom.
+
+The automated checks cover numeric boundaries, failed saves, layout retention, independent history and session settings, table restoration, and the difference between exporting displayed rows and streaming the full result. A simulated late failure after a truncated write must reach the caller. The live Postgres and MySQL suites test the configured cap, exact-size results, the next statement and an open transaction. SQLite and Postgres also check a capped `UPDATE … RETURNING`.
+
 ## Repeated imports in 0.3.1
 
 The CLI regression test imports one Redis entry, changes its environment and access in separate reviewed edits, then previews the full DataGrip project. It checks that a second endpoint can be added without changing the first profile, rejects stale fingerprints and a changed database index, and verifies that repeating the operation leaves the profile file byte-identical. Another test checks the saved access of two Aurora profiles that share a route. The desktop test checks that selecting all new rows skips the edited profile.

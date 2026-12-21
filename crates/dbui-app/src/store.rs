@@ -7,7 +7,7 @@
 //! tunnel's password is a second secret beside the first, under its own
 //! account, and goes through exactly the same rules.
 
-use dbui_domain::{ConnectionConfig, ConnectionId};
+use dbui_domain::{ConnectionConfig, ConnectionId, Page, ResultSet};
 use keyring::Entry;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -27,7 +27,7 @@ pub enum StoreError {
     Read { path: PathBuf, message: String },
     #[error("Could not write {path}: {message}")]
     Write { path: PathBuf, message: String },
-    #[error("{path} is not valid connection JSON: {message}")]
+    #[error("Invalid settings in {path}: {message}")]
     Parse { path: PathBuf, message: String },
 }
 
@@ -158,6 +158,8 @@ pub fn prefs_path() -> Result<PathBuf, StoreError> {
 /// Window preferences persisted beside connections.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Prefs {
+    #[serde(flatten)]
+    pub workspace: WorkspacePrefs,
     /// Theme id (`wave`, `light`, `gruvbox-dark`, …).
     #[serde(default = "default_theme_id")]
     pub theme: String,
@@ -185,6 +187,53 @@ pub struct Prefs {
     /// from showing through as shapes.
     #[serde(default = "default_glass_blur")]
     pub glass_blur: u32,
+}
+
+/// User defaults are separate from the connection catalog. Editing a
+/// connection or importing a new one must never overwrite these settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct WorkspacePrefs {
+    pub query_row_limit: usize,
+    pub table_page_size: u32,
+    pub query_timeout_secs: u32,
+    pub save_query_history: bool,
+    pub restore_session: bool,
+}
+
+impl Default for WorkspacePrefs {
+    fn default() -> Self {
+        Self {
+            query_row_limit: ResultSet::DEFAULT_QUERY_ROWS,
+            table_page_size: Page::DEFAULT_LIMIT,
+            query_timeout_secs: 0,
+            save_query_history: true,
+            restore_session: true,
+        }
+    }
+}
+
+impl WorkspacePrefs {
+    pub const MAX_TIMEOUT_SECS: u32 = 86_400;
+
+    pub fn timeout_for(&self, connection_secs: u32) -> Option<std::time::Duration> {
+        let secs = if connection_secs == 0 {
+            self.query_timeout_secs
+        } else {
+            connection_secs
+        };
+        (secs != 0).then(|| std::time::Duration::from_secs(secs.into()))
+    }
+
+    fn normalize(&mut self) {
+        if !(1..=ResultSet::QUERY_ROW_CAP).contains(&self.query_row_limit) {
+            self.query_row_limit = ResultSet::DEFAULT_QUERY_ROWS;
+        }
+        if !(1..=Page::MAX_LIMIT).contains(&self.table_page_size) {
+            self.table_page_size = Page::DEFAULT_LIMIT;
+        }
+        self.query_timeout_secs = self.query_timeout_secs.min(Self::MAX_TIMEOUT_SECS);
+    }
 }
 
 fn default_theme_id() -> String {
@@ -224,6 +273,7 @@ pub fn default_glass_blur() -> u32 {
 impl Default for Prefs {
     fn default() -> Self {
         Self {
+            workspace: WorkspacePrefs::default(),
             theme: default_theme_id(),
             zoom_pct: default_zoom_pct(),
             sql_editor_height_px: default_sql_editor_height_px(),
@@ -247,27 +297,20 @@ pub fn load_prefs(path: &Path) -> Result<Prefs, StoreError> {
             })
         }
     };
-    serde_json::from_str(&text).map_err(|error| StoreError::Parse {
+    let mut prefs: Prefs = serde_json::from_str(&text).map_err(|error| StoreError::Parse {
         path: path.to_path_buf(),
         message: error.to_string(),
-    })
+    })?;
+    prefs.workspace.normalize();
+    Ok(prefs)
 }
 
 pub fn save_prefs(path: &Path, prefs: &Prefs) -> Result<(), StoreError> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| StoreError::Write {
-            path: parent.to_path_buf(),
-            message: error.to_string(),
-        })?;
-    }
     let text = serde_json::to_string_pretty(prefs).map_err(|error| StoreError::Write {
         path: path.to_path_buf(),
         message: error.to_string(),
     })?;
-    std::fs::write(path, text).map_err(|error| StoreError::Write {
-        path: path.to_path_buf(),
-        message: error.to_string(),
-    })
+    write_atomic(path, &text)
 }
 
 /// Read saved connections, treating "no file yet" as "no connections yet".
@@ -634,6 +677,64 @@ fn load_secret(id: ConnectionId, secret: Secret) -> keyring::Result<String> {
 mod tests {
     use super::*;
     use dbui_domain::Driver;
+
+    #[test]
+    fn workspace_preferences_upgrade_and_save_without_resetting_layout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("prefs.json");
+        std::fs::write(
+            &path,
+            r#"{"theme":"nord","zoom_pct":120,"sidebar_width_px":321}"#,
+        )
+        .unwrap();
+        let mut prefs = load_prefs(&path).unwrap();
+        assert_eq!(prefs.workspace, WorkspacePrefs::default());
+        assert_eq!(prefs.workspace.query_row_limit, 500);
+        assert_eq!(prefs.workspace.table_page_size, 500);
+        assert_eq!(prefs.workspace.timeout_for(0), None);
+        assert!(prefs.workspace.restore_session && prefs.workspace.save_query_history);
+        prefs.workspace = WorkspacePrefs {
+            query_row_limit: 150,
+            table_page_size: 75,
+            query_timeout_secs: 30,
+            restore_session: false,
+            save_query_history: false,
+        };
+        save_prefs(&path, &prefs).unwrap();
+        let loaded = load_prefs(&path).unwrap();
+        assert_eq!(loaded.workspace, prefs.workspace);
+        assert_eq!(loaded.theme, "nord");
+        assert_eq!(loaded.zoom_pct, 120);
+        assert_eq!(loaded.sidebar_width_px, 321);
+        assert_eq!(loaded.workspace.timeout_for(0).unwrap().as_secs(), 30);
+        assert_eq!(loaded.workspace.timeout_for(5).unwrap().as_secs(), 5);
+        assert_eq!(loaded.workspace.timeout_for(60).unwrap().as_secs(), 60);
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_failed_preferences_save_cleans_up_the_temporary_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("prefs.json");
+        std::fs::create_dir(&path).unwrap();
+        assert!(matches!(
+            save_prefs(&path, &Prefs::default()),
+            Err(StoreError::Write { .. })
+        ));
+        assert!(path.is_dir());
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn out_of_range_limits_on_disk_do_not_disable_privacy_choices() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("prefs.json");
+        std::fs::write(&path, r#"{"table_page_size":0,"query_row_limit":500000,"restore_session":false,"save_query_history":false}"#).unwrap();
+        let saved = load_prefs(&path).unwrap().workspace;
+        assert_eq!(saved.query_row_limit, 500);
+        assert_eq!(saved.table_page_size, 500);
+        assert!(!saved.restore_session && !saved.save_query_history);
+    }
 
     #[test]
     fn a_preview_profile_keeps_its_files_and_password_namespace_together() {

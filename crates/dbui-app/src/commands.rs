@@ -76,7 +76,9 @@ pub fn open_table(
         let token = QueryToken::new();
         let columns =
             match until_stopped(driver, &label, &token, driver.columns(&table), &mut stop).await {
-                Err(error @ DriverError::Cancelled { .. }) => return Err(error),
+                Err(error @ (DriverError::Cancelled { .. } | DriverError::TimedOut { .. })) => {
+                    return Err(error)
+                }
                 columns => columns.unwrap_or_default(),
             };
         let order = dbui_domain::order_for(sort.as_ref(), &key_columns(&columns));
@@ -295,7 +297,7 @@ pub fn drop_relation(
 /// Made alongside the [`StopHandle`] the UI keeps, and handed to the run.
 pub struct Stop {
     signal: watch::Receiver<bool>,
-    /// The connection's query timeout, per statement. `None` waits for ever.
+    /// Effective timeout per statement. `None` waits indefinitely.
     timeout: Option<Duration>,
 }
 
@@ -336,8 +338,9 @@ async fn run_stoppable(
     driver: &dyn DatabaseDriver,
     sql: &str,
     stop: &mut Stop,
+    row_limit: usize,
 ) -> Outcome<QueryResult> {
-    let token = QueryToken::new();
+    let token = QueryToken::with_row_limit(row_limit);
     until_stopped(
         driver,
         sql,
@@ -405,7 +408,15 @@ pub fn run_query(
     sql: String,
     mut stop: Stop,
 ) -> Task<Outcome<QueryResult>> {
-    runtime.spawn(async move { run_stoppable(driver.as_ref(), &sql, &mut stop).await })
+    runtime.spawn(async move {
+        run_stoppable(
+            driver.as_ref(),
+            &sql,
+            &mut stop,
+            ResultSet::DEFAULT_QUERY_ROWS,
+        )
+        .await
+    })
 }
 
 /// One table's indexes, for the structure pane.
@@ -484,7 +495,14 @@ pub fn run_script(
         let mut ran = 0;
         let mut failure = None;
         for (index, sql) in statements.into_iter().enumerate() {
-            match run_stoppable(driver.as_ref(), &sql, &mut stop).await {
+            match run_stoppable(
+                driver.as_ref(),
+                &sql,
+                &mut stop,
+                ResultSet::DEFAULT_QUERY_ROWS,
+            )
+            .await
+            {
                 Ok(_) => {
                     ran += 1;
                     progress.store(ran, std::sync::atomic::Ordering::Relaxed);
@@ -590,6 +608,7 @@ pub fn run_queries(
     runtime: &DbRuntime,
     driver: Arc<dyn DatabaseDriver>,
     statements: Vec<String>,
+    row_limit: usize,
     mut stop: Stop,
 ) -> Task<Outcome<BatchQueryResult>> {
     runtime.spawn(async move {
@@ -602,7 +621,7 @@ pub fn run_queries(
         for sql in statements {
             // Each statement gets the whole timeout, and a Stop ends the
             // batch where it is: what already ran stays in the results.
-            match run_stoppable(driver.as_ref(), &sql, &mut stop).await {
+            match run_stoppable(driver.as_ref(), &sql, &mut stop, row_limit).await {
                 Ok(result) => {
                     total_elapsed += result.stats.elapsed;
                     if matches!(result.outcome, QueryOutcome::Rows(_)) {
@@ -724,7 +743,12 @@ mod tests {
         let (handle, mut stop) = stop_signal(None);
 
         let started = std::time::Instant::now();
-        let run = run_stoppable(driver.as_ref(), RUNAWAY, &mut stop);
+        let run = run_stoppable(
+            driver.as_ref(),
+            RUNAWAY,
+            &mut stop,
+            ResultSet::DEFAULT_QUERY_ROWS,
+        );
         let press = async {
             tokio::time::sleep(Duration::from_millis(200)).await;
             handle.stop();
@@ -747,7 +771,13 @@ mod tests {
         let (_file, driver) = sqlite("timeout").await;
         let (_handle, mut stop) = stop_signal(Some(Duration::from_millis(300)));
 
-        let result = run_stoppable(driver.as_ref(), RUNAWAY, &mut stop).await;
+        let result = run_stoppable(
+            driver.as_ref(),
+            RUNAWAY,
+            &mut stop,
+            ResultSet::DEFAULT_QUERY_ROWS,
+        )
+        .await;
 
         assert!(
             matches!(result, Err(DriverError::TimedOut { .. })),
@@ -828,7 +858,13 @@ mod tests {
         let (handle, mut stop) = stop_signal(None);
         drop(handle);
 
-        let result = run_stoppable(driver.as_ref(), "SELECT 42", &mut stop).await;
+        let result = run_stoppable(
+            driver.as_ref(),
+            "SELECT 42",
+            &mut stop,
+            ResultSet::DEFAULT_QUERY_ROWS,
+        )
+        .await;
         assert!(result.is_ok(), "{result:?}");
     }
 

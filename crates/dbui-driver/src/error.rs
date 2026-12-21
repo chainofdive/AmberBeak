@@ -41,8 +41,8 @@ pub enum DriverError {
     #[error("Cancelled")]
     Cancelled { statement: String },
 
-    /// The connection's query timeout ran out first.
-    #[error("Stopped after {seconds} s, this connection's query timeout")]
+    /// The configured query timeout ran out first.
+    #[error("Query timed out after {seconds} s")]
     TimedOut { statement: String, seconds: u64 },
 
     /// The editor's connection went away with a transaction open, which the

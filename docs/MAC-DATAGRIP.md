@@ -1,6 +1,6 @@
 # DataGrip to Aurora MySQL on a new Mac
 
-[한국어 안내와 에이전트용 요청문](MAC-DATAGRIP.ko.md) · [CLI and MCP](CLI.md) · [IAM details](AWS.md)
+[한국어 안내와 에이전트용 요청문](MAC-DATAGRIP.ko.md) · [CLI and MCP](CLI.md) · [IAM details](AWS.md) · [App settings and upgrades](../README.md#settings-and-upgrades)
 
 This imports connection settings for an Aurora MySQL 8 compatible cluster. Your databases, SQL consoles, history, AWS credentials, SSO sessions and DataGrip passwords stay where they are. You can run the entire migration locally without an AI agent.
 

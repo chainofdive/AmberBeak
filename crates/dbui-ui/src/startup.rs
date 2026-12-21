@@ -1,4 +1,32 @@
-use dbui_app::{domain::ConnectionConfig, SavedConnectionTab, SavedTab, Session};
+use dbui_app::{domain::ConnectionConfig, store, SavedConnectionTab, SavedTab, Session};
+
+/// A missing file is a fresh install. An unreadable file may contain
+/// explicit opt-outs, so do not write SQL or dial a saved server on startup.
+pub(super) fn preferences(
+    loaded: Result<store::Prefs, store::StoreError>,
+    load_error: &mut Option<String>,
+) -> store::Prefs {
+    match loaded {
+        Ok(prefs) => prefs,
+        Err(error) => {
+            let warning = format!(
+                "Settings unavailable. History saving and session restore are off. {error}"
+            );
+            *load_error = Some(match load_error.take() {
+                Some(previous) => format!("{previous} · {warning}"),
+                None => warning,
+            });
+            store::Prefs {
+                workspace: store::WorkspacePrefs {
+                    save_query_history: false,
+                    restore_session: false,
+                    ..Default::default()
+                },
+                ..Default::default()
+            }
+        }
+    }
+}
 
 /// Accept a saved ID and an optional table, never a URL, password or SQL text.
 /// Finder may supply other arguments, which carry no connection intent.
@@ -60,6 +88,21 @@ pub(super) fn launch_target(
 mod tests {
     use super::*;
     use dbui_app::domain::Driver;
+
+    #[test]
+    fn unreadable_settings_do_not_reenable_history_or_startup_connections() {
+        let mut warning = Some("Could not read connections".to_string());
+        let prefs = preferences(Err(store::StoreError::NoConfigDir), &mut warning);
+        assert!(!prefs.workspace.restore_session);
+        assert!(!prefs.workspace.save_query_history);
+        let message = warning.unwrap();
+        assert!(message.contains("Could not read connections"));
+        assert!(message.contains("Settings unavailable"));
+        let mut warning = None;
+        let prefs = preferences(Ok(store::Prefs::default()), &mut warning);
+        assert!(prefs.workspace.restore_session && prefs.workspace.save_query_history);
+        assert!(warning.is_none());
+    }
 
     #[test]
     fn explicit_target_preserves_tabs_and_never_interprets_sql() {

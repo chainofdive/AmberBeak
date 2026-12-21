@@ -417,9 +417,9 @@ pub mod metrics {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     const DEFAULT_ZOOM_PCT: u32 = 100;
-    const MIN_ZOOM_PCT: u32 = 50;
-    const MAX_ZOOM_PCT: u32 = 200;
-    const ZOOM_STEP_PCT: u32 = 10;
+    pub(crate) const MIN_ZOOM_PCT: u32 = 50;
+    pub(crate) const MAX_ZOOM_PCT: u32 = 200;
+    pub(crate) const ZOOM_STEP_PCT: u32 = 10;
 
     static ZOOM_PCT: AtomicU32 = AtomicU32::new(DEFAULT_ZOOM_PCT);
 

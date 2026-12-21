@@ -1688,6 +1688,29 @@ both_engines!(
             !few.rows().unwrap().truncated,
             "a small result is not marked"
         );
+        let limit = dbui_driver::QueryToken::with_row_limit(1);
+        let sql = "SELECT 1 UNION ALL SELECT 2";
+        let limited = fx.execute_tracked(sql, &limit).await.unwrap();
+        assert_eq!(limited.statement, sql);
+        assert_eq!(limited.rows().unwrap().rows.len(), 1);
+        assert!(limited.rows().unwrap().truncated);
+        let exact = fx.execute_tracked("SELECT 42", &limit).await.unwrap();
+        assert!(!exact.rows().unwrap().truncated);
+        assert_eq!(exact.rows().unwrap().rows[0].0[0].to_text(), "42");
+
+        if fx.driver() == Driver::Postgres {
+            let table = fx.people().quoted(fx.driver());
+            let sql = format!("UPDATE {table} SET nickname = 'changed' RETURNING id");
+            let write = fx.execute_tracked(&sql, &limit).await.unwrap();
+            assert!(write.rows().unwrap().truncated);
+            assert_eq!(write.rows().unwrap().rows.len(), 1);
+            assert_eq!(
+                fx.row_count(&fx.people(), "nickname = 'changed'")
+                    .await
+                    .unwrap(),
+                5
+            );
+        }
     }
 );
 

@@ -636,6 +636,17 @@ impl DbUi {
                     }))
                     .child(
                         menu_row(
+                            "settings-open",
+                            "Settings…",
+                            Some(shortcut!("⌘,", "Ctrl+,")),
+                            theme,
+                        )
+                        .debug_selector(|| "settings-open".into())
+                        .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx))),
+                    )
+                    .child(separator())
+                    .child(
+                        menu_row(
                             "settings-theme",
                             "Change Theme…",
                             Some(shortcut!("⌘⇧T", "Ctrl+Shift+T")),
