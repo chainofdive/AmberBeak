@@ -7,8 +7,8 @@
 
 use crate::runtime::{DbRuntime, Task};
 use dbui_domain::{
-    Catalog, Column, ColumnInfo, ConnectionConfig, DbObject, Index, Page, QueryOutcome,
-    QueryResult, ResultSet, ServerSession, SortKey, TableKind, TableRef, Value,
+    Catalog, Column, ColumnInfo, ConnectionConfig, DbObject, Index, Page, QueryResult, ResultSet,
+    ServerSession, SortKey, TableKind, TableRef, Value,
 };
 use dbui_driver::{DatabaseDriver, DriverError, QueryToken, RowBatch, RowUpdate};
 use std::sync::Arc;
@@ -614,7 +614,6 @@ pub fn run_queries(
     runtime.spawn(async move {
         let attempted = statements.len();
         let mut results = Vec::with_capacity(attempted);
-        let mut last_rows: Option<QueryResult> = None;
         let mut total_elapsed = std::time::Duration::ZERO;
         let mut failure = None;
 
@@ -624,9 +623,6 @@ pub fn run_queries(
             match run_stoppable(driver.as_ref(), &sql, &mut stop, row_limit).await {
                 Ok(result) => {
                     total_elapsed += result.stats.elapsed;
-                    if matches!(result.outcome, QueryOutcome::Rows(_)) {
-                        last_rows = Some(result.clone());
-                    }
                     results.push(result);
                 }
                 Err(error) => {
@@ -638,7 +634,6 @@ pub fn run_queries(
 
         Ok(BatchQueryResult {
             results,
-            last_rows,
             total_elapsed,
             failure,
             attempted,
@@ -651,8 +646,6 @@ pub struct BatchQueryResult {
     /// Every statement that ran, in order. Stops short of `attempted` when one
     /// of them failed.
     pub results: Vec<QueryResult>,
-    /// Last statement that produced a row set, if any.
-    pub last_rows: Option<QueryResult>,
     pub total_elapsed: std::time::Duration,
     /// Why the run stopped early, if it did.
     pub failure: Option<DriverError>,

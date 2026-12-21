@@ -2807,7 +2807,6 @@ fn put_batch(view: &mut DbUi, statements: &[(&str, Option<usize>)], cx: &mut gpu
     let tab_id = view.tabs.active_id().expect("a tab");
     let sent: Vec<String> = results.iter().map(|r| r.statement.clone()).collect();
     let batch = dbui_app::BatchQueryResult {
-        last_rows: results.iter().find(|r| r.rows().is_some()).cloned(),
         attempted: results.len(),
         results,
         total_elapsed: std::time::Duration::from_millis(3),
@@ -2968,7 +2967,6 @@ fn put_query_result(
     };
     let tab_id = view.tabs.active_id().expect("a tab");
     let batch = dbui_app::BatchQueryResult {
-        last_rows: Some(result.clone()),
         attempted: 1,
         results: vec![result],
         total_elapsed: std::time::Duration::from_millis(1),
@@ -3120,7 +3118,6 @@ fn put_failed_batch(
 
     let tab_id = view.tabs.active_id().expect("a tab");
     let batch = dbui_app::BatchQueryResult {
-        last_rows: None,
         attempted: sent.len(),
         results,
         total_elapsed: std::time::Duration::from_millis(2),
