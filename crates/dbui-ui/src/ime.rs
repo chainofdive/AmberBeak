@@ -62,6 +62,10 @@ impl DbUi {
         if self.modal.is_some() {
             return self.modal.as_mut()?.focused_input();
         }
+        if self.redis_active() {
+            let field = self.redis_focused()?;
+            return self.input_mut(InputTarget::Redis(field));
+        }
         if self.editing_cell.is_some() {
             return Some(&mut self.cell_editor);
         }
@@ -104,7 +108,8 @@ impl DbUi {
     }
 
     fn ime_editor(&self) -> bool {
-        self.focus == Focus::Editor
+        !self.redis_active()
+            && self.focus == Focus::Editor
             && self.palette.is_none()
             && self.modal.is_none()
             && self.confirm.is_none()

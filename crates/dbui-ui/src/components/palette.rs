@@ -116,6 +116,33 @@ enum ActionId {
     PasteRows,
 }
 
+impl ActionId {
+    fn available_in_redis(self) -> bool {
+        use ActionId::*;
+        matches!(
+            self,
+            NewConnection
+                | ImportTablePlus
+                | ImportConnections
+                | ImportDataGrip
+                | ConnectActive
+                | DisconnectActive
+                | CloseConnection
+                | NextConnection
+                | PrevConnection
+                | ChangeTheme
+                | ZoomIn
+                | ZoomOut
+                | ZoomReset
+                | ToggleTranslucent
+                | MoreGlassTint
+                | LessGlassTint
+                | MoreGlassBlur
+                | LessGlassBlur
+        )
+    }
+}
+
 struct ActionDef {
     id: ActionId,
     label: &'static str,
@@ -644,6 +671,10 @@ fn legend_item(key: &str, caption: &str, theme: &Theme) -> AnyElement {
 
 impl DbUi {
     pub(crate) fn open_palette(&mut self, kind: PaletteKind, cx: &mut Context<Self>) {
+        if kind == PaletteKind::GoToTable && self.redis_active() {
+            self.redis_focus_search(cx);
+            return;
+        }
         // Leaving the theme picker without committing restores the previous theme.
         if self.palette.as_ref().map(|p| p.kind) == Some(PaletteKind::Themes)
             && kind != PaletteKind::Themes
@@ -932,6 +963,7 @@ impl DbUi {
             }
             PaletteKind::Actions => ACTIONS
                 .iter()
+                .filter(|a| !self.redis_active() || a.id.available_in_redis())
                 .filter(|action| {
                     if query.is_empty() {
                         return true;
@@ -1035,7 +1067,11 @@ impl DbUi {
                         .map(|e| !e.status.is_connected())
                         .unwrap_or(false)
             }
-            ActionId::DisconnectActive | ActionId::RefreshCatalog => connected,
+            ActionId::DisconnectActive => self
+                .workspace
+                .active()
+                .is_some_and(|e| e.status.is_connected()),
+            ActionId::RefreshCatalog => connected,
             ActionId::DumpDatabase | ActionId::RunSqlFile | ActionId::ErDiagram => connected,
             ActionId::ServerActivity => {
                 connected

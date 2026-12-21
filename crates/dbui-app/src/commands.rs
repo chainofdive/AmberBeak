@@ -22,15 +22,23 @@ pub fn sso_login(runtime: &DbRuntime, profile: String) -> Task<Outcome<()>> {
     runtime.spawn(async move { dbui_driver::sso_login(&profile).await })
 }
 
+/// Redis sessions are distinct from SQL drivers. They cannot be selected
+/// for SQL history, a table query, a dump or an assistant call.
+pub enum Connected {
+    Sql(Arc<dyn DatabaseDriver>, Catalog),
+    Redis(Arc<dbui_driver::keyspace::Browser>),
+}
+
 /// Open a connection and read its catalog in one trip.
-pub fn connect(
-    runtime: &DbRuntime,
-    config: ConnectionConfig,
-) -> Task<Outcome<(Arc<dyn DatabaseDriver>, Catalog)>> {
+pub fn connect(runtime: &DbRuntime, config: ConnectionConfig) -> Task<Outcome<Connected>> {
     runtime.spawn(async move {
+        if config.driver == dbui_domain::Driver::Redis {
+            let redis = dbui_driver::keyspace::Browser::connect(&config).await?;
+            return Ok(Connected::Redis(Arc::new(redis)));
+        }
         let driver = dbui_driver::connect(&config).await?;
         let catalog = driver.catalog().await?;
-        Ok((driver, catalog))
+        Ok(Connected::Sql(driver, catalog))
     })
 }
 
@@ -661,6 +669,10 @@ impl BatchQueryResult {
 /// Dial a config without keeping the connection -- the "Test" button.
 pub fn test_connection(runtime: &DbRuntime, config: ConnectionConfig) -> Task<Outcome<String>> {
     runtime.spawn(async move {
+        if config.driver == dbui_domain::Driver::Redis {
+            dbui_driver::keyspace::Browser::connect(&config).await?;
+            return Ok(format!("Redis · DB {}", config.database));
+        }
         let driver = dbui_driver::connect(&config).await?;
         driver.ping().await?;
         let version = driver.server_version().to_string();

@@ -603,6 +603,9 @@ pub struct DbUi {
     /// Asking for a statement's `:name` values, before it runs.
     pub(crate) param_sheet: Option<crate::components::params_sheet::ParamSheet>,
     pub(crate) migration: Option<crate::components::migration::Migration>,
+    pub(crate) redis_views:
+        std::collections::HashMap<ConnectionId, crate::components::redis::RedisView>,
+    connecting: std::collections::HashMap<ConnectionId, std::rc::Rc<()>>,
     /// The value each `:name` was last given, to fill the sheet with next time.
     pub(crate) param_values: std::collections::HashMap<String, String>,
     /// Bumped each time a commit puts its "Committing…" line up, so the one
@@ -841,6 +844,8 @@ impl DbUi {
             er_diagram: None,
             param_sheet: None,
             migration: None,
+            redis_views: Default::default(),
+            connecting: Default::default(),
             param_values: std::collections::HashMap::new(),
             commit_stamp: 0,
             grid_scroll: UniformListScrollHandle::new(),
@@ -1492,13 +1497,37 @@ impl DbUi {
         entry.status = ConnectionStatus::Connecting;
         self.status = Status::busy(format!("Connecting to {}…", config.summary()));
 
+        self.redis_views.remove(&id);
+        let attempt = std::rc::Rc::new(());
+        self.connecting.insert(id, attempt.clone());
         let task = commands::connect(&self.runtime, config);
         cx.spawn(async move |this, cx| {
             let landed = task.await;
             this.update(cx, |this, cx| {
-                let Some(outcome) = landed else { return };
+                if !this
+                    .connecting
+                    .get(&id)
+                    .is_some_and(|current| std::rc::Rc::ptr_eq(current, &attempt))
+                {
+                    return;
+                }
+                this.connecting.remove(&id);
+                if !this.workspace.get(id).is_some_and(|e| e.status.is_busy()) {
+                    return;
+                }
+                let outcome = landed.unwrap_or(Err(dbui_app::DriverError::Closed));
                 match outcome {
-                    Ok((driver, catalog)) => {
+                    Ok(commands::Connected::Redis(browser)) => {
+                        if let Some(entry) = this.workspace.get_mut(id) {
+                            entry.status = ConnectionStatus::Redis(browser);
+                            entry.catalog = None;
+                            entry.expanded.clear();
+                        }
+                        this.redis_views.insert(id, Default::default());
+                        this.status = Status::info("Connected to Redis");
+                        this.redis_search(id, 0, cx);
+                    }
+                    Ok(commands::Connected::Sql(driver, catalog)) => {
                         let version = driver.server_version().to_string();
                         if let Some(entry) = this.workspace.get_mut(id) {
                             entry.status = ConnectionStatus::Connected(driver);
@@ -1535,6 +1564,8 @@ impl DbUi {
     }
 
     pub(crate) fn disconnect(&mut self, id: ConnectionId, cx: &mut Context<Self>) {
+        self.redis_views.remove(&id);
+        self.connecting.remove(&id);
         let Some(entry) = self.workspace.get_mut(id) else {
             return;
         };
@@ -1740,6 +1771,8 @@ impl DbUi {
     /// Reached only once [`Self::close_connection_tab`] has folded the open
     /// draft away and had its question answered, so it does not stash again.
     pub(crate) fn close_connection_tab_now(&mut self, id: ConnectionId, cx: &mut Context<Self>) {
+        self.redis_views.remove(&id);
+        self.connecting.remove(&id);
         if !self.workspace.is_open(id) {
             return;
         }
@@ -1916,6 +1949,12 @@ impl DbUi {
 
     pub(crate) fn refresh_catalog(&mut self, cx: &mut Context<Self>) {
         self.catalog_refreshes += 1;
+        if self.redis_active() {
+            if let Some(id) = self.workspace.active_id() {
+                self.redis_search(id, 0, cx);
+            }
+            return;
+        }
         self.reload_catalog(true, cx);
     }
 
@@ -6014,9 +6053,9 @@ impl DbUi {
         if existing {
             if let Some(entry) = self.workspace.get_mut(id) {
                 entry.config = config;
-                if entry.status.is_connected() {
-                    entry.disconnect();
-                }
+                entry.disconnect();
+                self.redis_views.remove(&id);
+                self.connecting.remove(&id);
             }
         } else {
             self.add_connection(config, cx);
@@ -6080,6 +6119,8 @@ impl DbUi {
     }
 
     pub(crate) fn remove_connection(&mut self, id: ConnectionId, cx: &mut Context<Self>) {
+        self.redis_views.remove(&id);
+        self.connecting.remove(&id);
         if let Some(entry) = self.workspace.get(id) {
             if let Some(driver) = entry.status.driver().cloned() {
                 commands::disconnect(&self.runtime, driver);
@@ -6231,7 +6272,8 @@ impl DbUi {
     /// drifting apart is how a shortcut starts firing underneath a panel that
     /// believes the keyboard is its own.
     fn keyboard_is_claimed(&self) -> bool {
-        self.composition.is_some()
+        self.redis_active()
+            || self.composition.is_some()
             || self.palette.is_some()
             || self.confirm.is_some()
             || self.production_guard.is_some()
@@ -6415,6 +6457,11 @@ impl DbUi {
                 self.close_chrome_menus();
                 cx.notify();
             }
+            return;
+        }
+
+        if self.redis_active() {
+            self.redis_key(keystroke, command, cx);
             return;
         }
 
@@ -7581,9 +7628,14 @@ impl Render for DbUi {
                     .flex_1()
                     .min_h(px(0.))
                     .overflow_hidden()
-                    .child(self.render_sidebar(window, cx))
-                    .child(self.render_sidebar_resize(cx))
-                    .child(self.render_content_card(window, cx)),
+                    .when(self.redis_active(), |body| {
+                        body.child(self.render_redis(cx))
+                    })
+                    .when(!self.redis_active(), |body| {
+                        body.child(self.render_sidebar(window, cx))
+                            .child(self.render_sidebar_resize(cx))
+                            .child(self.render_content_card(window, cx))
+                    }),
             )
             .children(change_bubble)
             .child(self.render_status_bar(cx))

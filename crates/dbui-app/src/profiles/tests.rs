@@ -187,3 +187,18 @@ fn endpoint_classification_does_not_accept_aliases() {
         None
     );
 }
+
+#[test]
+fn redis_credentials_are_not_copied_to_the_wrong_field() {
+    for url in [
+        "redis://secret@example/2",
+        "jdbc:rediss://not%3Aa%3Auser@localhost",
+    ] {
+        assert!(connection_url(url).is_err());
+    }
+    let c = connection_url("rediss://worker:secret@localhost:6379/2").unwrap();
+    assert_eq!(c.config.username, "worker");
+    assert!(c.config.password.is_empty());
+    assert_eq!(c.config.tls, TlsMode::VerifyIdentity);
+    assert!(c.notes.iter().all(|n| !n.contains("secret")));
+}

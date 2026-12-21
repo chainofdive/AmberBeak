@@ -44,7 +44,7 @@ struct Profile {
     #[serde(default)]
     query_timeout_secs: u32,
     #[serde(default)]
-    tls: TlsMode,
+    tls: Option<TlsMode>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     ca_path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -124,7 +124,9 @@ impl Profile {
         c.read_only = self.read_only;
         c.group = self.group.unwrap_or_else(|| project.into());
         c.query_timeout_secs = self.query_timeout_secs;
-        c.tls = self.tls;
+        if let Some(mode) = self.tls {
+            c.tls = mode;
+        }
         c.ca_path = self.ca_path;
         if let Some(Auth::Iam { profile, region }) = self.auth {
             c.iam = Some(RdsIam {
@@ -161,7 +163,7 @@ impl Profile {
             environment: c.environment.label().to_ascii_lowercase(),
             read_only: c.read_only,
             query_timeout_secs: c.query_timeout_secs,
-            tls: c.tls,
+            tls: Some(c.tls),
             ca_path: c.ca_path.clone(),
             auth: c.iam.as_ref().map(|iam| Auth::Iam {
                 profile: iam.profile.clone(),

@@ -146,7 +146,11 @@ fn merge(candidate: &mut Candidate, source: Node<'_, '_>) {
         let label = key.to_ascii_lowercase().replace(['-', '_', '.'], "");
         match label.as_str() {
             "jdbcurl" | "databaseinfo" | "datasource" => {}
-            "authprovider" | "authentication" | "authtype" | "authenticationprovider" => {
+            "authprovider"
+            | "authentication"
+            | "authtype"
+            | "authenticationtype"
+            | "authenticationprovider" => {
                 let auth = n
                     .attribute("id")
                     .or_else(|| n.attribute("provider"))
@@ -179,7 +183,12 @@ fn merge(candidate: &mut Candidate, source: Node<'_, '_>) {
                     .or_else(|| field(n, "enabled"))
                     .unwrap_or(value);
                 if enabled(flag) && candidate.config.tls != TlsMode::VerifyIdentity {
-                    candidate.config.tls = TlsMode::Require;
+                    candidate.config.tls = if candidate.config.driver == dbui_domain::Driver::Redis
+                    {
+                        TlsMode::VerifyIdentity
+                    } else {
+                        TlsMode::Require
+                    };
                 }
             }
             "cafile" | "cacert" | "cacertpath" | "sslca" if !value.is_empty() => {
@@ -192,6 +201,18 @@ fn merge(candidate: &mut Candidate, source: Node<'_, '_>) {
                 }
             }
             "folder" | "group" if !value.is_empty() => candidate.config.group = value.to_owned(),
+            "ssl" | "tls" | "usetls" | "sslenabled" | "tlssenabled" | "databaseindex" | "db"
+            | "cluster" | "clustermode" | "clusterenabled" | "rediscluster" | "sentinel"
+            | "sentinelmaster" | "sentinelnodes" | "sentinelenabled" | "connectionmode"
+            | "deploymenttype"
+                if candidate.config.driver == dbui_domain::Driver::Redis =>
+            {
+                let value = n
+                    .attribute("enabled")
+                    .or_else(|| field(n, "enabled"))
+                    .unwrap_or(value);
+                jdbc::setting(candidate, &label, value)
+            }
             "username"
             | "user"
             | "awsprofile"

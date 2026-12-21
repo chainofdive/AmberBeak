@@ -4,6 +4,8 @@
 
 This imports connection settings for an Aurora MySQL 8 compatible cluster. Your databases, SQL consoles, history, AWS credentials, SSO sessions and DataGrip passwords stay where they are. You can run the entire migration locally without an AI agent.
 
+If your project also contains Redis, [preview those settings separately](REDIS.md) with `--redis`. Existing users can upgrade with `./scripts/install-macos.sh --replace --with-rds-ca` after quitting the app. Keep existing Aurora profiles and edit their access or environment in place.
+
 ## Using an agent
 
 ```text

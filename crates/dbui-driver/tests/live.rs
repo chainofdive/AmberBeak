@@ -37,6 +37,7 @@ fn env_or(driver: Driver, key: &str, fallback: &str) -> String {
         // SQLite needs no server, so it has no environment to read; its tests
         // are at the bottom of this file and always run.
         Driver::Sqlite => "DBUI_SQLITE",
+        Driver::Redis => unreachable!("Redis uses the keyspace suite"),
     };
     std::env::var(format!("{prefix}_{key}")).unwrap_or_else(|_| fallback.to_string())
 }
@@ -52,7 +53,7 @@ fn config(driver: Driver) -> ConnectionConfig {
         match driver {
             Driver::Postgres => "55432",
             Driver::MySql => "53306",
-            Driver::Sqlite => "0",
+            Driver::Sqlite | Driver::Redis => "0",
         },
     )
     .parse()
@@ -63,7 +64,7 @@ fn config(driver: Driver) -> ConnectionConfig {
         match driver {
             Driver::Postgres => "postgres",
             Driver::MySql => "root",
-            Driver::Sqlite => "",
+            Driver::Sqlite | Driver::Redis => "",
         },
     );
     config.password = env_or(driver, "PASSWORD", "dbui");
@@ -143,7 +144,7 @@ impl Fixture {
         let quoted = Driver::quote_identifier(self.driver(), schema);
 
         let statements: Vec<String> = match self.driver() {
-            Driver::Sqlite => unreachable!("the file-based tests seed themselves"),
+            Driver::Sqlite | Driver::Redis => unreachable!("the file-based tests seed themselves"),
             Driver::Postgres => vec![
                 format!("DROP SCHEMA IF EXISTS {quoted} CASCADE"),
                 format!("CREATE SCHEMA {quoted}"),
@@ -282,7 +283,7 @@ both_engines!(
                     q("people")
                 ),
             ],
-            Driver::Sqlite => unreachable!(),
+            Driver::Sqlite | Driver::Redis => unreachable!(),
         };
         for sql in &statements {
             fx.execute(sql)
@@ -688,7 +689,7 @@ both_engines!(
                 assert_eq!(at(0, "active"), Value::Int(1));
                 assert_eq!(at(1, "active"), Value::Int(0));
             }
-            Driver::Sqlite => unreachable!("not part of the two-engine suite"),
+            Driver::Sqlite | Driver::Redis => unreachable!("not part of the two-engine suite"),
         }
 
         let meta = at(0, "meta");
@@ -802,6 +803,7 @@ both_engines!(
         // in raw. Nothing binds identifiers as parameters, so this is the property
         // `TableRef::quoted` exists to hold.
         let nasty = match fx.driver() {
+            Driver::Redis => unreachable!(),
             Driver::Postgres | Driver::Sqlite => "we\"ird; DROP TABLE people; --",
             // Windows MySQL stores table names in lowercase by default.
             // Keep the round trip exact even with lower_case_table_names=1.

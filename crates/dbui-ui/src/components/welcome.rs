@@ -30,6 +30,7 @@ impl DbUi {
                 Driver::Postgres => "Server · 5432",
                 Driver::MySql => "Server · 3306",
                 Driver::Sqlite => "Local file",
+                Driver::Redis => "Key browser · 6379",
             };
             div()
                 .id(("start-profile", driver as usize))

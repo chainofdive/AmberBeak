@@ -111,6 +111,9 @@ pub struct Template {
 /// hands someone `DELETE FROM t;` and trusts them to add the clause before
 /// they press ⌘↵ is a template that eventually empties a table.
 pub fn templates(driver: Driver, table: Option<&TableRef>) -> Vec<Template> {
+    if driver == Driver::Redis {
+        return Vec::new();
+    }
     let name = table
         .map(|table| table.quoted(driver))
         .unwrap_or_else(|| driver.quote_identifier("table_name"));

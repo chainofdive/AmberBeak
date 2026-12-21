@@ -4,11 +4,11 @@
 
 [한국어 안내](README.ko.md) · [Validation and benchmarks](docs/VALIDATION.md) · [Build checks](https://github.com/chainofdive/AmberBeak/actions/workflows/desktop.yml)
 
-A free, native desktop client for **PostgreSQL, MySQL and SQLite**, built with Rust and GPUI. This is a community fork of [JosueRhea/dbui](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e).
+A free, native desktop client for **PostgreSQL, MySQL, SQLite and standalone Redis**, built with Rust and GPUI. This is a community fork of [JosueRhea/dbui](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e).
 
 **Development preview** · MIT · No paid tiers, accounts or limits on connections and tabs. Test against a disposable database before using this build for operational work.
 
-**Moving from DataGrip?** Follow the [new Mac and Aurora MySQL IAM guide](docs/MAC-DATAGRIP.md) or [한국어 설치 및 이전 안내](docs/MAC-DATAGRIP.ko.md). Both include instructions you can give to Codex or Claude Code.
+**Moving from DataGrip?** Follow the [new Mac and Aurora MySQL IAM guide](docs/MAC-DATAGRIP.md) or [한국어 설치 및 이전 안내](docs/MAC-DATAGRIP.ko.md). Both include instructions you can give to Codex or Claude Code. Import Redis separately with the [Redis walkthrough](docs/REDIS.md).
 
 ## Install on a Mac
 
@@ -35,7 +35,8 @@ On macOS install the Xcode command line tools and Python 3.9+, then run `make bu
 
 ## Start here
 
-- Create a connection with **⌘N**. Use the sidebar to browse tables, filter rows and inspect keys.
+- Create a connection with **⌘N**. Use the sidebar to browse tables and filter rows.
+- In **Redis**, use **⌘F** to find a key or pattern. Inspect type, value and expiry. Review edits, deletion and TTL changes before saving. The [Redis guide](docs/REDIS.md) covers password and ACL logins, verified TLS and cluster-mode-disabled ElastiCache. ElastiCache IAM, Cluster and Sentinel are currently unsupported.
 - See [RDS and Aurora IAM](docs/AWS.md) for AWS CLI v2 profiles, SSO login and verified TLS. Password profiles work without the AWS CLI.
 - Open a query with **⌘E**, run it with **⌘Return** and stop it with **⌘.**. Open the command palette with **⌘⇧P**.
 - **Export** saves the displayed SQL result (up to 10,000 rows) without re-executing it. **Run to CSV** starts one new query for the full result and writes it in batches. Table counts are on demand.
@@ -54,11 +55,11 @@ The upstream dbui profile is separate. AmberBeak is independent of the [DuckDB a
 
 ## Development
 
-`cargo test --workspace --locked` runs the offline suites. Live integration tests create, modify and drop objects. **Use only dedicated test servers.** The included Docker Compose file binds PostgreSQL and MySQL to loopback.
+`cargo test --workspace --locked` runs the offline suites. Live integration tests create, modify and drop objects. **Use only dedicated test servers.** The included Docker Compose file binds PostgreSQL, MySQL and Redis to loopback.
 
 ```sh
 docker compose -p amberbeak-test up -d --wait
-DBUI_LIVE_TESTS=1 cargo test --workspace --locked
+DBUI_LIVE_TESTS=1 DBUI_REDIS_TEST_PORT=56379 cargo test --workspace --locked
 docker compose -p amberbeak-test down -v
 ```
 

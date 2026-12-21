@@ -4,6 +4,8 @@
 
 [English](MAC-DATAGRIP.md) · [전체 CLI 명령과 MCP](CLI.md) · [AWS 연결 원리](AWS.md)
 
+이미 설치했다면 앱을 종료한 뒤 최신 소스에서 `./scripts/install-macos.sh --replace --with-rds-ca`로 업데이트하세요. 기존 Aurora 연결은 그대로 유지하고, [환경과 권한만 수정](#이미-020에서-옮긴-경우)하거나 [Redis만 따로 가져오기](REDIS.ko.md)를 선택할 수 있습니다.
+
 ## Codex 또는 Claude Code에 맡길 때
 
 다음 요청을 새 Mac의 에이전트에 붙여 넣으세요. 가져오기에는 MCP 등록이 필요 없습니다.

@@ -32,17 +32,31 @@ pub(crate) struct Migration {
     ca: Option<PathBuf>,
     installed_ca: bool,
     aurora_only: bool,
+    redis_only: bool,
     allow_passwords: bool,
     copy_passwords: bool,
     notice: Option<String>,
 }
 
 impl Migration {
+    fn only_redis_sources(&self) -> bool {
+        self.redis_only
+            || self.scan.as_ref().is_some_and(|s| {
+                !s.candidates.is_empty()
+                    && s.candidates
+                        .iter()
+                        .all(|v| v.config.driver == Driver::Redis)
+            })
+    }
+
     fn fields(&self) -> [String; 2] {
         self.inputs.each_ref().map(|f| f.text().trim().to_owned())
     }
 
     fn refresh(&mut self, existing: &[ConnectionConfig]) {
+        if self.only_redis_sources() {
+            self.focused = 1;
+        }
         self.writable.clear();
         self.rebuild(existing);
         // Updated fields or filters can put a different connection at this index.
@@ -70,6 +84,9 @@ impl Migration {
         let Some(mut scan) = self.scan.clone() else {
             return;
         };
+        if self.redis_only {
+            scan.candidates.retain(|v| v.config.driver == Driver::Redis);
+        }
         if self.aurora_only {
             scan.candidates.retain(|v| {
                 v.config.driver == Driver::MySql
@@ -82,7 +99,7 @@ impl Migration {
         self.reviewed = self.fields();
         let [profile, user] = self.reviewed.clone();
         let opts = Options {
-            iam_profile: (!profile.is_empty()).then_some(profile),
+            iam_profile: (!self.only_redis_sources() && !profile.is_empty()).then_some(profile),
             username: (!user.is_empty()).then_some(user),
             ca_file: self.ca.clone(),
             writable: self.writable.clone(),
@@ -195,7 +212,13 @@ impl DbUi {
         };
         match k.key.as_str() {
             "escape" => self.migration = None,
-            "tab" if sheet.scan.is_some() => sheet.focused = 1 - sheet.focused,
+            "tab" if sheet.scan.is_some() => {
+                sheet.focused = if sheet.only_redis_sources() {
+                    1
+                } else {
+                    1 - sheet.focused
+                };
+            }
             "enter" => sheet.refresh(&self.workspace.configs()),
             _ if sheet.scan.is_some() => {
                 let input = &mut sheet.inputs[sheet.focused];
@@ -320,7 +343,7 @@ impl DbUi {
                 v.config.driver == Driver::MySql
                     && profiles::aurora_role(&v.config.host.to_ascii_lowercase()).is_some()
             });
-            let mut controls = div().flex().gap_2().items_center().child(
+            let mut controls = div().flex().flex_wrap().gap_2().items_center().child(
                 button("import-back", "‹ Sources", theme, false)
                     .on_click(cx.listener(|this, _, _, cx| this.start_migration(cx))),
             );
@@ -335,13 +358,32 @@ impl DbUi {
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(s) = &mut this.migration {
                             s.aurora_only = !s.aurora_only;
+                            s.redis_only = false;
                             s.refresh(&this.workspace.configs());
                             cx.notify();
                         }
                     })),
                 );
             }
-            let has_ca = sheet.ca.is_some() || sheet.installed_ca;
+            if scan
+                .candidates
+                .iter()
+                .any(|v| v.config.driver == Driver::Redis)
+            {
+                controls = controls.child(
+                    button("import-redis", "Redis only", theme, sheet.redis_only).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            if let Some(s) = &mut this.migration {
+                                s.redis_only = !s.redis_only;
+                                s.aurora_only = false;
+                                s.refresh(&this.workspace.configs());
+                                cx.notify();
+                            }
+                        }),
+                    ),
+                );
+            }
+            let has_ca = sheet.ca.is_some() || (!sheet.only_redis_sources() && sheet.installed_ca);
             controls = controls.child(
                 button(
                     "import-ca",
@@ -373,10 +415,18 @@ impl DbUi {
             }
             let fields = [
                 ("AWS IAM profile", "Use source authentication"),
-                ("Database user", "Keep each source user"),
+                (
+                    if sheet.only_redis_sources() {
+                        "Redis ACL user (optional)"
+                    } else {
+                        "Database user"
+                    },
+                    "Keep each source user",
+                ),
             ]
             .into_iter()
             .enumerate()
+            .filter(|(i, _)| *i > 0 || !sheet.only_redis_sources())
             .map(|(i, (label, placeholder))| {
                 div()
                     .flex_1()
@@ -432,6 +482,8 @@ impl DbUi {
                 };
                 let auth = if let Some(iam) = &c.iam {
                     format!("IAM  {}  {}", iam.profile, iam.region)
+                } else if c.driver == Driver::Redis {
+                    "Standalone".to_owned()
                 } else if c.uses_ssh() {
                     format!("SSH  {}", c.ssh.host)
                 } else {
@@ -673,6 +725,33 @@ impl DbUi {
 #[cfg(test)]
 mod selection_tests {
     use super::*;
+
+    #[test]
+    fn redis_filter_does_not_apply_a_previous_iam_profile() {
+        let scan = Scan {
+            candidates: vec![
+                profiles::connection_url("redis://127.0.0.1/0").unwrap(),
+                profiles::connection_url("mysql://viewer@example.net/app").unwrap(),
+            ],
+            ..Default::default()
+        };
+        let mut sheet = Migration {
+            scan: Some(scan),
+            redis_only: true,
+            ..Default::default()
+        };
+        sheet.inputs[0].insert("example-SSO");
+        sheet.refresh(&[]);
+        assert_eq!(sheet.focused, 1);
+        assert!(sheet.only_redis_sources());
+        assert_eq!(sheet.rows.len(), 1);
+        assert!(sheet.rows[0].state == State::Add);
+        assert!(sheet.rows[0].config.read_only);
+        assert!(sheet.rows[0].config.iam.is_none());
+        assert!(sheet.rows[0].config.ca_path.is_empty());
+        sheet.toggle_access(0, &[]);
+        assert!(!sheet.rows[0].config.read_only);
+    }
 
     #[test]
     fn a_changed_preview_requires_a_new_selection() {

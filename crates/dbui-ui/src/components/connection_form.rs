@@ -131,8 +131,7 @@ pub struct ConnectionForm {
     signing_in: bool,
     /// `(ok, text)` -- the result of the last Test, or a validation complaint.
     message: Option<(bool, String)>,
-    /// Editing an existing connection rather than creating one. Only changes
-    /// the wording; saving is the same operation either way.
+    /// Existing tabs and stored secrets belong to the saved protocol family.
     editing: bool,
 }
 
@@ -276,11 +275,11 @@ impl ConnectionForm {
     }
 
     fn iam_enabled(&self) -> bool {
-        self.config.iam.is_some() && !self.driver().is_file_based()
+        self.config.iam.is_some() && self.driver().supports_rds_iam()
     }
 
     pub(crate) fn set_iam(&mut self, enabled: bool) {
-        if self.iam_enabled() == enabled || self.driver().is_file_based() {
+        if self.iam_enabled() == enabled || !self.driver().supports_rds_iam() {
             return;
         }
         if enabled && self.ssh_enabled() {
@@ -355,13 +354,17 @@ impl ConnectionForm {
         self.editing
     }
 
+    fn can_switch_to(&self, driver: Driver) -> bool {
+        !self.editing || (self.driver() == Driver::Redis) == (driver == Driver::Redis)
+    }
+
     /// Switching engines re-defaults the port and the user -- the old values
     /// were the other engine's conventions and are almost never right here.
     /// Anything the user actually typed elsewhere is left alone, except the
     /// database across a server/file switch: a database name is not a path to
     /// a file, and a path is not a database name.
     pub fn set_driver(&mut self, driver: Driver) {
-        if self.config.driver == driver {
+        if self.config.driver == driver || !self.can_switch_to(driver) {
             return;
         }
         let previous = self.config.driver;
@@ -371,6 +374,24 @@ impl ConnectionForm {
             self.set_text(Field::Port, driver.default_port().to_string());
         }
         let defaults = ConnectionConfig::new(driver);
+        if previous == Driver::Redis || driver == Driver::Redis {
+            self.config.iam = None;
+            self.config.ssh = defaults.ssh;
+            for field in [
+                Field::SshPassword,
+                Field::SshUser,
+                Field::SshHost,
+                Field::SshKey,
+            ] {
+                self.set_text(field, String::new());
+            }
+            self.config.tls = defaults.tls;
+            self.config.read_only = true;
+            self.set_text(Field::Password, String::new());
+            self.set_text(Field::Username, defaults.username.clone());
+            self.set_text(Field::CaPath, String::new());
+            self.set_text(Field::Database, defaults.database.clone());
+        }
         if self.text(Field::Username) == ConnectionConfig::new(previous).username {
             self.set_text(Field::Username, defaults.username);
         }
@@ -631,6 +652,10 @@ impl DbUi {
                 let input = &form.fields[index];
                 let label = if engine.is_file_based() && *field == Field::Database {
                     "File"
+                } else if engine == Driver::Redis && *field == Field::Database {
+                    "DB index"
+                } else if engine == Driver::Redis && *field == Field::Username {
+                    "ACL user"
                 } else {
                     field.label()
                 };
@@ -808,38 +833,45 @@ impl DbUi {
                     .text_color(theme.text_muted)
                     .child("Engine"),
             )
-            .child(div().flex().gap_2().children(Driver::ALL.map(|driver| {
-                let active = form.driver() == driver;
-                div()
-                    .id(("driver", driver as usize))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_3()
-                    .h(metrics::scaled(28.))
-                    .rounded_md()
-                    .cursor_pointer()
-                    .bg(if active {
-                        theme.accent
-                    } else {
-                        theme.background
-                    })
-                    .text_color(if active {
-                        theme.text_on_accent
-                    } else {
-                        theme.text_muted
-                    })
-                    .border_1()
-                    .border_color(if active { theme.accent } else { theme.border })
-                    .on_click(cx.listener(move |this, _, _window, cx| {
-                        if let Some(form) = this.modal.as_mut() {
-                            form.set_driver(driver);
-                        }
-                        cx.notify();
-                    }))
-                    .child(super::dot(theme.driver_color(driver)))
-                    .child(driver.label())
-            })));
+            .child(
+                div().flex().flex_wrap().gap_2().children(
+                    Driver::ALL
+                        .into_iter()
+                        .filter(|d| form.can_switch_to(*d))
+                        .map(|driver| {
+                            let active = form.driver() == driver;
+                            div()
+                                .id(("driver", driver as usize))
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .px_3()
+                                .h(metrics::scaled(28.))
+                                .rounded_md()
+                                .cursor_pointer()
+                                .bg(if active {
+                                    theme.accent
+                                } else {
+                                    theme.background
+                                })
+                                .text_color(if active {
+                                    theme.text_on_accent
+                                } else {
+                                    theme.text_muted
+                                })
+                                .border_1()
+                                .border_color(if active { theme.accent } else { theme.border })
+                                .on_click(cx.listener(move |this, _, _window, cx| {
+                                    if let Some(form) = this.modal.as_mut() {
+                                        form.set_driver(driver);
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(super::dot(theme.driver_color(driver)))
+                                .child(driver.label())
+                        }),
+                ),
+            );
 
         let iam = form.iam_enabled();
         let auth_choice = labelled(
@@ -896,33 +928,43 @@ impl DbUi {
                     .text_color(theme.text_muted)
                     .child("TLS"),
             )
-            .child(div().flex().gap_2().children(TlsMode::ALL.map(|mode| {
-                let active = form.tls() == mode;
-                div()
-                    .id(("tls", mode as usize))
-                    .flex()
-                    .items_center()
-                    .px_3()
-                    .h(metrics::control_height())
-                    .rounded_md()
-                    .cursor_pointer()
-                    .text_size(metrics::scaled(11.))
-                    .bg(if active {
-                        theme.elevated
-                    } else {
-                        theme.background
-                    })
-                    .text_color(if active { theme.text } else { theme.text_faint })
-                    .border_1()
-                    .border_color(if active { theme.accent } else { theme.border })
-                    .on_click(cx.listener(move |this, _, _window, cx| {
-                        if let Some(form) = this.modal.as_mut() {
-                            form.set_tls(mode);
-                        }
-                        cx.notify();
-                    }))
-                    .child(mode.label())
-            })));
+            .child(
+                div().flex().flex_wrap().gap_2().children(
+                    TlsMode::ALL
+                        .into_iter()
+                        .filter(|mode| {
+                            engine != Driver::Redis
+                                || matches!(mode, TlsMode::Disable | TlsMode::VerifyIdentity)
+                        })
+                        .map(|mode| {
+                            let active = form.tls() == mode;
+                            div()
+                                .id(("tls", mode as usize))
+                                .flex()
+                                .items_center()
+                                .px_3()
+                                .h(metrics::control_height())
+                                .rounded_md()
+                                .cursor_pointer()
+                                .text_size(metrics::scaled(11.))
+                                .bg(if active {
+                                    theme.elevated
+                                } else {
+                                    theme.background
+                                })
+                                .text_color(if active { theme.text } else { theme.text_faint })
+                                .border_1()
+                                .border_color(if active { theme.accent } else { theme.border })
+                                .on_click(cx.listener(move |this, _, _window, cx| {
+                                    if let Some(form) = this.modal.as_mut() {
+                                        form.set_tls(mode);
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(mode.label())
+                        }),
+                ),
+            );
 
         let current = form.environment();
         let environment_choice = labelled(
@@ -1045,7 +1087,7 @@ impl DbUi {
                 .child(
                     div()
                         .id("modal-sheet")
-                        .w(metrics::scaled(500.)).max_w(gpui::relative(0.94))
+                        .w(metrics::scaled(616.)).max_w(gpui::relative(0.94))
                         // With the tunnel's fields open the sheet is taller than
                         // a small window. The fields scroll; the buttons stay.
                         .max_h(gpui::relative(0.92))
@@ -1072,17 +1114,19 @@ impl DbUi {
                                 .pb_3()
                                 .child(div().text_size(metrics::scaled(15.)).child(title))
                                 .child(driver_choice)
-                                .when(!engine.is_file_based(),|sheet| sheet.child(auth_choice))
+                                .when(engine.supports_rds_iam(),|sheet| sheet.child(auth_choice))
                                 .children(rows)
                                 .child(environment_choice)
                                 // A local file has no transport to encrypt, and no
                                 // server to tunnel to.
                                 .when(!engine.is_file_based() && !iam, |sheet| {
-                                    sheet.child(tls_choice).child(ssh_choice).children(ssh_rows)
+                                    sheet.child(tls_choice).when(engine != Driver::Redis, |s|s.child(ssh_choice).children(ssh_rows))
                                 })
                                 .child(read_only_choice)
                                 .child(caption(
-                                    if iam {
+                                    if engine == Driver::Redis {
+                                        "Standalone Redis · DB 0 by default. Leave ACL user blank for password-only access. Choose Verify host for TLS."
+                                    } else if iam {
                                         "Verified TLS · Use your RDS endpoint and AWS CLI v2 profile. Choose the RDS CA bundle if needed."
                                     } else if form.tls()==TlsMode::Require && !engine.is_file_based() {
                                         "Required encrypts traffic. Choose Verify host to check the server certificate."

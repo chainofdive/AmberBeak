@@ -278,6 +278,7 @@ impl Value {
                 match driver {
                     Driver::Postgres => format!("'\\x{hex}'"),
                     Driver::MySql | Driver::Sqlite => format!("X'{hex}'"),
+                    Driver::Redis => String::new(),
                 }
             }
             Value::Array(items) => quote_sql(&postgres_array(items), driver),

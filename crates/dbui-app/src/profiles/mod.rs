@@ -366,7 +366,29 @@ pub fn review(scan: &Scan, existing: &[ConnectionConfig], options: &Options) -> 
             c.ca_path = ca.to_string_lossy().into_owned();
             c.tls = TlsMode::VerifyIdentity;
         }
-        if options.iam_profile.is_some() || candidate.requires_iam || c.iam.is_some() {
+        if c.driver == Driver::Redis {
+            if candidate.requires_iam || c.iam.is_some() || options.iam_profile.is_some() {
+                errors.push("RDS IAM profiles do not authenticate Redis. Review ElastiCache authentication separately.");
+            }
+            if c.database.is_empty() {
+                c.database = "0".into();
+            }
+            if let Ok(index) = c.database.parse::<u32>() {
+                c.database = index.to_string();
+            }
+            if c.tls == TlsMode::Disable {
+                notes.push("Unencrypted Redis connection. Verify the network and TLS settings before connecting.");
+            }
+            if errors.is_empty() {
+                if c.username.is_empty() {
+                    notes.push("No ACL user specified. Leave both credentials blank for anonymous access, or enter a password locally.");
+                } else {
+                    notes.push(
+                    "Redis ACL user specified. Enter the matching password locally in the desktop.",
+                );
+                }
+            }
+        } else if options.iam_profile.is_some() || candidate.requires_iam || c.iam.is_some() {
             let mut iam = c.iam.take().unwrap_or_default();
             if let Some(profile) = &options.iam_profile {
                 iam.profile = profile.clone();

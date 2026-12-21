@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
-# Exercise both SQLx TLS clients against two new, disposable local servers.
+# Exercise SQLx and Redis TLS clients against disposable local servers.
 # No AWS credentials, account, or system certificate changes are required.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 work="$(mktemp -d)"
 export COMPOSE_PROJECT_NAME="amberbeaktls$$" DBUI_PG_PORT=0 DBUI_MYSQL_PORT=0
+redis_id=""
 cleanup() {
+    if [[ -n "$redis_id" ]]; then docker rm -fv "$redis_id" >/dev/null || true; fi
     docker compose down -v
     rm -rf -- "$work"
 }
 trap cleanup EXIT
-docker compose up -d --wait --wait-timeout 180
+docker compose up -d --wait --wait-timeout 180 postgres mysql
 export AMBERBEAK_TLS_PG="$(docker compose port postgres 5432 | awk -F: '{print $NF}')"
 export AMBERBEAK_TLS_MYSQL="$(docker compose port mysql 3306 | awk -F: '{print $NF}')"
 
@@ -79,3 +81,32 @@ if amberbeak_test_cli doctor 'Invalid SAN' --connect --no-keychain >"$work/failu
     exit 1
 fi
 grep -F 'TLS verification failed' "$work/failure.json"
+
+# Start a separate TLS-only Redis with example ACL users. The server never
+# sees the signing key, the developer's profile or the database under test.
+mkdir "$work/redis"
+cp "$work/server.key" "$work/server.crt" "$work/ca.crt" "$work/redis/"
+cat >"$work/redis/redis.conf" <<'REDIS'
+port 0
+tls-port 6379
+tls-cert-file /fixture/server.crt
+tls-key-file /fixture/server.key
+tls-ca-cert-file /fixture/ca.crt
+tls-auth-clients no
+save ""
+appendonly no
+user default on >ab-example-password ~* &* +@all
+user helper on >ab-example-password ~* &* +@all
+user browsable on >ab-example-password ~* &* +@read +ping +select -watch
+REDIS
+redis_id="$(docker run -d -p 127.0.0.1::6379 --user "$(id -u):$(id -g)" -w /tmp \
+    --mount "type=bind,src=$work/redis,dst=/fixture,readonly" \
+    redis:7.2-alpine redis-server /fixture/redis.conf)"
+export AB_TEST_REDIS_TLS_PORT="$(docker port "$redis_id" 6379/tcp | awk -F: '{print $NF}')"
+export AB_TEST_REDIS_CA="$work/ca.crt"
+for _ in {1..30}; do
+    if docker exec -e REDISCLI_AUTH=ab-example-password "$redis_id" \
+        redis-cli --tls --cacert /fixture/ca.crt -h localhost ping 2>/dev/null | grep -Fxq PONG; then break; fi
+    sleep 1
+done
+cargo test --locked -p dbui-driver --test redis verified_tls_password_acl_and_wrong_host -- --ignored

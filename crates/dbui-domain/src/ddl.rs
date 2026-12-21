@@ -161,6 +161,7 @@ pub fn alter_column(
             "ALTER TABLE {target} MODIFY COLUMN {}",
             after.definition(driver)
         )),
+        Driver::Redis => return Err("Redis has no SQL columns.".into()),
         Driver::Sqlite => {
             return Err(
                 "SQLite cannot change a column's type, nullability or default in place — \

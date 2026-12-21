@@ -2,7 +2,7 @@
 
 # AmberBeak 데스크톱 클라이언트
 
-PostgreSQL, MySQL, SQLite를 다루는 무료 데스크톱 앱입니다. [dbui v0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e)을 기반으로 Rust와 GPUI를 사용합니다.
+PostgreSQL, MySQL, SQLite, 단일 서버 Redis를 다루는 무료 데스크톱 앱입니다. [dbui v0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e)을 기반으로 Rust와 GPUI를 사용합니다.
 
 **개발 미리보기** · [English](README.md) · [검증 결과](docs/VALIDATION.md) · [MIT 라이선스](LICENSE)
 
@@ -40,7 +40,13 @@ Windows에서는 MSVC 빌드 도구가 필요합니다. Linux 의존성은 [빌�
 
 [설정용 CLI와 선택형 MCP](docs/CLI.md)는 미리보기, 백업, 프로젝트 설정과 진단을 지원합니다. MCP는 로컬에서 설정 조회와 미리보기만 제공합니다. SQL을 실행하거나 연결을 저장할 수 없습니다.
 
-## 첫 연결과 조회
+## Redis와 ElastiCache
+
+[다른 Mac에서 Redis만 가져오는 방법](docs/REDIS.ko.md)에 기존 앱 업데이트와 Codex·Claude Code용 요청문을 정리했습니다. **Import from DataGrip → Redis only**로 연결을 고릅니다. 쓰기용은 해당 행의 **Read only**를 눌러 변경합니다.
+
+**⌘F**로 키 이름이나 `session:*` 같은 패턴을 검색합니다. 타입, 값, 남은 만료 시간을 확인하고 내용 수정, 키 삭제, TTL 설정·해제 전에 대상을 검토합니다. 일반 Redis와 클러스터 모드가 꺼진 ElastiCache에서 인증 없는 접속, 비밀번호, ACL 사용자와 TLS를 지원합니다. ElastiCache IAM과 Cluster, Sentinel은 지원하지 않습니다.
+
+## SQL 연결과 조회
 
 1. 시작 화면에서 DB 종류를 선택합니다. PostgreSQL과 MySQL은 호스트, 포트, 사용자, 비밀번호와 DB 이름을 입력합니다. SQLite는 **Browse…**로 파일을 고릅니다.
 2. **Test**로 접속을 확인하고 **Save & Connect**를 누릅니다. 서버 인증서와 호스트 이름을 확인하려면 **Verify host**를 선택하고 필요한 CA 파일을 지정합니다. **Preferred**는 암호화되지 않은 연결로 전환될 수 있습니다.

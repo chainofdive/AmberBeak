@@ -79,14 +79,23 @@ pub fn display_name(c: &ConnectionConfig) -> &str {
 }
 
 fn summary(c: &ConnectionConfig) -> Value {
-    json!({
+    let mut result = json!({
         "name": display_name(c), "driver": c.driver, "environment": c.environment,
         "read_only": c.read_only, "tls": c.tls, "ca_configured": !c.ca_path.is_empty(),
         "ssh": c.uses_ssh(), "user_configured": !c.username.is_empty(),
-        "auth": if c.iam.is_some() { "aws-iam" } else if c.driver.is_file_based() { "file" } else { "password" },
+        "auth": if c.iam.is_some() { "aws-iam" } else if c.driver.is_file_based() { "file" } else if c.driver==Driver::Redis { "redis" } else { "password" },
         "region": c.iam.as_ref().map(|v| &v.region),
         "endpoint": aurora_role(&c.host)
-    })
+    });
+    if c.driver == Driver::Redis {
+        // A source user is a configuration hint, never proof of server policy.
+        result["redis_auth_hint"] = json!(if c.username.is_empty() {
+            "password-or-anonymous"
+        } else {
+            "acl-user"
+        });
+    }
+    result
 }
 
 pub fn list(catalog: &Catalog) -> Value {
@@ -154,6 +163,9 @@ pub fn edit(change: super::Edit) -> Result<Value> {
 
 pub fn migrate(mut scan: Scan, plan: Apply) -> Result<Value> {
     let total = scan.candidates.len();
+    if plan.redis {
+        scan.candidates.retain(|v| v.config.driver == Driver::Redis);
+    }
     if plan.aurora_mysql {
         scan.candidates.retain(|c| {
             c.config.driver == Driver::MySql
@@ -259,6 +271,9 @@ pub fn migrate(mut scan: Scan, plan: Apply) -> Result<Value> {
             } else {
                 metadata(&r.config)
             };
+            if r.state == State::Blocked && r.config.driver == Driver::Redis {
+                v["redis_auth_hint"] = json!("review-required");
+            }
             v["source_id"] = json!(id);
             v["state"] = json!(r.state);
             v["messages"] = json!(r.messages);
@@ -309,6 +324,7 @@ pub fn open(name: &str, table: Option<&str>, schema: Option<&str>) -> Result<Val
             Driver::Postgres => "public",
             Driver::MySql => &c.database,
             Driver::Sqlite => "main",
+            Driver::Redis => return Err("Redis has a key browser. Omit --table and --schema."),
         });
         if table.trim().is_empty() || schema.trim().is_empty() {
             return Err("Provide a table and a schema or database.");

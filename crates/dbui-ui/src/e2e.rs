@@ -11362,7 +11362,9 @@ fn live_config(driver: Driver, name: &str) -> ConnectionConfig {
     let prefix = match driver {
         Driver::Postgres => "DBUI_PG",
         Driver::MySql => "DBUI_MYSQL",
-        Driver::Sqlite => unreachable!("SQLite needs no server"),
+        Driver::Sqlite | Driver::Redis => {
+            unreachable!("Only the SQL server adapters use this fixture")
+        }
     };
     let env_or = |key: &str, fallback: &str| {
         std::env::var(format!("{prefix}_{key}")).unwrap_or_else(|_| fallback.to_string())
@@ -11801,7 +11803,7 @@ fn hangul_stop_and_rerun(cx: &mut TestAppContext, driver: Driver) {
             format!("SELECT SLEEP(30) AS {marker}"),
             format!("SELECT count(*) FROM information_schema.processlist WHERE info LIKE 'SELECT SLEEP(30) AS {marker}%'"),
         ),
-        Driver::Sqlite => unreachable!(),
+        Driver::Sqlite | Driver::Redis => unreachable!(),
     };
     view.update(cx, |ui, cx| ui.put_sql_in_editor(&wait, cx));
     cx.simulate_keystrokes("secondary-enter");
@@ -11870,4 +11872,110 @@ fn welcome_loads_editor_fonts_only_when_opening_a_form(cx: &mut TestAppContext) 
     cx.simulate_keystrokes("secondary-n");
     cx.run_until_parked();
     cx.update(|_, cx| assert!(cx.has_global::<crate::EditorFonts>()));
+}
+
+#[gpui::test]
+fn redis_live_create_scan_edit_persist_and_delete_require_explicit_clicks(cx: &mut TestAppContext) {
+    let Ok(port) = std::env::var("DBUI_REDIS_TEST_PORT") else {
+        return;
+    };
+    let _layout = layout_lock();
+    let mut config = ConnectionConfig::new(Driver::Redis);
+    config.host = "127.0.0.1".into();
+    config.port = port.parse().unwrap();
+    config.database = "13".into();
+    config.name = "Temporary".into();
+    config.read_only = false;
+    config.environment = dbui_app::domain::Environment::Production;
+    let id = config.id;
+    let key = format!("gpuitest{}", std::process::id());
+    let (view, cx) = open_with(cx, Workspace::from_configs([config]));
+    let click = |cx: &mut VisualTestContext, name: &'static str| {
+        cx.run_until_parked();
+        let b = cx
+            .debug_bounds(name)
+            .unwrap_or_else(|| panic!("missing {name}"));
+        cx.simulate_click(b.center(), gpui::Modifiers::default());
+        cx.run_until_parked();
+    };
+    let wait = |cx: &mut VisualTestContext| {
+        settle(&view, cx, |u| {
+            u.redis_views.get(&id).is_some_and(|v| !v.working)
+        });
+        view.update(cx, |u, _| {
+            assert!(u.redis_views.get(&id).is_some_and(|v| !v.working));
+            assert!(u.workspace.active_driver().is_none());
+        });
+        cx.run_until_parked();
+    };
+    view.update(cx, |u, cx| u.connect(id, cx));
+    wait(cx);
+    click(cx, "redis-new");
+    cx.simulate_keystrokes(&typing(&key));
+    cx.simulate_keystrokes("tab");
+    cx.simulate_keystrokes(&typing("before"));
+    cx.simulate_keystrokes("tab");
+    cx.simulate_keystrokes(&typing("240"));
+    click(cx, "redis-preview");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("redis-commit").is_some());
+    click(cx, "redis-back");
+    click(cx, "redis-preview");
+    click(cx, "redis-commit");
+    wait(cx);
+    view.update(cx, |u, _| {
+        let data = u.redis_views[&id].detail.as_ref().unwrap();
+        assert_eq!(data.key.name, key.as_bytes());
+        assert_eq!(data.items[0].value, b"before");
+        assert!(data.key.ttl_ms > 0);
+    });
+    cx.simulate_keystrokes("secondary-f");
+    cx.simulate_keystrokes(&typing(&key));
+    cx.simulate_keystrokes("enter");
+    wait(cx);
+    view.update(cx, |u, _| assert!(u.redis_views[&id].detail.is_none()));
+    click(cx, "redis-first-key");
+    wait(cx);
+    click(cx, "redis-first-edit");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_keystrokes(&typing("after"));
+    click(cx, "redis-preview");
+    click(cx, "redis-commit");
+    wait(cx);
+    view.update(cx, |u, _| {
+        let data = u.redis_views[&id].detail.as_ref().unwrap();
+        assert_eq!(data.items[0].value, b"after");
+        assert!((1..=240000).contains(&data.key.ttl_ms));
+    });
+    draw_at_every_size(&view, cx);
+    click(cx, "redis-persist");
+    click(cx, "redis-commit");
+    wait(cx);
+    view.update(cx, |u, _| {
+        assert_eq!(u.redis_views[&id].detail.as_ref().unwrap().key.ttl_ms, -1)
+    });
+    click(cx, "redis-delete");
+    cx.simulate_keystrokes("escape");
+    click(cx, "redis-delete");
+    click(cx, "redis-commit");
+    wait(cx);
+    view.update(cx, |u, cx| {
+        // GPUI's debug bounds cache may retain the removed row across frames.
+        assert!(u.redis_views[&id].page.as_ref().unwrap().keys.is_empty());
+        assert!(u.redis_views[&id].detail.is_none());
+        u.disconnect(id, cx);
+        assert!(!u.redis_views.contains_key(&id));
+        u.workspace.get_mut(id).unwrap().config.read_only = true;
+        u.connect(id, cx);
+    });
+    wait(cx);
+    assert!(cx.debug_bounds("redis-read-only").is_some());
+    view.update(cx, |u, cx| {
+        assert!(u.is_read_only());
+        u.redis_search(id, 0, cx);
+        u.disconnect(id, cx);
+    });
+    cx.run_until_parked();
+    view.update(cx, |u, _| assert!(!u.redis_views.contains_key(&id)));
 }

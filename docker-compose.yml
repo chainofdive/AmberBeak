@@ -1,7 +1,7 @@
 # Servers for the live driver tests.
 #
 #   docker compose up -d
-#   DBUI_LIVE_TESTS=1 cargo test -p dbui-driver
+#   DBUI_LIVE_TESTS=1 DBUI_REDIS_TEST_PORT=56379 cargo test --workspace
 #
 # Also the quickest way to have something to point the app at: add a connection
 # to 127.0.0.1 with user/password below.
@@ -11,6 +11,17 @@
 # values, and both can be overridden with DBUI_PG_* / DBUI_MYSQL_* env vars.
 
 services:
+  redis:
+    image: redis:7.2-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:${DBUI_REDIS_TEST_PORT:-56379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
   postgres:
     image: postgres:16-alpine
     environment:

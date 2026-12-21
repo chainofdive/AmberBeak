@@ -31,7 +31,16 @@ impl DbUi {
         // Everything holding `&self` is built before the theme borrow, which
         // is what lets the bar be assembled in one expression below.
         let connections = self.render_connection_chips(cx);
-        let tab_strip = self.render_tab_bar(cx);
+        let redis = self.redis_active();
+        let tab_strip = if redis {
+            div()
+                .px_1()
+                .text_size(metrics::text_size_small())
+                .child("Key browser")
+                .into_any_element()
+        } else {
+            self.render_tab_bar(cx).into_any_element()
+        };
         let settings = self.render_settings_menu(cx);
         let settings_open = self.settings_menu_open;
         let chrome = self.chrome_theme();
@@ -140,10 +149,12 @@ impl DbUi {
                     }),
             )
             .child(self.render_titlebar_search(cx))
-            .child(
-                icon_button("titlebar-assistant", "✦", theme, self.assistant_open)
-                    .on_click(cx.listener(|this, _, _window, cx| this.toggle_assistant(cx))),
-            )
+            .when(!redis, |bar| {
+                bar.child(
+                    icon_button("titlebar-assistant", "✦", theme, self.assistant_open)
+                        .on_click(cx.listener(|this, _, _window, cx| this.toggle_assistant(cx))),
+                )
+            })
             // Reloading the catalog is about the connection, not the result,
             // so it sits with the other controls that are about the app rather
             // than about the rows -- and next to the box you would have gone
@@ -221,7 +232,11 @@ impl DbUi {
                     .min_w(px(0.))
                     .truncate()
                     .text_color(theme.text_faint)
-                    .child("Search…"),
+                    .child(if self.redis_active() {
+                        "Find keys…"
+                    } else {
+                        "Search…"
+                    }),
             )
             // The real binding, not the one the mock drew: a shortcut printed
             // on a button has to be the one that works.
@@ -793,7 +808,7 @@ fn stepper_row(
 
 fn status_color(status: &ConnectionStatus, theme: &Theme) -> gpui::Rgba {
     match status {
-        ConnectionStatus::Connected(_) => theme.success,
+        ConnectionStatus::Connected(_) | ConnectionStatus::Redis(_) => theme.success,
         ConnectionStatus::Connecting => theme.warning,
         ConnectionStatus::Failed(_) => theme.danger,
         ConnectionStatus::Disconnected => theme.text_faint,

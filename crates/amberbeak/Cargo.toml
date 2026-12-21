@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "AmberBeak, a native desktop client for PostgreSQL, MySQL and SQLite."
+description = "AmberBeak, a native desktop client for PostgreSQL, MySQL, SQLite and standalone Redis."
 repository = "https://github.com/chainofdive/AmberBeak"
 
 [[bin]]

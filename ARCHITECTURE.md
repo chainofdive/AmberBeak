@@ -43,6 +43,16 @@ pooled operations. The driver invokes the AWS CLI for IAM profiles or explicit S
 An editor can retain its existing authenticated socket and transaction.
 See [AWS authentication](docs/AWS.md) for the required TLS settings.
 
+Redis uses a separate `keyspace::Browser` with a bounded set of typed
+operations. Literal key lookup reads type and TTL directly. Patterns use
+cursor-based scans and pipelined metadata. The desktop stores each key
+inspector and its draft in the live tab only. A writable inspection uses a
+dedicated, single-use WATCH connection. Changes run through MULTI/EXEC
+on that same connection. A conflict or lost reply never triggers a replay.
+New strings require SET NX. Each callback checks the active connection
+instance for its tab, so reconnecting invalidates outstanding replies.
+The SQL adapter, history, assistant and MCP never receive key contents.
+
 ### `dbui-app` — use cases and state
 
 This layer is independent of GPUI. `DbRuntime` runs Tokio work and
@@ -154,9 +164,13 @@ combined with the current loopback tunnel.
   servers. Each fixture creates and removes database objects. The UI suite
   also verifies a filtered edit, a two-client conflict, a Korean text query
   and a cancel followed by a new read in the same tab.
+- Set `DBUI_REDIS_TEST_PORT=56379` with the Compose fixture to exercise the
+  Redis driver, CLI and GPUI browser against loopback on databases 12–14.
 - `scripts/test-tls.sh` provisions separate disposable instances and a
   temporary CA. It checks host verification and rotates synthetic credentials
-  while an editor holds a transaction. AWS accounts are outside that test.
+  while an editor holds a transaction. A separate Redis fixture exercises
+  verified TLS, password authentication and ACL restrictions. AWS accounts
+  are outside that test.
 
 ### Driver regressions to keep covered
 

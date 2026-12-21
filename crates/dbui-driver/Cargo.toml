@@ -18,6 +18,9 @@ thiserror = { workspace = true }
 serde_json = { workspace = true }
 # Invoke AWS CLI v2 only for explicitly selected IAM profiles.
 tokio = { workspace = true, features = ["process"] }
+# Standalone async Redis over plain TCP or verified TLS. No scripts, cluster or
+# background connection manager, and no second cryptographic provider.
+redis = { version = "1.8.5", default-features = false, features = ["tokio-rustls-comp", "tls-rustls-webpki-roots"] }
 
 # `tests/live.rs` needs a runtime of its own to await the adapters. It is the
 # only thing in this crate that does; the app supplies one in production.

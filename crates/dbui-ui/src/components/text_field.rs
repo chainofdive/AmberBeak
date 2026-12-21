@@ -64,6 +64,7 @@ pub enum InputTarget {
     /// A `:name` value in the Parameters sheet.
     ParamField(usize),
     ImportField(usize),
+    Redis(usize),
     /// The assistant panel's prompt.
     AssistantPrompt,
 }
@@ -114,6 +115,7 @@ impl DbUi {
                 .as_mut()
                 .and_then(|sheet| sheet.input_mut(index)),
             InputTarget::ImportField(index) => self.migration.as_mut()?.inputs.get_mut(index),
+            InputTarget::Redis(i) => self.redis_inputs_mut()?.get_mut(i),
             InputTarget::ParamField(index) => self
                 .param_sheet
                 .as_mut()
@@ -201,6 +203,7 @@ impl DbUi {
                     sheet.focused = index;
                 }
             }
+            InputTarget::Redis(i) => self.redis_focus(i),
             InputTarget::ImportField(index) => {
                 if let Some(sheet) = self.migration.as_mut() {
                     sheet.focused = index;
@@ -342,6 +345,7 @@ fn field_with_leading(
         InputTarget::SheetField(index) => ("sheet-field-scroll", index).into(),
         InputTarget::ParamField(index) => ("param-field-scroll", index).into(),
         InputTarget::ImportField(index) => ("import-field-scroll", index).into(),
+        InputTarget::Redis(i) => ("redis-scroll", i).into(),
     };
 
     if input.is_multiline() {

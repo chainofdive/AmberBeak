@@ -133,6 +133,7 @@ pub fn explain_sql(driver: Driver, sql: &str) -> Result<String, &'static str> {
         Driver::Postgres => format!("EXPLAIN (FORMAT JSON) {sql}"),
         Driver::MySql => format!("EXPLAIN FORMAT=JSON {sql}"),
         Driver::Sqlite => format!("EXPLAIN QUERY PLAN {sql}"),
+        Driver::Redis => return Err("Redis has no SQL execution plan."),
     })
 }
 

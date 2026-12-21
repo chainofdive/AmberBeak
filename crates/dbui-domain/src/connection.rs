@@ -6,24 +6,34 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The database engines this build speaks.
 ///
-/// Adding a third means adding a variant here and an adapter in `dbui-driver`;
-/// the compiler then walks you through every place that has to care.
+/// Redis has a dedicated key browser and never enters an SQL editor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Driver {
     Postgres,
     MySql,
     Sqlite,
+    Redis,
 }
 
 impl Driver {
-    pub const ALL: [Driver; 3] = [Driver::Postgres, Driver::MySql, Driver::Sqlite];
+    pub const ALL: [Driver; 4] = [
+        Driver::Postgres,
+        Driver::MySql,
+        Driver::Sqlite,
+        Driver::Redis,
+    ];
+
+    pub fn supports_rds_iam(self) -> bool {
+        matches!(self, Driver::Postgres | Driver::MySql)
+    }
 
     pub fn label(self) -> &'static str {
         match self {
             Driver::Postgres => "PostgreSQL",
             Driver::MySql => "MySQL",
             Driver::Sqlite => "SQLite",
+            Driver::Redis => "Redis",
         }
     }
 
@@ -40,6 +50,7 @@ impl Driver {
         match self {
             Driver::Postgres => 5432,
             Driver::MySql => 3306,
+            Driver::Redis => 6379,
             // Not a port at all; kept so the field has something in it.
             Driver::Sqlite => 0,
         }
@@ -54,6 +65,7 @@ impl Driver {
         match self {
             Driver::Postgres => "postgres",
             Driver::MySql => "",
+            Driver::Redis => "0",
             // For SQLite the "database" is the path to the file, and there is
             // no sensible default for that.
             Driver::Sqlite => "",
@@ -71,6 +83,7 @@ impl Driver {
             Driver::MySql => format!("`{}`", ident.replace('`', "``")),
             // SQLite accepts both spellings; double quotes are the standard
             // one and match what the Postgres branch emits.
+            Driver::Redis => String::new(),
             Driver::Sqlite => format!("\"{}\"", ident.replace('"', "\"\"")),
         }
     }
@@ -373,14 +386,18 @@ impl ConnectionConfig {
             username: match driver {
                 Driver::Postgres => "postgres".into(),
                 Driver::MySql => "root".into(),
-                Driver::Sqlite => String::new(),
+                Driver::Sqlite | Driver::Redis => String::new(),
             },
             password: String::new(),
             database: driver.default_database().into(),
-            tls: TlsMode::default(),
+            tls: if driver == Driver::Redis {
+                TlsMode::Disable
+            } else {
+                TlsMode::default()
+            },
             ca_path: String::new(),
             iam: None,
-            read_only: false,
+            read_only: driver == Driver::Redis,
             query_timeout_secs: 0,
             ssh: SshConfig::default(),
             environment: Environment::None,
@@ -425,7 +442,7 @@ impl ConnectionConfig {
         }
 
         if let Some(iam) = &self.iam {
-            if self.driver.is_file_based() {
+            if !self.driver.supports_rds_iam() {
                 problems.push("IAM is available only for PostgreSQL and MySQL");
             }
             if self.tls != TlsMode::VerifyIdentity {
@@ -455,7 +472,22 @@ impl ConnectionConfig {
         if self.port == 0 {
             problems.push("Port must be greater than zero");
         }
-        if self.username.trim().is_empty() {
+        if self.driver == Driver::Redis {
+            if self.database.is_empty()
+                || !self.database.bytes().all(|b| b.is_ascii_digit())
+                || self.database.parse::<i32>().is_err()
+            {
+                problems.push("Redis needs a numeric database index, for example 0");
+            }
+            if self.uses_ssh() {
+                problems.push(
+                    "Redis requires a direct host connection. SSH forwarding is unavailable.",
+                );
+            }
+            if !matches!(self.tls, TlsMode::Disable | TlsMode::VerifyIdentity) {
+                problems.push("Choose Disabled or Verify host for Redis TLS.");
+            }
+        } else if self.username.trim().is_empty() {
             problems.push("Username is required");
         }
         if self.driver == Driver::Postgres && self.database.trim().is_empty() {

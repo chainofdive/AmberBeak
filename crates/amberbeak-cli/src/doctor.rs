@@ -14,7 +14,8 @@ pub fn report(config: &ConnectionConfig, mode: Mode) -> Result<Value> {
     let connect = mode != Mode::Offline;
     let mut problems = config.validate();
     if !config.ca_path.is_empty() && ca_path(Path::new(&config.ca_path)).is_err() {
-        problems.push("CA file is missing or invalid. Choose the RDS trust bundle on this Mac.");
+        problems
+            .push("CA file is missing or invalid. Choose a trusted PEM bundle on this computer.");
     }
     if config.iam.is_some() {
         if dbui_app::aws_path().is_err() {
@@ -85,6 +86,16 @@ fn diagnosis(message: &str) -> &'static str {
 
 async fn probe(config: ConnectionConfig) -> Result<()> {
     tokio::time::timeout(Duration::from_secs(45), async {
+        if config.driver == dbui_app::domain::Driver::Redis {
+            return dbui_app::keyspace::Browser::connect(&config).await
+                .map(|_| ())
+                .map_err(|e| {
+                    let message=e.to_string().to_ascii_lowercase();
+                    if message.contains("tls") { "Redis TLS connection failed. Check the endpoint, trust bundle and network." }
+                    else if message.contains("password") || message.contains("acl") || message.contains("auth") { "Redis login rejected. Review the ACL user and password in the app." }
+                    else { "Redis ping failed. Check the host, port, database index, network and access rights." }
+                });
+        }
         let driver = dbui_app::connect_driver(&config)
             .await
             .map_err(|error| diagnosis(&error.to_string()))?;

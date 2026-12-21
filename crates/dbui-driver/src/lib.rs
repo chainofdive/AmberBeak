@@ -1,4 +1,4 @@
-//! Database access: one port, two adapters.
+//! SQL adapters and a separate Redis key browser.
 //!
 //! Everything engine-specific lives here -- connection options, introspection
 //! SQL, type decoding, error phrasing. The layer above receives an
@@ -9,6 +9,7 @@ mod auth;
 pub use auth::{aws_path, sso_login};
 mod conflict;
 mod error;
+pub mod keyspace;
 mod mysql;
 mod port;
 mod postgres;
@@ -35,6 +36,12 @@ use std::sync::Arc;
 /// The only place in the codebase that names a concrete adapter. Everything
 /// downstream holds the trait object.
 pub async fn connect(config: &ConnectionConfig) -> Result<Arc<dyn DatabaseDriver>> {
+    if config.driver == Driver::Redis {
+        return Err(DriverError::message(
+            "",
+            "Redis uses a dedicated key browser.",
+        ));
+    }
     if config.iam.is_some()
         || config.tls == dbui_domain::TlsMode::VerifyIdentity
         || !config.ca_path.is_empty()
@@ -53,6 +60,10 @@ pub async fn connect(config: &ConnectionConfig) -> Result<Arc<dyn DatabaseDriver
         Driver::Postgres => Ok(Arc::new(postgres::PostgresDriver::connect(config).await?)),
         Driver::MySql => Ok(Arc::new(mysql::MySqlDriver::connect(config).await?)),
         Driver::Sqlite => Ok(Arc::new(sqlite::SqliteDriver::connect(config).await?)),
+        Driver::Redis => Err(DriverError::message(
+            "",
+            "Open the Redis key browser instead of an SQL session.",
+        )),
     }
 }
 
@@ -106,6 +117,10 @@ async fn connect_through_ssh(config: &ConnectionConfig) -> Result<Arc<dyn Databa
         }
         // `uses_ssh` is false for a file; there is nothing to tunnel to.
         Driver::Sqlite => Ok(Arc::new(sqlite::SqliteDriver::connect(config).await?)),
+        Driver::Redis => Err(DriverError::message(
+            "",
+            "Open the Redis key browser instead of an SQL session.",
+        )),
     }
 }
 

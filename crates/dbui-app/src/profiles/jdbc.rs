@@ -8,7 +8,59 @@ use url::Url;
 pub(crate) fn setting(c: &mut Candidate, key: &str, value: &str) {
     let value = value.trim();
     let lower = value.to_ascii_lowercase();
-    match key.to_ascii_lowercase().replace(['-', '_'], "").as_str() {
+    let normalized = key.to_ascii_lowercase().replace(['-', '_', '.'], "");
+    if c.config.driver == Driver::Redis {
+        match normalized.as_str() {
+            "ssl" | "usessl" | "tls" | "usetls" | "sslenabled" | "tlssenabled" | "sslmode" => {
+                match lower.as_str() {
+                    "true" | "1" | "yes" | "on" | "required" | "require" | "verify-full"
+                    | "verify_identity" | "verify-ca" => c.config.tls = TlsMode::VerifyIdentity,
+                    "false" | "0" | "no" | "off" | "disable" | "disabled"
+                        if c.config.tls == TlsMode::VerifyIdentity =>
+                    {
+                        c.problems
+                            .push("Conflicting Redis TLS settings. Check the source.")
+                    }
+                    "false" | "0" | "no" | "off" | "disable" | "disabled" => {}
+                    _ => c.problems.push(
+                        "Unknown Redis TLS setting. Choose a direct TCP or verified TLS endpoint.",
+                    ),
+                }
+                return;
+            }
+            "db" | "databaseindex" | "database" | "databasename" => {
+                if !c.config.database.is_empty() && c.config.database != value {
+                    c.problems.push("Conflicting Redis database indexes.");
+                } else {
+                    c.config.database = value.into();
+                }
+                return;
+            }
+            "auth" | "authprovider" | "authentication" | "authenticationtype" | "authtype"
+                if lower.contains("aws") || lower.contains("iam") =>
+            {
+                c.requires_iam = true;
+                return;
+            }
+            "mode" | "connectionmode" | "deploymenttype"
+                if lower.contains("cluster") || lower.contains("sentinel") =>
+            {
+                c.problems.push(
+                    "Select a standalone endpoint. Cluster and Sentinel routing are unavailable.",
+                );
+                return;
+            }
+            "cluster" | "clustermode" | "clusterenabled" | "rediscluster" | "sentinel"
+            | "sentinelmaster" | "sentinelnodes" | "sentinelenabled"
+                if !matches!(lower.as_str(), "false" | "off" | "0" | "disabled" | "") =>
+            {
+                c.problems.push("Use a standalone Redis endpoint. Cluster and Sentinel routing are unavailable.");
+                return;
+            }
+            _ => {}
+        }
+    }
+    match normalized.as_str() {
         "user" | "username" if !value.is_empty() => c.config.username = value.to_owned(),
         "databasename" | "dbname" | "database" if c.config.database.is_empty() => {
             c.config.database = value.into()
@@ -104,15 +156,30 @@ pub fn connection_url(text: &str) -> Result<Candidate> {
     }
     let (scheme, rest) = text
         .split_once("://")
-        .ok_or("Expected a MySQL or PostgreSQL connection URL.")?;
+        .ok_or("Expected a MySQL, PostgreSQL or Redis connection URL.")?;
     let normalized = scheme.to_ascii_lowercase();
     let driver = match normalized.strip_prefix("jdbc:").unwrap_or(&normalized) {
         "mysql" | "mysql:aws" | "aws:mysql" | "aws-wrapper:mysql" | "mariadb"
         | "mariadb:aurora" | "mysql:aurora" => Driver::MySql,
         "postgresql" | "postgres" | "aws-wrapper:postgresql" => Driver::Postgres,
+        "redis" | "rediss" => Driver::Redis,
+        s if s.starts_with("redis:") || s.starts_with("redis+") => {
+            return Err("Use a standalone Redis endpoint. Cluster, socket and Sentinel routing are unavailable.");
+        }
         _ => return Err("Unsupported single-host JDBC driver or routing mode."),
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if driver == Driver::Redis
+        && authority
+            .split_once('@')
+            .is_some_and(|(info, _)| !info.is_empty() && !info.contains(':'))
+    {
+        // Some clients treat redis://token@host as a password. Never turn
+        // that token into an exported username, even in an offline preview.
+        return Err(
+            "Ambiguous Redis credentials. Remove URL credentials and set the ACL user separately.",
+        );
+    }
     let address = authority.rsplit('@').next().unwrap_or_default();
     if address.is_empty() || address.starts_with(':') {
         return Err("Missing database host. Use a single endpoint before the port.");
@@ -174,6 +241,13 @@ pub fn connection_url(text: &str) -> Result<Candidate> {
     c.config.database = decoded(url.path().strip_prefix('/').unwrap_or(url.path()))?;
     if c.config.database.contains([';', '/', '?', '#']) {
         return Err("Only a single database path is supported.");
+    }
+    if driver == Driver::Redis && url.password().is_some_and(|s| !s.is_empty()) {
+        c.notes
+            .push("A Redis password was omitted. Enter it in the desktop if required.");
+    }
+    if driver == Driver::Redis && normalized.ends_with("rediss") {
+        c.config.tls = TlsMode::VerifyIdentity;
     }
     for (key, value) in url.query_pairs() {
         setting(&mut c, &key, &value);

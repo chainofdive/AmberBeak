@@ -120,6 +120,7 @@ pub async fn dump(
         Driver::MySql => w.statement("SET FOREIGN_KEY_CHECKS = 0")?,
         Driver::Sqlite => w.statement("PRAGMA foreign_keys = OFF")?,
         Driver::Postgres => {}
+        Driver::Redis => return Err("SQL dumps are unavailable for Redis.".into()),
     }
 
     let mut after_data: Vec<String> = Vec::new();
@@ -149,6 +150,7 @@ pub async fn dump(
                 w.statement(&format!("USE {}", engine.quote_identifier(schema_name)))?;
             }
             Driver::Sqlite => {}
+            Driver::Redis => return Err("SQL dumps are unavailable for Redis.".into()),
         }
 
         // Things tables are built from.
@@ -268,6 +270,7 @@ pub async fn dump(
         Driver::MySql => w.statement("SET FOREIGN_KEY_CHECKS = 1")?,
         Driver::Sqlite => w.statement("PRAGMA foreign_keys = ON")?,
         Driver::Postgres => {}
+        Driver::Redis => return Err("SQL dumps are unavailable for Redis.".into()),
     }
     for skipped in &report.skipped {
         w.line(&format!("-- skipped: {skipped}"))?;

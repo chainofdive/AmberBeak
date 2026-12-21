@@ -2,6 +2,14 @@
 
 The performance measurements below cover the desktop preview on one development Mac before the rename to AmberBeak. The commands use the current package name. The supported file database is SQLite. See [build instructions](../README.md), [AWS setup](AWS.md) and [Desktop CI](https://github.com/chainofdive/AmberBeak/actions/workflows/desktop.yml).
 
+## Redis and profile updates in 0.3.0
+
+The Rust 1.94.0 toolchain passed `cargo check --locked --workspace --all-targets` on macOS arm64. CLI tests cover both positions of `--json`, separate development and testing tags, reviewed edits that retain a profile ID, mixed read/write imports and AWS JDBC diagnostics. DataGrip fixtures combine SQL, Redis, local username overrides and malformed settings. No private user configuration is needed.
+
+With a disposable Redis 7.2.17 server, the driver covered literal lookups, glob scans, collection pagination, binary and oversized values, conflicting updates, TTL and deletion. A TLS-only server checked password and ACL login, a refused write and a mismatched certificate hostname. GPUI tests exercise a production-tagged temporary profile with simulated clicks and keystrokes. In the native Mac window, a sample hash field was changed to Korean text and verified from a separate client. These checks do not establish access to a particular ElastiCache or Aurora endpoint.
+
+To repeat the live checks, follow [Development](../README.md#development) with disposable servers only. The Redis tests use `DBUI_REDIS_TEST_PORT` and loopback databases 12 through 14. Without this variable the live cases return early. `scripts/test-tls.sh` runs the separate, explicitly ignored TLS case.
+
 ## Connection migration in 0.2.0
 
 An anonymous shallow clone built and installed on the development Mac using a fresh temporary home, an empty Cargo cache and the existing compiler toolchain. The installed CLI previewed a temporary project under the standard JetBrains directory. Applying only the reader, repeating the import and previewing backup restoration left the original XML unchanged. The desktop opened a local SQLite table by CLI selection and kept that table open when a disconnected reader was added.

@@ -14,12 +14,16 @@ pub enum ConnectionStatus {
     Disconnected,
     Connecting,
     Connected(Arc<dyn DatabaseDriver>),
+    Redis(Arc<dbui_driver::keyspace::Browser>),
     Failed(String),
 }
 
 impl ConnectionStatus {
     pub fn is_connected(&self) -> bool {
-        matches!(self, ConnectionStatus::Connected(_))
+        matches!(
+            self,
+            ConnectionStatus::Connected(_) | ConnectionStatus::Redis(_)
+        )
     }
 
     pub fn is_busy(&self) -> bool {

@@ -26,6 +26,7 @@ pub(crate) mod palette;
 pub(crate) mod params_sheet;
 pub(crate) mod plan_view;
 pub(crate) mod production_guard;
+pub(crate) mod redis;
 pub(crate) mod schema_sheet;
 pub(crate) mod scrollbar;
 mod sidebar;

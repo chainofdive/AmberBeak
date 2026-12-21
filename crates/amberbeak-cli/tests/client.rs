@@ -716,3 +716,139 @@ fn aws_jdbc_diagnostics_do_not_echo_connection_details() {
     let broken = s.run(&[IAM, &["--only", "broken"]].concat(), false);
     assert_eq!(broken["skipped"], report["skipped"]);
 }
+
+#[test]
+fn redis_sources_keep_transport_user_and_reviewed_permissions_without_secrets() {
+    let s = Sandbox::new();
+    s.fixtures();
+    fs::write(s.dir().join(".idea/dataSources.xml"), r#"<project>
+      <data-source name="Sales"><jdbc-url>jdbc:mysql:aws://example/shop?user=viewer</jdbc-url></data-source>
+      <data-source name="Cache One"><jdbc-url>jdbc:redis://127.0.0.1:6379/2</jdbc-url></data-source>
+      <data-source name="Cache Two" uuid="two"><jdbc-url>jdbc:rediss://localhost:6380</jdbc-url></data-source>
+      <data-source name="Cache Three"><jdbc-url>redis://:secret-never-store@example.net/?db=3&amp;ssl=true</jdbc-url></data-source>
+      <data-source name="Cache Four"><jdbc-url>jdbc:redis://localhost</jdbc-url><ssl-properties enabled="true"/></data-source>
+    </project>"#).unwrap();
+    fs::write(s.dir().join(".idea/dataSources.local.xml"), r#"<project>
+      <data-source uuid="two"><user-name>worker</user-name><password>secret-never-store</password></data-source>
+    </project>"#).unwrap();
+    let args = &[
+        "import",
+        "datagrip",
+        "--from",
+        ".",
+        "--redis",
+        "--environment",
+        "development",
+    ][..];
+    let safe = s.run(args, true);
+    assert_eq!(safe["new"], 4);
+    assert_eq!(safe["filtered"], 1);
+    let rows = safe["connections"].as_array().unwrap();
+    assert!(rows
+        .iter()
+        .all(|v| v["driver"] == "redis" && v["read_only"] == true));
+    assert_eq!(rows[0]["database"], "2");
+    assert_eq!(rows[0]["tls"], "disable");
+    assert_eq!(rows[1]["user"], "worker");
+    assert_eq!(rows[1]["database"], "0");
+    assert_eq!(rows[2]["database"], "3");
+    assert_eq!(rows[3]["port"], 6379);
+    assert!(rows[1..]
+        .iter()
+        .all(|v| v["tls"] == "verifyidentity" && v["ca_configured"] == false));
+    let writer = [args, &["--writable-for", "Cache One", "--redact"]].concat();
+    let plan = s.run(&writer, true);
+    assert!(!plan.to_string().contains("worker"));
+    assert!(!plan.to_string().contains("example.net"));
+    assert_eq!(plan["connections"][1]["redis_auth_hint"], "acl-user");
+    assert_eq!(
+        plan["connections"][2]["redis_auth_hint"],
+        "password-or-anonymous"
+    );
+    assert_eq!(plan["connections"][0]["read_only"], false);
+    assert_eq!(plan["connections"][1]["read_only"], true);
+    s.run(&[&writer[..], &["--apply"]].concat(), false);
+    assert!(!s.json_file().exists());
+    let fp = plan["fingerprint"].as_str().unwrap();
+    assert_eq!(
+        s.run(&[&writer[..], &["--apply", "--expect", fp]].concat(), true)["added"],
+        4
+    );
+    let raw = fs::read_to_string(s.json_file()).unwrap();
+    assert!(
+        !raw.contains("secret-never-store") && !raw.contains("jdbc:") && !raw.contains("password")
+    );
+    let list = s.run(&["connections"], true);
+    assert_eq!(list["connections"][1]["environment"], "development");
+    assert_eq!(list["connections"][1]["auth"], "redis");
+    assert_eq!(
+        s.run(&["doctor", "Cache Two"], true)["live_verified"],
+        false
+    );
+    s.run(&["open", "Cache One", "--table", "bad"], false);
+    s.run(&["export", "-o", "cache.yaml"], true);
+    assert!(!fs::read_to_string(s.dir().join("cache.yaml"))
+        .unwrap()
+        .contains("secret-never-store"));
+    let restored = s.run(&["restore", "--from", "cache.yaml", "--dry-run"], true);
+    assert_eq!(restored["existing"], 4);
+    assert_eq!(restored["new"], 0);
+}
+
+#[test]
+fn redis_invalid_routes_auth_tls_and_indexes_are_blocked() {
+    let s = Sandbox::new();
+    s.fixtures();
+    fs::write(s.dir().join(".idea/dataSources.xml"), r#"<project>
+        <data-source name="R1"><jdbc-url>jdbc:rediss://example/2?ssl=false</jdbc-url></data-source>
+        <data-source name="R2"><jdbc-url>redis://example/abc</jdbc-url></data-source>
+        <data-source name="R3"><jdbc-url>redis://example/0?cluster=true</jdbc-url></data-source>
+        <data-source name="R4"><jdbc-url>redis://example/1?auth=IAM</jdbc-url></data-source>
+        <data-source name="R5"><jdbc-url>redis://example/1</jdbc-url><auth-provider id="aws.iam"/></data-source>
+        <data-source name="R6"><jdbc-url>redis://example/1</jdbc-url><ssh-properties enabled="true"/></data-source>
+        <data-source name="R7"><jdbc-url>redis://example/4?db=5</jdbc-url></data-source>
+        <data-source name="R8"><jdbc-url>redis://example/5?sentinelMaster=cache</jdbc-url></data-source>
+        <data-source name="R9"><jdbc-url>jdbc:redis:cluster://example:6379/0</jdbc-url></data-source>
+    </project>"#).unwrap();
+    let args = &["import", "datagrip", "--from", ".", "--redis", "--redact"][..];
+    let invalid = s.run(&[args, &["--apply"]].concat(), false);
+    assert_eq!(invalid["skipped"].as_array().unwrap().len(), 1);
+    let rows = invalid["connections"].as_array().unwrap();
+    assert_eq!(rows.len(), 8);
+    assert!(rows.iter().all(|r| r["state"] == "blocked"));
+    assert!(rows[0]["messages"]
+        .to_string()
+        .contains("Conflicting Redis TLS"));
+    assert!(rows[4]["messages"].to_string().contains("ElastiCache"));
+    assert_eq!(rows[4]["redis_auth_hint"], "review-required");
+    assert!(!s.json_file().exists());
+    s.run(&[args, &["--iam-profile", "dev"]].concat(), false);
+}
+
+#[test]
+fn redis_live_doctor_uses_the_selected_database_and_no_keychain() {
+    let Ok(port) = std::env::var("DBUI_REDIS_TEST_PORT") else {
+        return;
+    };
+    let port: u16 = port.parse().unwrap();
+    let s = Sandbox::new();
+    fs::write(
+        s.dir().join("cache.txt"),
+        format!("redis://127.0.0.1:{port}/14"),
+    )
+    .unwrap();
+    s.run(
+        &[
+            "import",
+            "url",
+            "--from",
+            "cache.txt",
+            "--name",
+            "Temporary",
+            "--apply",
+        ],
+        true,
+    );
+    let ping = s.run(&["doctor", "Temporary", "--connect", "--no-keychain"], true);
+    assert_eq!(ping["live_verified"], true);
+}

@@ -71,6 +71,12 @@ pub fn select_page_sql(
             placeholder(Driver::Postgres, 1),
             placeholder(Driver::Postgres, 2),
         ),
+        Driver::Redis => {
+            return BoundSql {
+                sql: String::new(),
+                binds: vec![],
+            }
+        }
         // Both use positional `?`.
         Driver::MySql | Driver::Sqlite => ("?".to_string(), "?".to_string()),
     };
@@ -236,6 +242,7 @@ pub fn insert_sql(
     if columns.is_empty() {
         return Ok(BoundSql {
             sql: match driver {
+                Driver::Redis => return Err("Redis does not support SQL inserts.".into()),
                 // SQLite spells "all defaults" the same way Postgres does.
                 Driver::Postgres | Driver::Sqlite => {
                     format!("INSERT INTO {} DEFAULT VALUES", table.quoted(driver))
@@ -261,6 +268,7 @@ pub fn insert_sql(
 /// Postgres needs `RESTART IDENTITY` spelled out to reset sequences.
 pub fn truncate_sql(driver: Driver, table: &TableRef) -> String {
     match driver {
+        Driver::Redis => String::new(),
         Driver::Postgres => format!("TRUNCATE TABLE {} RESTART IDENTITY", table.quoted(driver)),
         Driver::MySql => format!("TRUNCATE TABLE {}", table.quoted(driver)),
         // SQLite has no TRUNCATE; an unqualified DELETE is what its own docs
@@ -286,6 +294,7 @@ fn placeholder(driver: Driver, index: usize) -> String {
     match driver {
         Driver::Postgres => format!("${index}"),
         Driver::MySql | Driver::Sqlite => "?".to_string(),
+        Driver::Redis => String::new(),
     }
 }
 

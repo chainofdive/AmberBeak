@@ -28,9 +28,9 @@ The sample CA is a public test certificate. **Never use it for a real database.*
 | `import tableplus [--from FILE]` | `Connections.plist`, including supported SSH settings on Unix. Standard macOS locations can be detected. Only the desktop offers optional Keychain password copying from its detected source. |
 | `import dbeaver --from PATH` | `data-sources.json` or a workspace with a default project. Encrypted credential files are excluded. |
 | `import sequel-ace --from FILE` | Favorites property list. Direct TCP and supported SSH settings. Unix sockets are skipped. |
-| `import url [--from FILE]` | One PostgreSQL or MySQL URL from a private file or piped stdin. Avoid pasting secrets on the command line. Password components are discarded. |
+| `import url [--from FILE]` | One PostgreSQL, MySQL or standalone Redis URL from a private file or piped stdin. Avoid pasting secrets on the command line. Password components are discarded. |
 
-[JetBrains project settings](https://www.jetbrains.com/help/datagrip/managing-data-sources.html) and [DBeaver settings](https://dbeaver.com/docs/dbeaver/Data-Sources-Json-Reference/) vary by version. The importer reads an allowlist of settings. Review each result. JDBC support covers common single-host PostgreSQL and MySQL URLs including the AWS wrapper. Multi-host failover, custom routing, client certificates, DataGrip SSH tunnels, SSM and unsupported authentication providers need manual review. Source scripts and JDBC startup statements are never executed. External imports start read-only.
+[JetBrains project settings](https://www.jetbrains.com/help/datagrip/managing-data-sources.html) and [DBeaver settings](https://dbeaver.com/docs/dbeaver/Data-Sources-Json-Reference/) vary by version. The importer reads an allowlist of settings. Review each result. JDBC support covers common single-host PostgreSQL and MySQL URLs including the AWS wrapper, plus direct Redis connections. Multi-host failover, custom routing, client certificates, DataGrip SSH tunnels, SSM and unsupported authentication providers need manual review. Source scripts and JDBC startup statements are never executed. External imports start read-only.
 
 ## Review and apply
 
@@ -38,6 +38,7 @@ Both `import` and `init` preview by default. `--dry-run` makes this explicit. `-
 
 - `--only NAME` selects an exact, unambiguous source name. Repeat for several entries. Source names are untrusted data.
 - `--source-id ID` selects one entry by its preview identifier instead of its name. This works for hidden labels, survives reordering and fails if the selected metadata changes or matches more than once. Use `--name "Local label"` to rename a single selection without editing the original. Use the full review fingerprint for `--expect`.
+- `--redis` selects Redis connections. Review `tls` and `redis_auth_hint` locally. A username suggests an ACL login. An empty username leaves password-only or anonymous access possible. Confirm the actual server policy. Keep RDS IAM options separate. See [Redis](REDIS.md) and [한국어 가이드](REDIS.ko.md).
 - `--aurora-mysql` limits input to MySQL cluster-style endpoints and requires IAM. Writer, reader and custom roles are inferred from hostnames. Use `--iam-profile PROFILE` with `--only` for individual RDS instance endpoints.
 - `--iam-profile` overrides authentication for every selected row. `--region` overrides the inferred DB region and must match the endpoint. `--user` overrides the database login. `--ca` validates a local PEM file and requires TLS identity verification.
 - `--group`, `--environment local|development|testing|staging|production` and `--read-only` apply to the selected rows. Check production labels explicitly. Database permissions remain essential.
@@ -70,7 +71,7 @@ amberbeak restore --from "$HOME/amberbeak-backup.yaml" --dry-run
 amberbeak init --file .amberbeak.yaml --dry-run
 ```
 
-`backup` is an alias for `export`. `restore` uses the same preview and append rules as `init`. Backups contain private, unencrypted connection metadata, possibly including local file paths, with no passwords, AWS tokens, key material, query history or window state. Re-select CA and SSH files when paths change. Use a private directory and a new filename. Keep real exports out of version control.
+`backup` is an alias for `export`. `restore` uses the same preview and append rules as `init`. Backups contain private, unencrypted connection metadata, possibly including local file paths, with no passwords, AWS tokens, key material, query history or window state. Re-select CA and SSH files when paths change. Production connections default to read-only during restore. Review any intended write access using `--writable-for NAME`. Use a private directory and a new filename. Keep real exports out of version control.
 
 The default project file is `.amberbeak.yaml`. It is only read by an explicit command. A version 1 example follows.
 
@@ -90,7 +91,7 @@ connections:
       profile: ${SHOP_PROFILE}
 ```
 
-Supported drivers are `mysql`, `postgres` and `sqlite`. SQLite uses `database` for its local file path. Only a whole-field variable ending in the matching `_HOST`, `_USER`, `_DATABASE`, `_PROFILE` or `_REGION` suffix is resolved. Never put secrets in these variables. Unknown fields and inline password keys are rejected. No includes, shell evaluation, dotenv loading or executable hooks are supported. Paths and project files should come from a trusted source.
+Supported drivers are `mysql`, `postgres`, `sqlite` and `redis`. For Redis, set `database` to a quoted numerical index, for example `"0"`. Choose `tls: verifyidentity` for TLS or `tls: disable` for unencrypted transport. SQLite uses `database` for its local file path. Only a whole-field variable ending in the matching `_HOST`, `_USER`, `_DATABASE`, `_PROFILE` or `_REGION` suffix is resolved. Never put secrets in these variables. Unknown fields and inline password keys are rejected. No includes, shell evaluation, dotenv loading or executable hooks are supported. Paths and project files should come from a trusted source.
 
 ## Diagnostics and handoff
 
@@ -99,7 +100,7 @@ Supported drivers are `mysql`, `postgres` and `sqlite`. SQLite uses `database` f
 | `doctor NAME [--json]` | Offline settings, prerequisites and files. A successful result alone does not establish access. |
 | `doctor NAME --connect [--no-keychain]` | Attempts a read-only connection and ping, then closes it. Uses the relevant credential provider. The optional flag skips AmberBeak password lookups. IAM still uses the AWS CLI. |
 | `aws discover --profile TEAM [--region REGION]` | Contacts AWS to list supported RDS endpoints and reported IAM status. Needs the relevant DescribeDBClusters and DescribeDBInstances permissions. Partial results include issues. Nothing is saved. |
-| `open NAME [--table TABLE --schema SCHEMA]` | Starts the desktop, connects the selected profile and optionally opens a table. Quit other copies first. A successful launch only confirms process creation. |
+| `open NAME [--table TABLE --schema SCHEMA]` | Starts the desktop, connects the selected profile and optionally opens a table. Use `open NAME` alone for Redis. Quit other copies first. A successful launch only confirms process creation. |
 
 ## Optional local MCP server
 

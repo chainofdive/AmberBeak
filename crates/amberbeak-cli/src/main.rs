@@ -204,6 +204,9 @@ struct Apply {
     /// Select only Aurora MySQL cluster endpoints and require AWS IAM.
     #[arg(long)]
     aurora_mysql: bool,
+    /// Select only standalone Redis entries, without RDS IAM overrides.
+    #[arg(long, conflicts_with_all = ["aurora_mysql", "iam_profile", "region"])]
+    redis: bool,
     /// Use this AWS CLI profile with RDS IAM, including SSO profiles.
     #[arg(long, alias = "profile")]
     iam_profile: Option<String>,

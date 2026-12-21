@@ -50,6 +50,7 @@ jobs:
           python3 packaging/notices.py > "$RUNNER_TEMP/ThirdPartyNotices.txt"
           grep -q "option-ext " "$RUNNER_TEMP/ThirdPartyNotices.txt"
           grep -q "serde-saphyr " "$RUNNER_TEMP/ThirdPartyNotices.txt"
+          grep -q "redis " "$RUNNER_TEMP/ThirdPartyNotices.txt"
           bash -n scripts/install-macos.sh
           bash -n scripts/test-tls.sh
           python3 -m py_compile scripts/bench-macos.py scripts/bench-csv.py
@@ -60,6 +61,7 @@ jobs:
         run: |
           docker compose up -d --wait --wait-timeout 180
           echo "DBUI_LIVE_TESTS=1" >> "$GITHUB_ENV"
+          echo "DBUI_REDIS_TEST_PORT=56379" >> "$GITHUB_ENV"
       - name: Windows test servers
         if: runner.os == 'Windows'
         shell: pwsh
