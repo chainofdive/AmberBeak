@@ -2,6 +2,14 @@
 
 The performance measurements below cover the desktop preview on one development Mac before the rename to AmberBeak. The commands use the current package name. The supported file database is SQLite. See [build instructions](../README.md), [AWS setup](AWS.md) and [Desktop CI](https://github.com/chainofdive/AmberBeak/actions/workflows/desktop.yml).
 
+## macOS updates in 0.5.0
+
+The Apple Silicon archive was signed with Developer ID, accepted by Apple’s notary service, stapled, extracted and assessed by Gatekeeper on macOS 26.5.2. A temporary home with a 0.4.0 app exercised the installer’s release path using a local copy of the archive. The CLI link, settings, connection file and backup were checked. An ad hoc archive failed the signing requirement before replacement.
+
+The updater test used a separate bundle ID, temporary signing key, loopback feed and disposable profile. Two copies of the updater-enabled app simulated 0.4.99 → 0.5.0. The first checked automatically, downloaded the ZIP after confirmation, replaced the app and relaunched. A manual check reported the current version. Editing the signed feed made the next check fail before download. Turning checks off persisted across restarts. An open settings dialog and a non-empty SQL tab each prevented the relaunch. Closing them and checking again completed the installation. **Real 0.4.0 installs have no updater** and require one manual replacement.
+
+GPUI tests exercise a hidden connection’s SQL, a live SQLite transaction, uncommitted edits and active work. No live production server or second physical Mac was used. Apple Silicon hardware running macOS 12–15 still needs separate validation.
+
 ## Settings in 0.4.0
 
 The Mac check uses a disposable profile with old layout preferences and a read-only SQLite file containing 1,100 rows. Both settings shortcuts open the sheet. Changing the SQL limit from 500 to 75 preserves the existing result until the next run. A new table opens at 25 rows, a recursive query times out with a one-second setting, and disabling history and restore keeps the new SQL out of both files. Relaunching with restore off opens the connection picker. With restore back on, the app reopens the table with 25 rows. Keyboard navigation was checked at 200% zoom.
@@ -36,7 +44,7 @@ On a disposable MySQL 8.0.46 server, the imported DataGrip connection passed a v
 
 | Environment | Checks | Remaining work |
 |---|---|---|
-| Apple Silicon, macOS 26.5.2 | Built a release bundle, verified its local signature, checked the ZIP checksum, extracted it and launched the app. Opened SQLite, saved a Korean value and checked it with a separate reader. Restored tabs and ran a grouped query. | Developer ID, notarization, Intel and clean-machine install, replacement and removal |
+| Apple Silicon, macOS 26.5.2 | Built a release bundle, verified its local signature, checked the ZIP checksum, extracted it and launched the app. Opened SQLite, saved a Korean value and checked it with a separate reader. Restored tabs and ran a grouped query. | Intel and clean-machine install, replacement and removal |
 | Local PostgreSQL 16.13 and MySQL 8.4.13 | 81 live driver cases, plus query plans, dump and restore, GPUI input, cancellation and reuse. Tested competing updates, blocked sessions and stale cancellation targets. | Realistic remote latency, least-privilege accounts, proxies and failover |
 | SQLite | 28 file-backed driver cases, including aggregates, mixed storage classes and empty results | Large files with concurrent writers |
 | TLS and AWS | Checked trusted certificates and rejection of incorrect hostnames and trust roots. Simulated credential rotation with live local servers and an open transaction. Generated a token using AWS CLI 2.44.5 and dummy credentials. | Real RDS and Aurora IAM login, browser SSO, expiry, instance changes and VPC access |

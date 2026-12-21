@@ -1,21 +1,25 @@
 #!/usr/bin/env bash
-# Build locally, then stage the verified app before replacing a previous build.
+# Stage a verified release or local build before replacing a previous app.
 # The script never imports connections, logs into AWS or edits shell startup files.
 set -euo pipefail
 umask 077
 usage() {
   cat <<'END'
-Usage: scripts/install-macos.sh [--with-rds-ca] [--replace]
+Usage: scripts/install-macos.sh [--release] [--with-rds-ca] [--replace]
+  --release       Install the signed GitHub Release for this checkout (Apple Silicon, macOS 12+).
+                  Without this flag, build locally with no automatic updater.
   --with-rds-ca   Fetch the official global Amazon RDS CA bundle over HTTPS.
   --replace       Upgrade an existing AmberBeak app. Close it first.
 Uses ~/Applications/AmberBeak.app and ~/.local/bin/amberbeak without sudo.
 END
 }
 fail() { printf '%s\n' "$*" >&2; exit 1; }
+release=0
 ca=0
 replace=0
 for opt in "$@"; do
   case "$opt" in
+    --release) release=1 ;;
     --with-rds-ca) ca=1 ;;
     --replace) replace=1 ;;
     -h|--help) usage; exit 0 ;;
@@ -26,13 +30,19 @@ done
 [[ "$EUID" != 0 && "$HOME" == /* && "$HOME" != / ]] || fail 'Install as your normal desktop user.'
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 cd "$(dirname "$0")/.."
-xcode-select -p >/dev/null || fail 'Install the Apple command line tools with xcode-select --install.'
-for program in cargo rustc python3 make codesign; do
-  command -v "$program" >/dev/null || fail "Missing tool $program. See docs/MAC-DATAGRIP.md."
-done
-python3 -c 'import sys; sys.exit(sys.version_info < (3,9))' || fail 'Python 3.9 or newer is required.'
-# Check the active toolchain before staging an upgrade or downloading a CA.
-python3 - <<'PY'
+if [[ "$release" == 1 ]]; then
+  [[ "$(uname -m)" == arm64 && "$(sw_vers -productVersion | cut -d. -f1)" -ge 12 ]] ||
+    fail 'The signed release requires an Apple Silicon Mac with macOS 12 or later.'
+  version=$(awk -F '"' '/^version = / {print $2; exit}' Cargo.toml)
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Expected a stable release version.'
+else
+  xcode-select -p >/dev/null || fail 'Install the Apple command line tools with xcode-select --install.'
+  for program in cargo rustc python3 make codesign; do
+    command -v "$program" >/dev/null || fail "Missing tool $program. See docs/MAC-DATAGRIP.md."
+  done
+  python3 -c 'import sys; sys.exit(sys.version_info < (3,9))' || fail 'Python 3.9 or newer is required.'
+  # Check the active toolchain before staging an upgrade or downloading a CA.
+  python3 - <<'PY'
 import re, subprocess, sys
 for tool in ("rustc", "cargo"):
     version = subprocess.check_output([tool, "--version"], text=True).strip()
@@ -41,6 +51,7 @@ for tool in ("rustc", "cargo"):
         sys.exit(f"AmberBeak requires Rust and Cargo 1.94.0 or later. Found {version}. "
                  "With rustup, run 'rustup update stable' and use RUSTUP_TOOLCHAIN=stable for this install.")
 PY
+fi
 dest="$HOME/Applications/AmberBeak.app"
 helper="$dest/Contents/Helpers/amberbeak"
 link="$HOME/.local/bin/amberbeak"
@@ -80,11 +91,27 @@ if [[ "$ca" == 1 ]]; then
     ! grep -q 'PRIVATE KEY' "$target" && /usr/bin/openssl crl2pkcs7 -nocrl -certfile "$target" -out /dev/null ||
     fail 'Could not verify the RDS certificate bundle format.'
 fi
-# Avoid leaving gigabytes of build output on a machine used only to run the app.
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$work/target}"
-export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
-make bundle
-ditto build/AmberBeak.app "$work/AmberBeak.app"
+if [[ "$release" == 1 ]]; then
+  asset="AmberBeak-$version-macos-arm64.zip"
+  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    --retry 2 --max-time 300 "https://github.com/chainofdive/AmberBeak/releases/download/v$version/$asset" \
+    -o "$work/$asset"
+  ditto -x -k "$work/$asset" "$work/unpacked"
+  staged="$work/unpacked/AmberBeak.app"
+  [[ -d "$staged" && ! -L "$staged" ]] || fail 'Missing app in release archive.'
+  requirement='anchor apple generic and identifier "com.chainofdive.amberbeak" and certificate leaf[subject.OU] = "CF6SF7S575" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
+  /usr/bin/codesign --verify --strict --deep -R="$requirement" "$staged"
+  /usr/sbin/spctl --assess --type execute "$staged"
+  [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$staged/Contents/Info.plist")" == "$version" ]] ||
+    fail 'Release version mismatch.'
+  mv "$staged" "$work/AmberBeak.app"
+else
+  # Avoid leaving gigabytes of build output on a machine used only to run the app.
+  export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$work/target}"
+  export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
+  make bundle
+  ditto build/AmberBeak.app "$work/AmberBeak.app"
+fi
 codesign --verify --deep --strict "$work/AmberBeak.app"
 "$work/AmberBeak.app/Contents/Helpers/amberbeak" --version
 if [[ "$ca" == 1 && -f "$work/rds.pem" ]]; then

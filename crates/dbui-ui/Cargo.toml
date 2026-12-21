@@ -38,3 +38,6 @@ gpui = { workspace = true, features = ["test-support"] }
 # The crate itself has no async runtime -- every database call it makes goes
 # through `DbRuntime`, which is the point.
 tokio = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+cc = "1"

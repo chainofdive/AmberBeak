@@ -40,6 +40,11 @@ mod theme;
 #[cfg(target_os = "macos")]
 mod mac_window;
 
+#[cfg(any(amberbeak_sparkle, test))]
+mod update_guard;
+#[cfg(amberbeak_sparkle)]
+mod updater;
+
 #[cfg(test)]
 mod e2e;
 
@@ -119,6 +124,8 @@ pub fn run() {
         }
         // Bind before set_menus so the menu bar can show the key equivalents.
         cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
+        #[cfg(amberbeak_sparkle)]
+        cx.on_action(|_: &CheckForUpdates, _| updater::check());
         cx.bind_keys(key_bindings());
         cx.set_menus(menus());
 
@@ -152,57 +159,62 @@ pub fn run() {
         let glass_blur = prefs.glass_blur;
         let last_session = last_session.clone();
 
-        cx.open_window(options, |window, cx| {
-            cx.new(|cx| {
-                let focus = cx.focus_handle();
-                window.focus(&focus);
-                if activate {
-                    window.activate_window();
-                }
-                #[cfg(feature = "startup-probe")]
-                if probe {
-                    let target = focus.clone();
-                    let root = cx.entity();
-                    window.on_next_frame(move |window, cx| probe::start(target, root, window, cx));
-                }
+        let _window = cx
+            .open_window(options, |window, cx| {
+                cx.new(|cx| {
+                    let focus = cx.focus_handle();
+                    window.focus(&focus);
+                    if activate {
+                        window.activate_window();
+                    }
+                    #[cfg(feature = "startup-probe")]
+                    if probe {
+                        let target = focus.clone();
+                        let root = cx.entity();
+                        window.on_next_frame(move |window, cx| {
+                            probe::start(target, root, window, cx)
+                        });
+                    }
 
-                let mut view = DbUi::new(runtime, workspace, focus);
-                view.workspace_prefs = prefs.workspace;
-                view.apply_theme_id(&theme_id);
-                view.apply_zoom_pct(zoom_pct);
-                view.apply_editor_height_px(editor_height_px);
-                view.apply_sidebar_width_px(sidebar_width_px);
-                view.apply_detail_width_px(detail_width_px);
-                view.apply_translucent(translucent, glass_opacity_pct, glass_blur);
-                view.load_saved_queries();
-                let reopen = view.restore_session(&last_session);
-                if last_session.is_empty() && !saved.is_empty() && !probe {
-                    view.connection_picker_open = true;
-                }
-                if let Some(message) = load_error {
-                    view.report_startup_error(message);
-                }
-                // Only the tab that was in front dials out. The rest wait to
-                // be clicked -- restoring is not a reason to reach for every
-                // server the user has ever had open.
-                if let Some(id) = reopen {
-                    view.connect(id, cx);
-                }
-                // SQL typed since the last structural change is only in the
-                // editor buffer; this is what gets it to disk.
-                cx.on_app_quit(|view: &mut DbUi, _cx| {
-                    view.persist_session();
-                    async {}
+                    let mut view = DbUi::new(runtime, workspace, focus);
+                    view.workspace_prefs = prefs.workspace;
+                    view.apply_theme_id(&theme_id);
+                    view.apply_zoom_pct(zoom_pct);
+                    view.apply_editor_height_px(editor_height_px);
+                    view.apply_sidebar_width_px(sidebar_width_px);
+                    view.apply_detail_width_px(detail_width_px);
+                    view.apply_translucent(translucent, glass_opacity_pct, glass_blur);
+                    view.load_saved_queries();
+                    let reopen = view.restore_session(&last_session);
+                    if last_session.is_empty() && !saved.is_empty() && !probe {
+                        view.connection_picker_open = true;
+                    }
+                    if let Some(message) = load_error {
+                        view.report_startup_error(message);
+                    }
+                    // Only the tab that was in front dials out. The rest wait to
+                    // be clicked -- restoring is not a reason to reach for every
+                    // server the user has ever had open.
+                    if let Some(id) = reopen {
+                        view.connect(id, cx);
+                    }
+                    // SQL typed since the last structural change is only in the
+                    // editor buffer; this is what gets it to disk.
+                    cx.on_app_quit(|view: &mut DbUi, _cx| {
+                        view.persist_session();
+                        async {}
+                    })
+                    .detach();
+                    view
                 })
-                .detach();
-                view
             })
-        })
-        .expect("failed to open window");
+            .expect("failed to open window");
 
         // Only now: there is no window to set it on before this.
         #[cfg(target_os = "macos")]
         mac_window::disable_native_window_drag();
+        #[cfg(amberbeak_sparkle)]
+        updater::start(_window, cx.to_async());
     });
 }
 
@@ -274,6 +286,8 @@ fn menus() -> Vec<Menu> {
         Menu {
             name: "AmberBeak".into(),
             items: vec![
+                #[cfg(amberbeak_sparkle)]
+                MenuItem::action("Check for Updates…", CheckForUpdates),
                 MenuItem::action("Settings…", OpenSettings),
                 MenuItem::separator(),
                 MenuItem::action("Quit AmberBeak", Quit),
@@ -354,6 +368,9 @@ fn menus() -> Vec<Menu> {
         },
     ]
 }
+
+#[cfg(amberbeak_sparkle)]
+gpui::actions!(dbui, [CheckForUpdates]);
 
 gpui::actions!(
     dbui,

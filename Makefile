@@ -20,7 +20,13 @@ run:
 	cargo run --locked -p amberbeak
 
 build:
+ifeq ($(DISTRIBUTION),1)
+	test "$(ARCH)" = arm64 && test "$(SIGN_ID)" != -
+	cargo build --locked --release -p amberbeak-cli
+	AMBERBEAK_SPARKLE_DIR="$(CURDIR)/build/sparkle" cargo rustc --locked --release -p amberbeak -- -C link-arg=-Wl,-rpath,@executable_path/../Frameworks
+else
 	cargo build --locked --release -p amberbeak -p amberbeak-cli
+endif
 
 test:
 	cargo test --locked --workspace
@@ -51,6 +57,9 @@ endif
 	cp LICENSE "$(RES)/"
 	cp crates/dbui-ui/assets/fonts/OFL.txt "$(RES)/GeistMono-OFL.txt"
 	python3 packaging/notices.py >"$(RES)/ThirdPartyNotices.txt"
+ifeq ($(DISTRIBUTION),1)
+	packaging/embed-sparkle.sh "$(APP)" "$(SIGN_ID)"
+endif
 	codesign --force --options runtime --identifier "$(BUNDLE_ID)" --sign "$(SIGN_ID)" "$(APP)"
 	$(MAKE) verify
 

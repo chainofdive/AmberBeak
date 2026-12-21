@@ -169,7 +169,7 @@ impl RedisView {
     fn blocked(&self) -> bool {
         self.working || self.pending.is_some()
     }
-    fn can_navigate(&self) -> bool {
+    pub(crate) fn can_navigate(&self) -> bool {
         !self.blocked() && self.editor.is_none()
     }
     fn can_edit(&self) -> bool {

@@ -12190,3 +12190,65 @@ fn saving_settings_from_the_menu_does_not_commit_staged_rows(cx: &mut TestAppCon
         assert_eq!(u.collect_batch_edits().len(), 1);
     });
 }
+
+#[gpui::test]
+fn update_guard_inspects_hidden_sql_without_persisting_it(cx: &mut TestAppContext) {
+    let (view, cx) = open_with(cx, saved_connections(2));
+    view.update(cx, |u, cx| {
+        assert!(u.update_blocker().is_none());
+        u.workspace_prefs.restore_session = false;
+        u.open_sql_tab(cx);
+        set_sql_editor_text(u, "select 42");
+        let id = u.workspace.entries()[0].id();
+        let tabs = std::mem::take(&mut u.tabs);
+        u.stashed_tabs.insert(id, tabs);
+        let writes = u.session_writes.get();
+        assert!(u.update_blocker().is_some());
+        assert_eq!(u.session_writes.get(), writes);
+        u.tabs = u.stashed_tabs.remove(&id).unwrap();
+        assert_eq!(sql_editor_text(u), "select 42");
+        set_sql_editor_text(u, "");
+        assert!(u.update_blocker().is_none());
+        u.loads_in_flight = 1;
+        assert!(u.update_blocker().is_some());
+        u.loads_in_flight = 0;
+        u.open_settings(cx);
+        assert!(u.update_blocker().is_some());
+    });
+}
+
+#[gpui::test]
+fn update_guard_does_not_stage_or_discard_row_edits(cx: &mut TestAppContext) {
+    let (view, cx) = open_table_with_rows(cx, 3);
+    cx.simulate_keystrokes("secondary-a");
+    view.update(cx, |u, cx| {
+        assert!(u.update_blocker().is_none());
+        type_into_draft(u, 1, "renamed");
+        assert!(u.update_blocker().is_some());
+        assert_eq!(u.tabs.active().unwrap().pending_change_count(), 0);
+        u.clear_row_selection(cx);
+        assert!(u.update_blocker().is_some());
+        assert_eq!(u.collect_batch_edits().len(), 3);
+    });
+    cx.simulate_keystrokes("secondary-z");
+    view.update(cx, |u, _| assert!(u.update_blocker().is_none()));
+}
+
+#[gpui::test]
+fn update_guard_checks_live_transactions_even_with_an_empty_editor(cx: &mut TestAppContext) {
+    let (view, cx, _db) = open_connected(cx, "update-transaction");
+    view.update(cx, |u, cx| {
+        open_sql_editor(u, cx);
+        u.put_sql_in_editor("BEGIN", cx);
+        u.run_all_queries(cx);
+        assert!(u.update_blocker().is_some());
+    });
+    settle(&view, cx, |u| !matches!(u.status, Status::Busy(_)));
+    view.update(cx, |u, cx| {
+        set_sql_editor_text(u, "");
+        assert!(u.update_blocker().is_some());
+        u.end_editor_transaction("ROLLBACK", cx);
+    });
+    settle(&view, cx, |u| !matches!(u.status, Status::Busy(_)));
+    view.update(cx, |u, _| assert!(u.update_blocker().is_none()));
+}

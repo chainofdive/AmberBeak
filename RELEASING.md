@@ -23,9 +23,34 @@ The build selects the icon before signing. Run `make icon ICON=lagoon` to regene
 
 Use the app identifier `com.chainofdive.amberbeak`. Check both clean installs and [upgrades from the preview](README.md#settings-and-upgrades) with disposable profiles. Keep upstream dbui settings separate. Removing the application bundle leaves user data intact.
 
-## Before a public binary release
+## Signed GitHub Releases
 
-- Verify the dependency licenses and include the notices for all distributed components.
-- Use an authorized Developer ID identity via `SIGN_ID`. Notarize, staple and verify the final artifact on a clean Mac. Never commit a private key, signing identity or notary credentials.
-- Test a first install, replacement, removal and coexistence with dbui. Verify that no external updater runs.
-- Publish only tested builds and document any limitations. Until then, the repository is a source preview.
+The release target is Apple Silicon on macOS 12 or later. The normal developer targets above do not load Sparkle. CI builds the updater using the pinned framework, with no signing secrets. Perform the final signing and notarization on a trusted Mac. Never upload keychain exports, notary credentials or the staging directory.
+
+### Prepare a stable version
+
+1. Set the workspace version in `Cargo.toml`, update all six workspace entries in `Cargo.lock` and review the notices. Check a clean release commit with `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings` and `cargo test --workspace --locked`. Check the [desktop workflow](https://github.com/chainofdive/AmberBeak/actions/workflows/desktop.yml) for the same commit.
+2. Use the existing Developer ID Application certificate and a working `xcrun notarytool` keychain profile for the same team. The installer checks the signing team, certificate type and app identifier. The dedicated Sparkle keychain account is `com.chainofdive.amberbeak`. Its public key must match [sparkle.plist](packaging/sparkle.plist). Protect a separate secure backup of the key. Losing it can require users to reinstall manually. Never generate a new key for a routine upgrade.
+3. With `SIGN_ID` set to the full signing identity and `NOTARY_PROFILE` to the profile name, run `./scripts/release-macos.sh`. Allow the verified Sparkle signing tool to use its key if macOS prompts. The script verifies the pinned framework checksum, builds the GUI and CLI, signs nested code, notarizes and staples the app, then archives it. It signs and verifies both the final ZIP and the appcast. It does not publish. Inspect the notary result and any failed staging directory before retrying.
+4. In `build/releases/<version>/assets`, run `shasum -a 256 -c *.sha256`. Extract with `ditto -x -k`, check `codesign --verify --strict --deep`, `xcrun stapler validate` and `spctl --assess --type execute`. Launch from a writable folder with a disposable profile. Check manual updates, automatic checks and restart protection. Test an upgrade and confirm the CLI link and profile survive. Only advertise tested platforms.
+
+### Publish
+
+Use a stable tag on the verified commit. Replace the example version and point `notes` to the reviewed release notes.
+
+```sh
+version=0.5.0
+notes=build/release-notes.md
+assets="build/releases/$version/assets"
+repo=chainofdive/AmberBeak
+git tag -a "v$version" -m "AmberBeak $version"
+git push origin "refs/tags/v$version"
+gh release create "v$version" -R "$repo" --verify-tag --draft \
+  --title "AmberBeak $version" --notes-file "$notes" \
+  "$assets/AmberBeak-$version-macos-arm64.zip" \
+  "$assets/AmberBeak-$version-macos-arm64.zip.sha256" "$assets/appcast.xml"
+```
+
+Download the draft assets with `gh release download` into a clean directory and compare all three byte for byte. Only then publish with `gh release edit "v$version" -R "$repo" --draft=false --latest`. Check [the public feed](https://github.com/chainofdive/AmberBeak/releases/latest/download/appcast.xml), the version-specific ZIP URL inside it and the app’s **Check for Updates…** menu.
+
+The latest release must always contain a valid signed `appcast.xml` and its matching ZIP. Every stable release replaces the feed as one unit. Keep prereleases separate and never mark them latest. Do not edit signed files or move an existing tag. For a bad build, publish a higher patch version with a corrected signed archive.

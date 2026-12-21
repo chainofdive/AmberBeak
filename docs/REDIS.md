@@ -10,7 +10,7 @@ Quit AmberBeak and use a clean, current checkout of the main branch. The install
 
 ```sh
 git pull --ff-only
-./scripts/install-macos.sh --replace --with-rds-ca
+./scripts/install-macos.sh --release --replace --with-rds-ca
 AB="$HOME/.local/bin/amberbeak"
 "$AB" --version
 "$AB" sources datagrip --json

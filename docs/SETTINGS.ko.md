@@ -48,10 +48,14 @@ SQL 편집기와 스크립트 실행은 구문마다 시간을 셉니다. 테이
 
 ## 다른 Mac에서 업데이트
 
-이전에 [Mac 설치 안내](MAC-DATAGRIP.ko.md)대로 설치했다면 앱을 종료한 뒤 기존 소스 폴더의 `main` 브랜치에서 실행하세요. Rust와 Cargo 1.94.0 이상이 필요합니다.
+**0.5.0 이상 Mac 배포판**은 Sparkle로 실행 중 하루 한 번 GitHub Releases를 확인하고 설치 전에 묻습니다. **Settings → General → Check for updates automatically**를 끄고 **Save**를 누르면 자동 확인을 중지합니다. 이 설정은 같은 macOS 사용자의 모든 프로필에 적용됩니다. **AmberBeak → Check for Updates…**로 언제든 직접 확인할 수 있습니다.
+
+업데이트를 설치하기 전에 실행 중인 조회와 트랜잭션을 마치고 편집 중인 내용을 정리하세요. 다른 연결에 열어 둔 SQL도 포함합니다. 저장 여부를 확실히 구분할 수 없어 내용이 있는 SQL 탭은 모두 닫아야 합니다. 업데이트를 위해 SQL을 자동 저장하거나 변경을 커밋하지 않습니다. 재시작이 보류되면 작업을 정리한 후 메뉴에서 다시 확인하세요.
+
+**0.4.0 이하 또는 소스 빌드**는 한 번 직접 전환해야 합니다. Apple Silicon과 macOS 12 이상에서 [배포 ZIP](https://github.com/chainofdive/AmberBeak/releases/latest)을 풀고 종료한 앱을 같은 위치에서 교체합니다. [설치 스크립트](MAC-DATAGRIP.ko.md)를 썼다면 기존 소스 폴더의 `main`에서 다음 명령으로 백업하고 배포판을 받을 수 있습니다. `--release`를 생략하면 자동 업데이트가 없는 소스 빌드가 설치됩니다.
 
 ```sh
-git pull --ff-only && ./scripts/install-macos.sh --replace --with-rds-ca
+git pull --ff-only && ./scripts/install-macos.sh --release --replace --with-rds-ca
 ~/.local/bin/amberbeak --version
 ```
 

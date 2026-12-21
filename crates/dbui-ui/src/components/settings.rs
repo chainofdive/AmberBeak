@@ -31,6 +31,8 @@ enum Control {
     Field(usize),
     History,
     Restore,
+    #[cfg(amberbeak_sparkle)]
+    Updates,
     Theme,
     Zoom,
     Glass,
@@ -45,6 +47,8 @@ const GENERAL: &[Control] = &[
     Control::Field(2),
     Control::History,
     Control::Restore,
+    #[cfg(amberbeak_sparkle)]
+    Control::Updates,
     Control::Defaults,
     Control::Cancel,
     Control::Save,
@@ -60,6 +64,8 @@ const APPEARANCE: &[Control] = &[
 
 pub(crate) struct SettingsSheet {
     draft: Prefs,
+    #[cfg(amberbeak_sparkle)]
+    automatic_checks: bool,
     pub(crate) inputs: [TextInput; 3],
     section: Section,
     focus: Control,
@@ -82,6 +88,8 @@ impl SettingsSheet {
         let mut sheet = Self {
             inputs: numbers(&prefs.workspace),
             draft: prefs,
+            #[cfg(amberbeak_sparkle)]
+            automatic_checks: crate::updater::automatic_checks(),
             section: Section::General,
             focus: Control::Field(0),
             error: None,
@@ -121,6 +129,8 @@ impl SettingsSheet {
             Control::Field(i) => i + 1,
             Control::History => 5,
             Control::Restore => 6,
+            #[cfg(amberbeak_sparkle)]
+            Control::Updates => 7,
             Control::Theme => self.theme_index() / self.theme_columns + 1,
             Control::Zoom => theme_rows + 2,
             Control::Glass => theme_rows + 3,
@@ -166,6 +176,10 @@ impl SettingsSheet {
         match self.section {
             Section::General => {
                 self.draft.workspace = defaults.workspace;
+                #[cfg(amberbeak_sparkle)]
+                {
+                    self.automatic_checks = true;
+                }
                 self.inputs = numbers(&self.draft.workspace);
             }
             Section::Appearance => {
@@ -181,6 +195,8 @@ impl SettingsSheet {
         let value = match control {
             Control::History => &mut self.draft.workspace.save_query_history,
             Control::Restore => &mut self.draft.workspace.restore_session,
+            #[cfg(amberbeak_sparkle)]
+            Control::Updates => &mut self.automatic_checks,
             Control::Glass => &mut self.draft.translucent,
             _ => return,
         };
@@ -282,6 +298,8 @@ impl DbUi {
             cx.notify();
             return;
         }
+        #[cfg(amberbeak_sparkle)]
+        crate::updater::set_automatic_checks(sheet.automatic_checks);
         self.workspace_prefs = prefs.workspace;
         self.apply_theme_id(&prefs.theme);
         self.apply_zoom_pct(prefs.zoom_pct);
@@ -309,6 +327,8 @@ impl DbUi {
             "enter" | "space" if !command => match focused {
                 Control::Cancel => return self.cancel_settings(cx),
                 Control::History | Control::Restore | Control::Glass => sheet.toggle(focused),
+                #[cfg(amberbeak_sparkle)]
+                Control::Updates => sheet.toggle(focused),
                 Control::Defaults => sheet.restore_defaults(),
                 _ if k == "enter" || focused == Control::Save => return self.save_settings(cx),
                 _ => {}
@@ -392,6 +412,8 @@ impl SettingsSheet {
         let id = match control {
             Control::History => "settings-history",
             Control::Restore => "settings-restore",
+            #[cfg(amberbeak_sparkle)]
+            Control::Updates => "settings-updates",
             _ => "settings-glass",
         };
         div()
@@ -458,7 +480,7 @@ impl SettingsSheet {
                 )))
                 .child(caption(unit, t).w(metrics::scaled(30.)))
         };
-        div()
+        let general = div()
             .child(heading("SQL & tables", t))
             .child(
                 row(
@@ -506,7 +528,11 @@ impl SettingsSheet {
                 row(
                     "Restore last session",
                     "Save tabs and SQL drafts separately from history. Reconnect on startup.",
-                    Position::Last,
+                    if cfg!(amberbeak_sparkle) {
+                        Position::Middle
+                    } else {
+                        Position::Last
+                    },
                     t,
                 )
                 .child(self.switch(
@@ -515,7 +541,18 @@ impl SettingsSheet {
                     t,
                     cx,
                 )),
+            );
+        #[cfg(amberbeak_sparkle)]
+        let general = general.child(
+            row(
+                "Check for updates automatically",
+                "Check GitHub daily. Ask before installing a new version.",
+                Position::Last,
+                t,
             )
+            .child(self.switch(Control::Updates, self.automatic_checks, t, cx)),
+        );
+        general
     }
 
     fn appearance(&self, t: &Theme, cx: &mut Context<DbUi>) -> Div {

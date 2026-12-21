@@ -10,7 +10,15 @@ PostgreSQL, MySQL, SQLite, 단일 서버 Redis를 다루는 무료 데스크톱 
 
 **[새 Mac에 설치하고 DataGrip 연결 가져오기](docs/MAC-DATAGRIP.ko.md)**에서 Aurora MySQL 8, AWS IAM과 SSO 설정 순서, Codex와 Claude Code에 붙여 넣을 요청문을 확인할 수 있습니다.
 
-## Mac에서 실행하기
+## Mac에 설치하기
+
+**[GitHub Releases에서 받기](https://github.com/chainofdive/AmberBeak/releases/latest)** · Apple Silicon, macOS 12 이상
+
+1. `AmberBeak-…-macos-arm64.zip`을 풀고 **AmberBeak.app**을 응용 프로그램 폴더로 옮깁니다. Rust 설치는 필요 없습니다.
+2. 0.4.0 이하를 사용 중이면 작업을 저장하고 앱을 종료한 뒤 같은 위치의 앱을 한 번 교체합니다. 설치 스크립트를 썼다면 아래 `--release` 명령에 `--replace`를 추가하면 이전 앱을 백업하고 CLI 링크를 유지합니다.
+3. 0.5.0 배포판부터 하루에 한 번 GitHub에서 새 버전을 확인하고 설치 전에 묻습니다. **AmberBeak → Check for Updates…**에서 직접 확인할 수 있습니다. [설정에서 자동 확인을 끄는 방법](docs/SETTINGS.ko.md#다른-mac에서-업데이트)도 참고하세요.
+
+## 소스에서 실행하기
 
 Xcode 명령줄 도구, **Rust와 Cargo 1.94.0 이상**, Python 3.9 이상을 준비합니다. 개발에는 Rust 1.100.0을 사용했습니다.
 
@@ -21,7 +29,7 @@ make bundle
 open build/AmberBeak.app
 ```
 
-현재 Mac의 CPU에 맞춰 빌드합니다. 기본 앱은 로컬용 임시 서명을 사용합니다. 다른 기기에 배포하려면 [패키징 안내](RELEASING.md)를 확인하세요. 원본 dbui와는 설정과 키체인 항목이 분리됩니다. 자동 업데이트는 실행하지 않습니다.
+현재 Mac의 CPU에 맞춰 빌드합니다. 기본 앱은 로컬용 임시 서명을 사용합니다. 다른 기기에 배포하려면 [패키징 안내](RELEASING.md)를 확인하세요. 원본 dbui와는 설정과 키체인 항목이 분리됩니다. 직접 빌드한 앱에서는 자동 업데이트를 실행하지 않습니다.
 
 기본 아이콘은 오리와 데이터베이스를 합친 **Lagoon**입니다. [세 가지 디자인](RELEASING.md#app-icons)을 비교하고 `make bundle ICON=grid` 또는 `make bundle ICON=prompt`로 다른 아이콘을 사용할 수 있습니다.
 
@@ -31,10 +39,10 @@ Windows에서는 MSVC 빌드 도구가 필요합니다. Linux 의존성은 [빌�
 
 앱에서 **Import Connections…**를 열면 DataGrip, TablePlus, DBeaver, Sequel Ace의 연결 설정을 검토할 수 있습니다. 필요한 행만 직접 선택하세요. 새 연결은 읽기 전용으로 시작합니다. DataGrip 비밀번호, SQL 기록이나 DB 데이터는 옮기지 않습니다.
 
-앱과 설정용 CLI를 함께 설치하려면 저장소에서 다음 명령을 실행하세요. AWS 인증서를 사용하지 않으면 `--with-rds-ca`를 생략할 수 있습니다.
+배포판과 설정용 CLI를 함께 설치하려면 해당 버전의 저장소에서 다음 명령을 실행하세요. AWS 인증서를 사용하지 않으면 `--with-rds-ca`를 생략할 수 있습니다.
 
 ```sh
-./scripts/install-macos.sh --with-rds-ca
+./scripts/install-macos.sh --release --with-rds-ca
 ~/.local/bin/amberbeak sources datagrip --json
 ```
 

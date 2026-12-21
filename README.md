@@ -12,14 +12,18 @@ A free, native desktop client for **PostgreSQL, MySQL, SQLite and standalone Red
 
 ## Install on a Mac
 
-With Xcode command line tools, Rust 1.94.0 or newer and Python 3.9+ installed, run the following from a checkout. Omit the CA option if you do not use AWS.
+**[Download the latest signed Mac release](https://github.com/chainofdive/AmberBeak/releases/latest)** for Apple Silicon, macOS 12 or later. Unzip the macOS arm64 archive and move **AmberBeak.app** to Applications before opening it. For an existing installation, save work, quit, and replace the app in its original location. Versions through 0.4.0 need this one manual upgrade.
+
+The release app checks GitHub daily while running and asks before installation. Choose **AmberBeak → Check for Updates…** to check now. To disable scheduled checks, open **Settings → General**, turn off **Check for updates automatically**, then save. The app will postpone a restart during a query, an open transaction or editing. Save your SQL and close non-empty SQL tabs across all connections before installing.
+
+To also set up the CLI from a matching release checkout, use the following command. Add `--replace` to upgrade an existing app in `~/Applications`. Omit the CA option if you do not use AWS.
 
 ```sh
-./scripts/install-macos.sh --with-rds-ca
+./scripts/install-macos.sh --release --with-rds-ca
 ~/.local/bin/amberbeak sources datagrip --json
 ```
 
-This builds a locally signed app in `~/Applications` and links its setup tool. **Import Connections…** previews DataGrip, TablePlus, DBeaver and Sequel Ace settings before saving. Imported connections start read-only. The [CLI reference](docs/CLI.md) covers review fingerprints, backups, project files, diagnostics and the optional local metadata-only MCP server.
+This installs the signed release in `~/Applications` and links its setup tool. **Import Connections…** previews DataGrip, TablePlus, DBeaver and Sequel Ace settings before saving. Imported connections start read-only. The [CLI reference](docs/CLI.md) covers review fingerprints, backups, project files, diagnostics and the optional local metadata-only MCP server.
 
 ## Build from source
 
@@ -63,9 +67,9 @@ History and drafts are independent. **Turn off both switches to stop automatical
 
 **Appearance** offers eight themes, a 50–200% zoom control and window translucency. Click the zoom value to return to 100%. Use **Ctrl+Tab** to switch sections, **Tab** to move between controls, **Space** to toggle switches and arrow keys to change the theme or zoom.
 
-To upgrade a source install, quit the app and run `git pull --ff-only && ./scripts/install-macos.sh --replace --with-rds-ca` from the existing main checkout. Omit the CA flag if you do not use AWS. Existing connections stay in place.
+To keep building from source without automatic updates, quit the app and run `git pull --ff-only && ./scripts/install-macos.sh --replace --with-rds-ca` from the existing main checkout. Omit the CA flag if you do not use AWS. Existing connections stay in place.
 
-Fresh installs use the `amberbeak` folder in the OS configuration directory and the credential service `com.chainofdive.amberbeak`. Set `AMBERBEAK_CONFIG_DIR` for a separate profile. Each custom directory has a path-specific credential service. No background updater runs.
+Fresh installs use the `amberbeak` folder in the OS configuration directory and the credential service `com.chainofdive.amberbeak`. Set `AMBERBEAK_CONFIG_DIR` for a separate profile. Each custom directory has a path-specific credential service. The automatic check preference belongs to the macOS user and is shared across profiles.
 
 Upgrading from this fork's DuckDB desktop preview? Quit the old app before launching AmberBeak. When the new folder is absent, AmberBeak reuses an existing `duckdb-desktop` profile with saved data and its original credential service. No files or passwords are copied. macOS may ask you to approve Keychain access again. Keep using `DUCKDB_DESKTOP_CONFIG_DIR` for an existing custom profile. The new variable takes precedence when both are set.
 

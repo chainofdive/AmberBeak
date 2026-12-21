@@ -9,7 +9,7 @@ AmberBeak 0.3.0부터 일반 Redis와 **클러스터 모드가 꺼진 ElastiCach
 ```text
 https://github.com/chainofdive/AmberBeak 의 docs/REDIS.ko.md와 설치 스크립트를 읽어 줘.
 기존 앱과 소스 수정 여부를 확인해. 로컬 변경을 보존하고, 필요하면 별도 폴더에서 최신 main을 받아 줘.
-Rust와 Cargo가 1.94.0 이상인지 확인하고 AmberBeak을 설치하거나 --replace로 업데이트해 줘.
+Apple Silicon과 macOS 12 이상인지 확인하고 --release로 설치해 줘. 기존 소스 설치본을 바꿀 때는 --replace를 추가해 줘.
 이 Mac은 Aurora MySQL 8 IAM도 쓰므로 --with-rds-ca를 포함해. 설치 버전과 커밋을 알려 줘.
 기존 Aurora 연결은 유지해. 설정을 다시 가져오거나 쓰기 권한, 환경 태그를 일괄 변경하지 마.
 DataGrip 위치를 찾아 --redis --redact --dry-run --json으로 Redis만 미리 봐 줘.
@@ -26,7 +26,7 @@ DataGrip 위치를 찾아 --redis --redact --dry-run --json으로 Redis만 미�
 
 ```sh
 git pull --ff-only
-./scripts/install-macos.sh --replace --with-rds-ca
+./scripts/install-macos.sh --release --replace --with-rds-ca
 AB="$HOME/.local/bin/amberbeak"
 "$AB" --version
 "$AB" sources datagrip --json

@@ -4,7 +4,7 @@
 
 [English](MAC-DATAGRIP.md) · [전체 CLI 명령과 MCP](CLI.md) · [AWS 연결 원리](AWS.md) · [앱 설정과 업데이트](SETTINGS.ko.md)
 
-이미 설치했다면 앱을 종료한 뒤 최신 소스에서 `./scripts/install-macos.sh --replace --with-rds-ca`로 업데이트하세요. 기존 Aurora 연결은 그대로 유지하고, [환경과 권한만 수정](#이미-020에서-옮긴-경우)하거나 [Redis만 따로 가져오기](REDIS.ko.md)를 선택할 수 있습니다.
+배포판에서는 **AmberBeak → Check for Updates…**를 사용하세요. 0.4.0 이하에서 전환하려면 앱을 종료한 뒤 최신 릴리스의 소스에서 `./scripts/install-macos.sh --release --replace --with-rds-ca`로 업데이트하세요. 기존 Aurora 연결은 그대로 유지하고, [환경과 권한만 수정](#이미-020에서-옮긴-경우)하거나 [Redis만 따로 가져오기](REDIS.ko.md)를 선택할 수 있습니다.
 
 ## Codex 또는 Claude Code에 맡길 때
 
@@ -13,7 +13,7 @@
 ```text
 https://github.com/chainofdive/AmberBeak 공개 저장소의 docs/MAC-DATAGRIP.ko.md를 읽고 이 Mac에 설치해 줘.
 기존 설치와 Git 작업을 먼저 확인하고, 원래 파일을 덮어쓰거나 다른 앱을 종료하지 마.
-설치 스크립트를 확인한 뒤 --with-rds-ca를 사용해. 설치에 쓴 소스의 커밋과 앱 버전도 알려 줘.
+설치 스크립트를 확인한 뒤 --release --with-rds-ca를 사용해. 설치에 쓴 소스의 커밋과 앱 버전도 알려 줘.
 환경은 Aurora MySQL 8, AWS IAM이야. AWS CLI v2와 로컬 프로필 이름을 확인하고,
 amberbeak sources datagrip --json 으로 위치를 찾아. 프로젝트나 사용할 프로필이 불분명하면 내게 물어봐.
 원본 XML, 키체인, ~/.aws/credentials, SSO 캐시나 토큰을 직접 열거나 채팅에 출력하지 마.
@@ -28,24 +28,20 @@ SSO 로그인, 실제 접속과 앱 실행은 별도 요청이 있을 때만 해
 
 ## 1. 앱과 설정용 CLI 설치
 
-Xcode 명령줄 도구, **Rust와 Cargo 1.94.0 이상**, Python 3.9 이상이 필요합니다. 개발 환경은 Rust 1.100.0을 사용했습니다. 새 도구 설치가 필요하면 [Rust 설치 안내](https://www.rust-lang.org/tools/install)와 [AWS CLI v2 설치 안내](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)를 참고하세요. 기존 설치가 있다면 먼저 버전을 확인하세요.
+Apple Silicon, macOS 12 이상과 Git, [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)를 준비하세요. 기존 설치가 있다면 먼저 버전을 확인하세요.
 
 ```sh
-xcode-select -p
-rustc --version
-cargo --version
-python3 --version
 aws --version
 git clone --depth 1 https://github.com/chainofdive/AmberBeak.git
 cd AmberBeak
 git rev-parse HEAD
-./scripts/install-macos.sh --with-rds-ca
+./scripts/install-macos.sh --release --with-rds-ca
 AB="$HOME/.local/bin/amberbeak"
 "$AB" --version
 ```
 
 - 기본 설치 위치는 `~/Applications/AmberBeak.app`입니다. `~/.local/bin/amberbeak`은 앱에 포함된 CLI를 가리킵니다. 셸 설정은 변경하지 않습니다.
-- 현재 CPU에 맞춰 소스를 빌드하고 로컬 임시 서명을 확인합니다. 첫 빌드에는 시간이 걸리고 수 GB의 임시 공간이 필요합니다. `CARGO_TARGET_DIR`을 직접 지정하지 않으면 설치 후 임시 빌드 폴더를 정리합니다. 기존 Cargo 캐시는 보존합니다.
+- 이 소스 버전의 GitHub Release를 받아 서명과 버전을 검증합니다. 소스에서 직접 빌드하려면 `--release`를 빼고 Xcode 명령줄 도구, Rust와 Cargo 1.94.0 이상, Python 3.9 이상을 준비하세요. 첫 빌드에는 시간이 걸리고 수 GB의 임시 공간이 필요합니다. `CARGO_TARGET_DIR`을 직접 지정하지 않으면 설치 후 임시 빌드 폴더를 정리합니다. 기존 Cargo 캐시는 보존합니다.
 - `--with-rds-ca`는 [AWS 공식 RDS CA 묶음](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/UsingWithRDS.SSL.html)을 `~/.local/share/amberbeak/rds/global-bundle.pem`에 저장합니다. 이미 있으면 재사용합니다. 시스템 인증서 저장소는 변경하지 않습니다. 별도 CA를 쓰는 환경은 아래 명령에 `--ca "/절대/경로/bundle.pem"`을 추가하세요.
 - 기존 AmberBeak을 교체하려면 먼저 종료하고 설치 명령에 `--replace`를 추가하세요. 이전 앱은 `~/Applications/AmberBeak-before-*.zip`에 보관합니다. 이 ZIP에는 사용자 연결 설정이 없습니다. 설치만으로 DataGrip이나 AWS에 접근하지 않습니다.
 
@@ -122,7 +118,7 @@ SELECTED=("${PLAN[@]}" --only "Production Maintenance" --environment production 
 
 ### 이미 0.2.0에서 옮긴 경우
 
-업데이트할 때는 새 소스에서 `./scripts/install-macos.sh --replace --with-rds-ca`를 실행하세요. 기존 앱을 종료한 뒤 진행하세요. `development`와 `testing`을 구분하므로 이전에 `testing`으로 기록된 항목은 직접 확인한 뒤 고칩니다. 다시 가져오거나 키체인에 손댈 필요가 없습니다.
+소스 설치본을 배포판으로 바꿀 때는 새 소스에서 `./scripts/install-macos.sh --release --replace --with-rds-ca`를 실행하세요. 기존 앱을 종료한 뒤 진행하세요. `development`와 `testing`을 구분하므로 이전에 `testing`으로 기록된 항목은 직접 확인한 뒤 고칩니다. 다시 가져오거나 키체인에 손댈 필요가 없습니다.
 
 ```sh
 "$AB" connections --json
