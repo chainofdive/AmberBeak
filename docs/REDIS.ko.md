@@ -34,6 +34,8 @@ AB="$HOME/.local/bin/amberbeak"
 
 기존 연결의 환경이나 권한은 [저장된 연결 수정 방법](MAC-DATAGRIP.ko.md#이미-020에서-옮긴-경우)으로 따로 정리할 수 있습니다. 기존 `testing`에는 실제 테스트용 연결과 이전 버전의 개발용 연결이 섞일 수 있어 자동 변환하지 않습니다.
 
+**0.3.1부터는 환경과 쓰기 권한을 고친 뒤에도 프로젝트 전체를 다시 미리 볼 수 있습니다.** 예를 들어 저장한 Redis 연결의 환경을 `development`로 바꾸면 다음 미리보기에는 `state: existing`과 저장된 환경, 읽기 전용 여부가 표시됩니다. 적용하면 새 연결만 추가됩니다. 기존 항목을 지우거나 `--only`로 제외할 필요가 없습니다. 같은 이름의 호스트, 포트, DB 번호, ACL 사용자명, TLS나 CA 경로가 달라졌다면 충돌 사유를 먼저 확인하세요.
+
 ## Redis만 미리보기
 
 `PROJECT`를 선택한 프로젝트 폴더 또는 `dataSources.xml` 경로로 바꿉니다. [DataGrip의 Redis 설정](https://www.jetbrains.com/help/datagrip/redis.html)에서 호스트, 포트, TLS와 DB 번호를 비교하세요. CLI는 `jdbc:redis://`, `jdbc:rediss://`, `redis://`, `rediss://` 형식과 로컬 설정의 사용자명을 읽습니다. 기본 포트는 6379, 기본 DB는 0입니다.

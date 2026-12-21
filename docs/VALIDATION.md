@@ -2,6 +2,10 @@
 
 The performance measurements below cover the desktop preview on one development Mac before the rename to AmberBeak. The commands use the current package name. The supported file database is SQLite. See [build instructions](../README.md), [AWS setup](AWS.md) and [Desktop CI](https://github.com/chainofdive/AmberBeak/actions/workflows/desktop.yml).
 
+## Repeated imports in 0.3.1
+
+The CLI regression test imports one Redis entry, changes its environment and access in separate reviewed edits, then previews the full DataGrip project. It checks that a second endpoint can be added without changing the first profile, rejects stale fingerprints and a changed database index, and verifies that repeating the operation leaves the profile file byte-identical. Another test checks the saved access of two Aurora profiles that share a route. The desktop test checks that selecting all new rows skips the edited profile.
+
 ## Redis and profile updates in 0.3.0
 
 The Rust 1.94.0 toolchain passed `cargo check --locked --workspace --all-targets` on macOS arm64. CLI tests cover both positions of `--json`, separate development and testing tags, reviewed edits that retain a profile ID, mixed read/write imports and AWS JDBC diagnostics. DataGrip fixtures combine SQL, Redis, local username overrides and malformed settings. No private user configuration is needed.

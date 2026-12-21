@@ -511,6 +511,77 @@ fn development_is_a_distinct_tag_and_edits_keep_identity_and_unknown_fields() {
 }
 
 #[test]
+fn datagrip_reimport_keeps_local_access_and_adds_only_the_new_connection() {
+    let s = Sandbox::new();
+    s.fixtures();
+    let xml = s.dir().join(".idea/dataSources.xml");
+    let source = r#"<project>
+      <data-source name="Cache (DEV)"><jdbc-url>jdbc:redis://cache.example/0</jdbc-url></data-source>
+      <data-source name="Cache (QA)"><jdbc-url>jdbc:rediss://cache.example/1</jdbc-url></data-source>
+    </project>"#;
+    fs::write(&xml, source).unwrap();
+    let batch = &["import", "datagrip", "--from", ".", "--redact"][..];
+    let apply = |args: &[&str], plan: &Value, ok: bool| {
+        let fp = plan["fingerprint"].as_str().unwrap();
+        s.run(&[args, &["--apply", "--expect", fp]].concat(), ok)
+    };
+    let edit = |changes: &[&str]| {
+        let args = [&["connections", "edit", "Cache (DEV)"][..], changes].concat();
+        assert_eq!(apply(&args, &s.run(&args, true), true)["updated"], true);
+    };
+    s.run(
+        &[batch, &["--only", "Cache (DEV)", "--apply"]].concat(),
+        true,
+    );
+    edit(&["--environment", "development"]);
+    let tagged = s.run(batch, true);
+    assert_eq!(tagged["ok"], true);
+    assert_eq!(tagged["existing"], 1);
+    assert_eq!(tagged["new"], 1);
+    let row = &tagged["connections"][0];
+    assert_eq!(row["state"], "existing");
+    assert_eq!(row["environment"], "development");
+    assert_eq!(row["read_only"], true);
+    assert!(row.get("host").is_none());
+    // Two different proposals both display the saved tag. They still
+    // require their own review, including when only this row is selected.
+    let one = [batch, &["--only", "Cache (DEV)", "--environment"]].concat();
+    let testing = [&one[..], &["testing"]].concat();
+    let staging = [&one[..], &["staging"]].concat();
+    let one_plan = s.run(&testing, true);
+    assert_eq!(one_plan["connections"][0]["environment"], "development");
+    apply(&staging, &one_plan, false);
+
+    edit(&["--writable"]);
+    let before = fs::read(s.json_file()).unwrap();
+    let saved: Value = serde_json::from_slice(&before).unwrap();
+    apply(batch, &tagged, false);
+    let preview = s.run(batch, true);
+    assert_eq!(preview["connections"][0]["read_only"], false);
+    assert_eq!(preview["connections"][0]["environment"], "development");
+    assert_eq!(preview["connections"][0]["source_id"], row["source_id"]);
+    assert_eq!(preview["connections"][1]["read_only"], true);
+    assert_eq!(fs::read(s.json_file()).unwrap(), before);
+
+    // A real route change must still stop the whole batch, including the new row.
+    fs::write(&xml, source.replace("example/0", "example/2")).unwrap();
+    let mismatch = s.run(&[batch, &["--apply"]].concat(), false);
+    assert_eq!(mismatch["connections"][0]["state"], "conflict");
+    assert_eq!(mismatch["added"], 0);
+    assert_eq!(fs::read(s.json_file()).unwrap(), before);
+    fs::write(&xml, source).unwrap();
+    assert_eq!(apply(batch, &preview, true)["added"], 1);
+    let merged = fs::read(s.json_file()).unwrap();
+    let after: Value = serde_json::from_slice(&merged).unwrap();
+    assert_eq!(saved[0], after[0]);
+    assert_eq!(after.as_array().unwrap().len(), 2);
+    let repeat = s.run(&[batch, &["--apply"]].concat(), true);
+    assert_eq!(repeat["existing"], 2);
+    assert_eq!(repeat["added"], 0);
+    assert_eq!(fs::read(s.json_file()).unwrap(), merged);
+}
+
+#[test]
 fn explicit_write_access_is_reviewed_per_name_and_never_granted_to_a_reader() {
     let s = Sandbox::new();
     s.fixtures();
@@ -568,6 +639,12 @@ fn same_iam_route_can_have_separate_named_view_and_maintenance_profiles() {
     let applied = s.run(&[&args[..], &["--apply", "--expect", fp]].concat(), true);
     assert_eq!(applied["added"], 2);
     assert_eq!(s.run(&args, true)["existing"], 2);
+    // The shared endpoint has two names. A plain re-preview must report
+    // each one's own settings, including the saved maintenance permission.
+    let again = s.run(IAM, true);
+    assert_eq!(again["existing"], 2);
+    assert_eq!(again["connections"][0]["read_only"], true);
+    assert_eq!(again["connections"][1]["read_only"], false);
 }
 
 #[test]

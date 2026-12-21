@@ -134,6 +134,8 @@ EDIT=(connections edit "Production Maintenance" --environment production --writa
 "$AB" "${EDIT[@]}" --apply --expect "검토한_64자리_fingerprint" --json
 ```
 
+0.3.1부터는 이렇게 고친 연결이 같은 이름과 접속 설정으로 다시 나타나면 `existing`으로 표시됩니다. 미리보기에는 저장된 환경과 쓰기 설정이 나옵니다. 같은 주소를 쓰는 조회용과 작업용 연결도 각각 이름에 맞는 설정을 유지합니다. 새로 가져오는 항목에만 가져오기 옵션이 적용됩니다. 다른 AWS 프로필, TLS 설정이나 접속 경로를 발견하면 계속 충돌을 알립니다. 기존 미리보기의 `fingerprint`는 편집 후 다시 받아야 합니다.
+
 ## 5. 접속을 원할 때만
 
 IAM Identity Center를 쓴다면 사용자가 브라우저 인증을 완료합니다. 일반 AWS 프로필이면 첫 줄은 생략하세요. 두 번째 명령은 지정한 DB에 실제 연결하고 응답을 확인한 후 연결을 닫습니다. `live_verified: true`를 확인하세요. 이 단계에서 AWS CLI는 선택한 프로필에 구성된 인증 공급자를 실행할 수 있으므로 신뢰하는 프로필만 사용하세요.

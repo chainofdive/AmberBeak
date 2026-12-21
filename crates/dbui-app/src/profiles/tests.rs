@@ -189,6 +189,58 @@ fn endpoint_classification_does_not_accept_aliases() {
 }
 
 #[test]
+fn only_a_saved_name_with_unchanged_connection_settings_keeps_local_access() {
+    let scan = read(
+        Source::DataGrip,
+        r#"<project><data-source name="Cache"><jdbc-url>jdbc:rediss://cache.example/0</jdbc-url></data-source></project>"#,
+    )
+    .unwrap();
+    let opts = Options {
+        environment: Some(Environment::Production),
+        writable: [0].into(),
+        ..Default::default()
+    };
+    let mut saved = review(&scan, &[], &Options::default())[0].selected(false);
+    saved.environment = Environment::Development;
+    saved.password = "do-not-copy".into();
+    let classify =
+        |saved: &ConnectionConfig| review(&scan, std::slice::from_ref(saved), &opts).remove(0);
+    let row = classify(&saved);
+    assert_eq!(row.state, State::Existing);
+    assert!(row.config.read_only);
+    assert_eq!(row.config.environment, Environment::Development);
+    assert!(row.config.password.is_empty());
+    assert!(row.config.id.is_unassigned());
+    assert!(!row.messages.iter().any(|m| m.contains("writes enabled")));
+
+    let changes: &[fn(&mut ConnectionConfig)] = &[
+        |c| c.host = "other.example".into(),
+        |c| c.port += 1,
+        |c| c.database = "1".into(),
+        |c| c.username = "other-user".into(),
+        |c| c.tls = TlsMode::Disable,
+        |c| c.ca_path = "other.pem".into(),
+        |c| c.query_timeout_secs += 1,
+        |c| c.group = "Another group".into(),
+    ];
+    for change in changes {
+        let mut different = saved.clone();
+        change(&mut different);
+        assert_eq!(classify(&different).state, State::Conflict);
+    }
+    let mut blocked = scan.clone();
+    blocked.candidates[0].problems.push("Unsupported tunnel.");
+    assert_eq!(review(&blocked, &[saved], &opts)[0].state, State::Blocked);
+
+    // The first proposal is pending, not a pre-existing user preference.
+    let mut duplicate = scan.clone();
+    duplicate.candidates.push(scan.candidates[0].clone());
+    let rows = review(&duplicate, &[], &opts);
+    assert_eq!(rows[0].state, State::Add);
+    assert_eq!(rows[1].state, State::Conflict);
+}
+
+#[test]
 fn redis_credentials_are_not_copied_to_the_wrong_field() {
     for url in [
         "redis://secret@example/2",

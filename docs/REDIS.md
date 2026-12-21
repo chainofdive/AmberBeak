@@ -2,7 +2,7 @@
 
 [한국어와 에이전트용 요청문](REDIS.ko.md) · [Mac installation and Aurora IAM](MAC-DATAGRIP.md) · [Setup CLI](CLI.md)
 
-AmberBeak 0.3.0 supports direct, standalone Redis connections, including a single endpoint of an ElastiCache deployment with cluster mode disabled. The importer copies connection metadata only. Keys, values, passwords, tunnels and sessions stay at their source.
+AmberBeak has supported direct, standalone Redis connections since 0.3.0, including a single endpoint of an ElastiCache deployment with cluster mode disabled. The importer copies connection metadata only. Keys, values, passwords, tunnels and sessions stay at their source.
 
 ## Upgrade and preview
 
@@ -17,6 +17,8 @@ AB="$HOME/.local/bin/amberbeak"
 PROJECT="/path/to/DataGrip/project"
 "$AB" import datagrip --from "$PROJECT" --redis --redact --dry-run --json
 ```
+
+As of 0.3.1, you can preview the whole project again after changing a saved profile’s environment or access. A matching entry shows `existing` and its saved settings. Applying the batch adds only new connections. If the same name now refers to a different host, port, database index, ACL user, TLS mode or CA path, review the conflict before continuing.
 
 Compare the transport, endpoint and numerical database with the [DataGrip connection](https://www.jetbrains.com/help/datagrip/redis.html). Supported single-host schemes include `jdbc:redis://`, `jdbc:rediss://`, `redis://` and `rediss://`. The defaults are port 6379 and database 0. Redacted reports may still show connection names. Keep sensitive reports local.
 

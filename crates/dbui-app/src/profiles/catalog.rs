@@ -104,6 +104,10 @@ impl Catalog {
                 serde_json::to_vec(&(&row.config, row.state, &row.messages))
                     .map_err(|_| "Cannot encode the plan.")?,
             );
+            if let Some(proposed) = row.proposed_access {
+                digest
+                    .update(serde_json::to_vec(&proposed).map_err(|_| "Cannot encode the plan.")?);
+            }
             let ca = &row.config.ca_path;
             if !ca.is_empty() && row.state != State::Blocked && checked.insert(ca) {
                 digest.update(super::ca_digest(Path::new(ca))?);

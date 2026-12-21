@@ -92,6 +92,8 @@ The desktop lets you click **Read only** on a preview row to make it **Writable*
 
 After upgrading with `./scripts/install-macos.sh --replace --with-rds-ca`, correct an existing profile without reimporting. Preview `amberbeak connections edit "Maintenance" --writable --environment production --redact --json` and use the matching fingerprint to apply. Use `--environment development` to retag a development entry saved as `testing` by 0.2.0. See [access examples](CLI.md#access-and-environment).
 
+Starting with 0.3.1, a repeat preview shows the saved environment and access of each matching name as `existing`, even if two names share one endpoint. The importer appends new entries only. A different IAM profile, TLS setting or route still needs review. Obtain a fresh fingerprint after each edit.
+
 ## Test access only when ready
 
 For an SSO profile complete browser sign-in first. Skip the first line for other AWS profiles. The second command contacts the database, verifies the connection and closes it. Look for `live_verified: true`. To open it afterwards, run `"$AB" open "Shop Reader"` or select it in the running app.

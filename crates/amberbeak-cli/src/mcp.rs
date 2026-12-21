@@ -86,7 +86,7 @@ impl Server {
                 let rows = profiles::review(&scan, catalog.entries(), &opts);
                 Ok(
                     json!({"skipped":scan.skipped.len(),"connections":rows.iter().map(|r|
-                    json!({"name":crate::commands::display_name(&r.config),"driver":r.config.driver,"status":r.state,
+                    json!({"name":crate::commands::display_name(&r.config),"driver":r.config.driver,"status":r.state,"environment":r.config.environment,
                         "read_only":r.config.read_only,"iam":r.config.iam.is_some(),"issues":r.messages})
                 ).collect::<Vec<_>>()}),
                 )

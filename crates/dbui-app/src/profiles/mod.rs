@@ -182,6 +182,9 @@ pub struct Row {
     pub state: State,
     pub messages: Vec<&'static str>,
     pub(crate) tableplus_id: Option<String>,
+    // A saved row displays its local settings. Keep a differing proposal
+    // bound to the review fingerprint even though import cannot apply it.
+    proposed_access: Option<(Environment, bool)>,
 }
 
 impl Row {
@@ -192,6 +195,7 @@ impl Row {
             state: State::Existing,
             messages: vec!["Change the saved environment or access setting in place."],
             tableplus_id: None,
+            proposed_access: None,
         }
     }
 
@@ -224,18 +228,25 @@ pub(crate) fn same_route(a: &ConnectionConfig, b: &ConnectionConfig) -> bool {
                 && a.ssh.key_path == b.ssh.key_path))
 }
 
-fn classify(c: &ConnectionConfig, existing: &[ConnectionConfig]) -> State {
+fn same_settings(a: &ConnectionConfig, b: &ConnectionConfig) -> bool {
+    a.iam == b.iam
+        && a.tls == b.tls
+        && a.ca_path == b.ca_path
+        && a.query_timeout_secs == b.query_timeout_secs
+        && a.group == b.group
+}
+
+/// Compare aliases and pending additions strictly. Only a named profile
+/// already on disk or in the workspace can supply local access preferences.
+fn classify<'a>(
+    c: &ConnectionConfig,
+    known: impl IntoIterator<Item = &'a ConnectionConfig>,
+) -> State {
     let mut conflict = false;
     let mut duplicate_route = false;
-    for other in existing {
+    for other in known {
         if same_route(c, other) {
-            if c.iam == other.iam
-                && c.tls == other.tls
-                && c.ca_path == other.ca_path
-                && c.environment == other.environment
-                && c.query_timeout_secs == other.query_timeout_secs
-                && c.group == other.group
-            {
+            if same_settings(c, other) && c.environment == other.environment {
                 if c.read_only == other.read_only {
                     if other.name.eq_ignore_ascii_case(&c.name) {
                         return State::Existing;
@@ -314,7 +325,7 @@ fn safe_metadata(c: &ConnectionConfig) -> bool {
 /// A plan owns sanitized settings. Its debug/JSON representation is deliberately
 /// supplied by the caller so that an MCP tool can disclose much less than a CLI.
 pub fn review(scan: &Scan, existing: &[ConnectionConfig], options: &Options) -> Vec<Row> {
-    let mut known = existing.to_vec();
+    let mut pending = Vec::new();
     let mut rows = Vec::with_capacity(scan.candidates.len());
     for (index, candidate) in scan.candidates.iter().enumerate() {
         let mut c = candidate.config.clone();
@@ -351,9 +362,6 @@ pub fn review(scan: &Scan, existing: &[ConnectionConfig], options: &Options) -> 
                 errors.push("Cannot enable writes on a reader or a read-only selection.");
             } else {
                 c.read_only = false;
-                if c.environment.confirms_writes() {
-                    notes.push("Production writes enabled. The desktop will ask for confirmation.");
-                }
             }
         } else if options.read_only
             || !options.writable.is_empty()
@@ -423,6 +431,7 @@ pub fn review(scan: &Scan, existing: &[ConnectionConfig], options: &Options) -> 
                 state: State::Blocked,
                 messages: vec!["Remove URLs, secrets or invalid characters from the source labels and settings."],
                 tableplus_id: None,
+                proposed_access: None,
             });
             continue;
         }
@@ -433,17 +442,43 @@ pub fn review(scan: &Scan, existing: &[ConnectionConfig], options: &Options) -> 
             errors.push("Invalid SSH host or user.");
         }
         errors.extend(c.validate());
+        let mut proposed_access = None;
         let state = if !errors.is_empty() {
             State::Blocked
+        } else if let Some(saved) = existing.iter().find(|other| {
+            c.name.eq_ignore_ascii_case(&other.name)
+                && same_route(&c, other)
+                && same_settings(&c, other)
+        }) {
+            // Resolve the name before looking at aliases on the same endpoint.
+            // Never copy credentials or the destination ID into a preview.
+            if (c.environment, c.read_only) != (saved.environment, saved.read_only) {
+                proposed_access = Some((c.environment, c.read_only));
+                c.environment = saved.environment;
+                c.read_only = saved.read_only;
+            }
+            State::Existing
         } else {
-            classify(&c, &known)
+            classify(&c, existing.iter().chain(&pending))
         };
         match state {
             State::Conflict => {
                 errors.push("Same name or route with different settings. No changes made.")
             }
+            State::Existing if proposed_access.is_some() => notes.insert(
+                0,
+                "Already saved. Keeping the local environment and access settings.",
+            ),
             State::Existing => notes.push("Already saved."),
-            State::Add => known.push(c.clone()),
+            State::Add => {
+                if !c.read_only && c.environment.confirms_writes() {
+                    notes.insert(
+                        0,
+                        "Production writes enabled. The desktop will ask for confirmation.",
+                    );
+                }
+                pending.push(c.clone());
+            }
             State::Blocked => {}
         }
         errors.extend(notes);
@@ -452,6 +487,7 @@ pub fn review(scan: &Scan, existing: &[ConnectionConfig], options: &Options) -> 
             state,
             messages: errors,
             tableplus_id: candidate.tableplus_id.clone(),
+            proposed_access,
         });
     }
     rows

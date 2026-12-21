@@ -779,9 +779,14 @@ mod selection_tests {
         assert!(sheet.rows[1].config.read_only);
         sheet.refresh(&[]);
         assert!(sheet.rows.iter().all(|r| r.config.read_only));
-        let saved = [sheet.rows[0].selected(false)];
+        let mut saved = [sheet.rows[0].selected(false)];
+        saved[0].environment = dbui_app::domain::Environment::Development;
+        saved[0].read_only = false;
         sheet.refresh(&saved);
         assert_eq!(sheet.selected, [false, false]);
+        assert_eq!(sheet.rows[0].state, State::Existing);
+        assert_eq!(sheet.rows[0].config.environment, saved[0].environment);
+        assert!(!sheet.rows[0].config.read_only);
         sheet.select_ready(true);
         assert_eq!(sheet.selected, [false, true]);
     }
