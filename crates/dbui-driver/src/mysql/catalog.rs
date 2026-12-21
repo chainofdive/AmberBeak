@@ -93,7 +93,16 @@ pub const SESSIONS: &str = "
     LEFT JOIN performance_schema.events_statements_current s ON s.THREAD_ID = t.THREAD_ID
     WHERE p.COMMAND <> 'Daemon'
     ORDER BY p.COMMAND = 'Sleep', p.TIME DESC";
+/// Read both ends of the live wait directly. sys.innodb_lock_waits also
+/// joins INNODB_TRX snapshots, which can omit a waiter under load on 8.0.
+/// THREAD_ID and PROCESSLIST_ID are distinct identifier spaces.
 pub const WAITS: &str = "
+    SELECT DISTINCT CAST(w.PROCESSLIST_ID AS SIGNED), CAST(b.PROCESSLIST_ID AS SIGNED)
+      FROM performance_schema.data_lock_waits d
+      JOIN performance_schema.threads w ON w.THREAD_ID = d.REQUESTING_THREAD_ID
+      JOIN performance_schema.threads b ON b.THREAD_ID = d.BLOCKING_THREAD_ID
+     WHERE w.PROCESSLIST_ID IS NOT NULL AND b.PROCESSLIST_ID IS NOT NULL";
+pub const WAITS_SYS: &str = "
     SELECT DISTINCT CAST(waiting_pid AS SIGNED), CAST(blocking_pid AS SIGNED)
       FROM sys.innodb_lock_waits WHERE waiting_pid IS NOT NULL AND blocking_pid IS NOT NULL";
 

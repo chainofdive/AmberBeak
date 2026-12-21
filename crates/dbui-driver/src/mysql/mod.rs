@@ -316,10 +316,14 @@ impl DatabaseDriver for MySqlDriver {
                 .await
                 .map_err(|e| DriverError::query(catalog::SESSIONS_BASIC, &e))?,
         };
-        let waits: Option<Vec<(i64, i64)>> = sqlx::query_as(catalog::WAITS)
-            .fetch_all(&mut *conn)
-            .await
-            .ok();
+        let waits: Option<Vec<(i64, i64)>> =
+            match sqlx::query_as(catalog::WAITS).fetch_all(&mut *conn).await {
+                Ok(pairs) => Some(pairs),
+                Err(_) => sqlx::query_as(catalog::WAITS_SYS)
+                    .fetch_all(&mut *conn)
+                    .await
+                    .ok(),
+            };
         Ok(rows
             .iter()
             .filter_map(|row| {
