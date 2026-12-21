@@ -440,3 +440,106 @@ fn append_preserves_fields_from_newer_clients() {
     assert_eq!(before[0], after[0]);
     assert_ne!(before[0]["id"], after[1]["id"]);
 }
+
+#[cfg(unix)]
+#[test]
+fn desktop_handoff_survives_an_agent_shell_process_group() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    let s = Sandbox::new();
+    s.fixtures();
+    s.run(&[IAM, &["--only", "Shop Reader", "--apply"]].concat(), true);
+    let cli = s.dir().join("amberbeak-cli");
+    let desktop = s.dir().join("amberbeak");
+    fs::copy(env!("CARGO_BIN_EXE_amberbeak-cli"), &cli).unwrap();
+    // Stand in for the desktop. A path and a table with spaces both stay
+    // single arguments, and the new process must lead its own process group.
+    fs::write(
+        &desktop,
+        r#"#!/bin/sh
+set -eu
+pgid="$(ps -o pgid= -p "$$" | tr -d ' ')"
+printf '%s\n' "$$" "$pgid" "$@" > launch.tmp
+mv launch.tmp launch.txt
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&desktop, fs::Permissions::from_mode(0o700)).unwrap();
+    let launch = Command::new(cli)
+        .current_dir(s.dir())
+        .env("AMBERBEAK_CONFIG_DIR", s.dir().join("profile"))
+        .args([
+            "open",
+            "Shop Reader",
+            "--schema",
+            "order schema",
+            "--table",
+            "order items",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(launch.status.success(), "{launch:?}");
+    let report = s.dir().join("launch.txt");
+    let start = Instant::now();
+    while !report.is_file() && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let data = fs::read_to_string(report).unwrap();
+    let fields = data.lines().collect::<Vec<_>>();
+    assert_eq!(fields[0], fields[1]);
+    assert_eq!(fields[2], "--open-id");
+    assert!(fields[3].parse::<u64>().unwrap() > 0);
+    assert_eq!(
+        &fields[4..],
+        ["--schema", "order schema", "--table", "order items"]
+    );
+}
+
+#[test]
+fn hidden_label_can_be_reviewed_and_imported_without_opening_the_source() {
+    let s = Sandbox::new();
+    s.fixtures();
+    let file = s.dir().join(".idea/dataSources.xml");
+    let xml = fs::read_to_string(&file).unwrap().replace(
+        "Shop Production",
+        "prod@shop.cluster-example00000.ap-northeast-2.rds.amazonaws.com",
+    );
+    fs::write(&file, &xml).unwrap();
+    let task = [IAM, &["--redact"]].concat();
+    let review = s.run(&task, true);
+    let first = &review["connections"][0];
+    assert_eq!(first["name"], "[endpoint hidden]");
+    let key = first["source_id"].as_str().unwrap();
+    assert_eq!(key.len(), 16);
+    s.run(
+        &[&task[..], &["--source-id", "unknown", "--apply"]].concat(),
+        false,
+    );
+    s.run(
+        &[&task[..], &["--name", "one name", "--apply"]].concat(),
+        false,
+    );
+    let single = [&task[..], &["--source-id", key, "--name", "Shop Writer"]].concat();
+    let reviewed = s.run(&single, true);
+    assert_eq!(reviewed["connections"][0]["environment"], "production");
+    assert_eq!(reviewed["connections"][0]["name"], "Shop Writer");
+    let apply = [
+        &single[..],
+        &[
+            "--apply",
+            "--expect",
+            reviewed["fingerprint"].as_str().unwrap(),
+        ],
+    ]
+    .concat();
+    fs::write(&file, xml.replace(":3306/", ":3310/")).unwrap();
+    s.run(&apply, false);
+    assert!(!s.json_file().exists());
+    fs::write(&file, &xml).unwrap();
+    assert_eq!(s.run(&apply, true)["added"], 1);
+    let list = s.run(&["connections", "list"], true);
+    assert_eq!(list["connections"][0]["name"], "Shop Writer");
+    assert_eq!(list["connections"][0]["endpoint"], "writer");
+}

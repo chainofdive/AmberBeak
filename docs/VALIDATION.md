@@ -4,6 +4,12 @@ The performance measurements below cover the desktop preview on one development 
 
 ## Connection migration in 0.2.0
 
+An anonymous shallow clone built and installed on the development Mac using a fresh temporary home, an empty Cargo cache and the existing compiler toolchain. The installed CLI previewed a temporary project under the standard JetBrains directory. Applying only the reader, repeating the import and previewing backup restoration left the original XML unchanged. The desktop opened a local SQLite table by CLI selection and kept that table open when a disconnected reader was added.
+
+The official [Python MCP SDK](https://github.com/modelcontextprotocol/python-sdk) 1.30.0 negotiated protocol 2025-11-25 over stdio. It enumerated two tools by default and three with a configured DataGrip source. Attempts to run SQL, perform a live check, change paths or save settings were refused.
+
+On this Mac, end-to-end CLI preview medians for 2, 100, 1,000 and 3,000 synthetic Aurora connections were 9.3, 11.5, 26.8 and 71.4 ms at revision `809e4c4`. The runs included process startup, XML parsing, local CA validation and reduced JSON output, with an empty destination and a warm file cache. Sample counts were 15, 9, 7 and 3 respectively. These timings exclude cloud sign-in and network access.
+
 The Mac installer was tested with an isolated home, including local signature verification, an upgrade backup, the linked setup CLI and the AWS global CA bundle. A synthetic JetBrains project covered separate local settings, Aurora writer and reader classification, an unrelated local source, IAM profile mapping, explicit selection, repeat imports and YAML restore. The native preview and CLI used disposable profiles. CLI tests cover changed settings and certificates, corrupt destinations, concurrent writers, reduced output, credential filtering and the MCP allowlist.
 
 On a disposable MySQL 8.0.46 server, the imported DataGrip connection passed a verified TLS ping and rejected a mismatched hostname. The 40 MySQL live driver tests passed in four consecutive runs after changing lock lookup to use Performance Schema thread IDs. These live tests used local MySQL accounts. AWS CLI token generation used an isolated dummy profile. Real DataGrip installations, browser SSO, Aurora IAM policy, network access and hardware other than the test Mac need separate verification.

@@ -35,6 +35,14 @@ pub(super) fn launch_target(
             return Err("Expected a schema and table.");
         }
         let entry = &mut session.tabs[pos];
+        if let Some(index) = entry.tabs.iter().position(|tab| {
+            matches!(tab, SavedTab::Table {
+                schema: current_schema, name: current_name, where_clause, ..
+            } if current_schema == &schema && current_name == &name && where_clause.is_empty())
+        }) {
+            entry.active_tab = index;
+            return Ok(());
+        }
         entry.active_tab = entry.tabs.len();
         entry.tabs.push(SavedTab::Table {
             schema,
@@ -74,6 +82,15 @@ mod tests {
         .unwrap();
         assert_eq!(session.active, 1);
         assert!(matches!(&session.tabs[1].tabs[0], SavedTab::Table{name,..} if name=="orders"));
+        launch_target(
+            ["--open-id", &id, "--schema", "shop", "--table", "orders"]
+                .into_iter()
+                .map(str::to_owned),
+            &saved,
+            &mut session,
+        )
+        .unwrap();
+        assert_eq!(session.tabs[1].tabs.len(), 1);
         assert!(launch_target(
             ["--open-id", &id, "--sql", "DELETE"]
                 .into_iter()

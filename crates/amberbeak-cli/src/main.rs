@@ -156,6 +156,12 @@ struct Apply {
     /// Exact connection name. Repeat to select more than one.
     #[arg(long)]
     only: Vec<String>,
+    /// Select one hidden or ambiguous label by the source_id in the preview.
+    #[arg(long, conflicts_with = "only")]
+    source_id: Option<String>,
+    /// Give a single selected connection a local display name.
+    #[arg(long)]
+    name: Option<String>,
     /// Select only Aurora MySQL cluster endpoints and require AWS IAM.
     #[arg(long)]
     aurora_mysql: bool,
@@ -183,6 +189,7 @@ impl Apply {
     fn options(&self) -> Result<Options> {
         let ca_file = self.ca.as_deref().map(doctor::ca_path).transpose()?;
         Ok(Options {
+            name: self.name.clone(),
             iam_profile: self.iam_profile.clone(),
             region: self.region.clone(),
             username: self.user.clone(),

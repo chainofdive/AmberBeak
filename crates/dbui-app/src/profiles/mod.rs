@@ -81,6 +81,18 @@ pub struct Candidate {
 }
 
 impl Candidate {
+    /// Content-based selector for hidden or duplicate source labels. It is
+    /// independent of XML order, destination IDs and the user's overrides.
+    pub fn source_id(&self) -> Option<String> {
+        use sha2::{Digest, Sha256};
+        if !safe_metadata(&self.config) {
+            return None;
+        }
+        let metadata = serde_json::to_vec(&(&self.config, self.requires_iam)).ok()?;
+        let digest = format!("{:x}", Sha256::digest(metadata));
+        Some(digest[..16].into())
+    }
+
     pub fn new(mut config: ConnectionConfig) -> Self {
         config.id = ConnectionId(0);
         config.password.clear();
@@ -107,6 +119,7 @@ impl Candidate {
 
 #[derive(Clone, Default)]
 pub struct Options {
+    pub name: Option<String>,
     pub iam_profile: Option<String>,
     pub region: Option<String>,
     pub username: Option<String>,
@@ -295,10 +308,15 @@ pub fn review(scan: &Scan, existing: &[ConnectionConfig], options: &Options) -> 
             c.name = c.host.clone();
         }
         if c.environment == Environment::None
-            && (production_name(&c.name) || production_name(&c.host))
+            && (production_name(&c.name)
+                || production_name(&c.host)
+                || options.name.as_deref().is_some_and(production_name))
         {
             c.environment = Environment::Production;
             notes.push("Possible production connection. Confirm its environment.");
+        }
+        if let Some(name) = &options.name {
+            c.name = name.clone();
         }
         if options.read_only
             || c.environment.confirms_writes()

@@ -114,18 +114,35 @@ pub fn migrate(mut scan: Scan, plan: Apply) -> Result<Value> {
             c.config.driver == Driver::MySql
                 && aurora_role(&c.config.host.to_ascii_lowercase()).is_some()
         });
-        for c in &mut scan.candidates {
-            c.requires_iam = true;
-        }
     }
     check_names(&plan.only, scan.candidates.iter().map(|v| &v.config.name))?;
     scan.candidates
         .retain(|c| plan.only.is_empty() || plan.only.contains(&c.config.name));
+    if let Some(id) = &plan.source_id {
+        scan.candidates
+            .retain(|c| c.source_id().as_ref() == Some(id));
+        if scan.candidates.len() != 1 {
+            return Err("Unknown or ambiguous source ID. Preview the current source again.");
+        }
+    }
+    if plan.name.is_some() && scan.candidates.len() != 1 {
+        return Err("Choose exactly one connection before using --name.");
+    }
     if scan.candidates.is_empty() {
         return Ok(
             json!({"ok":false,"reason":"No matching supported connections. Check the source and filters.",
             "skipped":scan.skipped,"filtered":total,"added":0}),
         );
+    }
+    let ids = scan
+        .candidates
+        .iter()
+        .map(|c| c.source_id())
+        .collect::<Vec<_>>();
+    if plan.aurora_mysql {
+        for c in &mut scan.candidates {
+            c.requires_iam = true;
+        }
     }
     let catalog = Catalog::load()?;
     let options = plan.options()?;
@@ -164,12 +181,14 @@ pub fn migrate(mut scan: Scan, plan: Apply) -> Result<Value> {
     };
     let details = rows
         .iter()
-        .map(|r| {
+        .zip(ids)
+        .map(|(r, id)| {
             let mut v = if plan.redact {
                 summary(&r.config)
             } else {
                 metadata(&r.config)
             };
+            v["source_id"] = json!(id);
             v["state"] = json!(r.state);
             v["messages"] = json!(r.messages);
             v
@@ -206,6 +225,13 @@ pub fn open(name: &str, table: Option<&str>, schema: Option<&str>) -> Result<Val
         return Err("Desktop executable not found. Install the app and CLI together.");
     }
     let mut command = Command::new(&path);
+    // Agent shells may terminate their entire foreground process group
+    // when the short-lived CLI exits. Keep the native window independent.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
     command.arg("--open-id").arg(c.id.0.to_string());
     if let Some(table) = table {
         let schema = schema.unwrap_or(match c.driver {
@@ -264,6 +290,11 @@ pub fn print_report(v: &Value) {
                 text("environment"),
                 flags
             );
+            if r.get("host").is_none() {
+                if let Some(id) = r["source_id"].as_str() {
+                    println!("    --source-id {id}");
+                }
+            }
             if let Some(messages) = r["messages"].as_array() {
                 for msg in messages {
                     println!("    {}", msg.as_str().unwrap_or(""));

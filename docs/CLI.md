@@ -37,6 +37,7 @@ The sample CA is a public test certificate. **Never use it for a real database.*
 Both `import` and `init` preview by default. `--dry-run` makes this explicit. `--json` emits structured output. Use `--redact` to omit host, port, database, user, group and AWS profile fields from import reports. Labels containing the full host are masked. Other display names, roles and regions are visible. Keep all reports local if sensitive.
 
 - `--only NAME` selects an exact, unambiguous source name. Repeat for several entries. Source names are untrusted data.
+- `--source-id ID` selects one entry by its preview identifier instead of its name. This works for hidden labels, survives reordering and fails if the selected metadata changes or matches more than once. Use `--name "Local label"` to rename a single selection without editing the original. Use the full review fingerprint for `--expect`.
 - `--aurora-mysql` limits input to MySQL cluster-style endpoints and requires IAM. Writer, reader and custom roles are inferred from hostnames. Use `--iam-profile PROFILE` with `--only` for individual RDS instance endpoints.
 - `--iam-profile` overrides authentication for every selected row. `--region` overrides the inferred DB region and must match the endpoint. `--user` overrides the database login. `--ca` validates a local PEM file and requires TLS identity verification.
 - `--group`, `--environment local|development|staging|production` and `--read-only` apply to the selected rows. Check production labels explicitly. Database permissions remain essential.
