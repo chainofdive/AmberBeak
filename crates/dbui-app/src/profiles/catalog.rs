@@ -1,4 +1,4 @@
-//! Offline reads and append-only imports. Neither path touches the OS keychain.
+//! Offline reads, append-only imports and named access/tag edits. No keychain access.
 //! The desktop keeps the same advisory lock for its in-memory workspace lifetime.
 use super::{Result, Row, State};
 use crate::store;
@@ -112,6 +112,33 @@ impl Catalog {
         Ok(format!("{:x}", digest.finalize()))
     }
 
+    /// Commit only the two editable metadata fields on a single previously
+    /// reviewed entry. Preserve its id, credentials and unknown JSON fields.
+    pub fn edit_access(mut self, reviewed: &ConnectionConfig) -> Result<()> {
+        let _guard = lock_profile()?;
+        if Self::load()?.original != self.original {
+            return Err("Settings changed during editing. Preview again.");
+        }
+        let original = self.find(&reviewed.name)?;
+        let mut expected = original.clone();
+        expected.environment = reviewed.environment;
+        expected.read_only = reviewed.read_only;
+        if &expected != reviewed || !reviewed.validate().is_empty() {
+            return Err("Invalid connection changes. Nothing saved.");
+        }
+        if !reviewed.read_only && super::aurora_role(&reviewed.host) == Some("reader") {
+            return Err("Aurora reader endpoints must stay read-only.");
+        }
+        let index = self
+            .entries
+            .iter()
+            .position(|c| c.id == reviewed.id)
+            .ok_or("No matching connection. Nothing saved.")?;
+        self.original[index]["environment"] = serde_json::json!(reviewed.environment);
+        self.original[index]["read_only"] = Value::Bool(reviewed.read_only);
+        self.persist()
+    }
+
     /// Never reserialize existing entries through a potentially older schema.
     /// Never reuse a source ID or clear a credential that we did not read.
     pub fn append(self, rows: &[Row]) -> Result<usize> {
@@ -167,6 +194,10 @@ impl Catalog {
                 .push(serde_json::to_value(c).map_err(|_| "Cannot encode this connection.")?);
             self.entries.push(c.clone());
         }
+        self.persist()
+    }
+
+    fn persist(&self) -> Result<()> {
         let output = serde_json::to_string_pretty(&self.original)
             .map_err(|_| "Cannot encode these connections.")?;
         if output.len() as u64 > super::MAX_INPUT {

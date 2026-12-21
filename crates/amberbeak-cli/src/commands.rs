@@ -107,6 +107,51 @@ pub fn check_names<'a>(
     Ok(())
 }
 
+pub fn edit(change: super::Edit) -> Result<Value> {
+    if change.environment.is_none() && !change.read_only && !change.writable {
+        return Err("Choose --environment, --read-only or --writable.");
+    }
+    let catalog = Catalog::load()?;
+    let before = catalog.find(&change.name)?;
+    let mut config = before.clone();
+    if let Some(tag) = change.environment {
+        config.environment = tag.into();
+    }
+    if change.writable && aurora_role(&config.host) == Some("reader") {
+        return Err("Aurora reader endpoints must stay read-only.");
+    }
+    if change.writable || change.read_only {
+        config.read_only = change.read_only;
+    }
+    let changed = &config != before;
+    let row = profiles::Row::access_edit(config);
+    let fingerprint = catalog.fingerprint(std::slice::from_ref(&row), &[])?;
+    let show = if change.redact { summary } else { metadata };
+    let mut result = show(&row.config);
+    result["state"] = json!(if changed { "edit" } else { "unchanged" });
+    result["messages"] = json!([format!(
+        "Previously {} · {}",
+        before.environment.label(),
+        if before.read_only {
+            "read only"
+        } else {
+            "writable"
+        }
+    )]);
+    if change.apply {
+        if change.expect.as_deref() != Some(&fingerprint) {
+            return Err("Edits require --apply --expect with the matching preview fingerprint. Nothing saved.");
+        }
+        if changed {
+            catalog.edit_access(&row.config)?;
+        }
+    }
+    Ok(
+        json!({"ok":true,"dry_run":!change.apply,"fingerprint":fingerprint,
+        "changed":changed,"updated":change.apply && changed, "connections":[result]}),
+    )
+}
+
 pub fn migrate(mut scan: Scan, plan: Apply) -> Result<Value> {
     let total = scan.candidates.len();
     if plan.aurora_mysql {
@@ -115,7 +160,13 @@ pub fn migrate(mut scan: Scan, plan: Apply) -> Result<Value> {
                 && aurora_role(&c.config.host.to_ascii_lowercase()).is_some()
         });
     }
-    check_names(&plan.only, scan.candidates.iter().map(|v| &v.config.name))?;
+    if let Err(reason) = check_names(&plan.only, scan.candidates.iter().map(|v| &v.config.name)) {
+        if !scan.skipped.is_empty() {
+            return Ok(json!({"ok":false,"reason":reason,"skipped":scan.skipped,
+                "filtered":total-scan.candidates.len(),"added":0}));
+        }
+        return Err(reason);
+    }
     scan.candidates
         .retain(|c| plan.only.is_empty() || plan.only.contains(&c.config.name));
     if let Some(id) = &plan.source_id {
@@ -145,7 +196,27 @@ pub fn migrate(mut scan: Scan, plan: Apply) -> Result<Value> {
         }
     }
     let catalog = Catalog::load()?;
-    let options = plan.options()?;
+    let mut options = plan.options()?;
+    if plan.writable {
+        if scan.candidates.len() != 1 || (plan.only.len() != 1 && plan.source_id.is_none()) {
+            return Err("--writable requires exactly one --only or --source-id. For a batch, use --writable-for NAME.");
+        }
+        options.writable.insert(0);
+    }
+    if !plan.writable_for.is_empty() {
+        check_names(
+            &plan.writable_for,
+            scan.candidates.iter().map(|v| &v.config.name),
+        )?;
+        for (i, c) in scan.candidates.iter().enumerate() {
+            if plan.writable_for.contains(&c.config.name) {
+                options.writable.insert(i);
+            }
+        }
+    }
+    if plan.apply && !options.writable.is_empty() && plan.expect.is_none() {
+        return Err("Writable imports require --expect with the reviewed preview fingerprint.");
+    }
     let mut rows = profiles::review(&scan, catalog.entries(), &options);
     let mut checked = std::collections::HashMap::new();
     for r in &mut rows {
@@ -319,6 +390,8 @@ pub fn print_report(v: &Value) {
     if let Some(fp) = v["fingerprint"].as_str() {
         if v["ok"] == false {
             println!("Nothing saved. Resolve conflicts or blocked settings, or use --only.");
+        } else if v["updated"] == true {
+            println!("Saved the reviewed changes.");
         } else if v["dry_run"] == true {
             println!("Preview only. Repeat with --apply --expect {fp}");
         }

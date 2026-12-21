@@ -279,7 +279,7 @@ fn project_fields_no_commands_no_secrets() {
     let row = &s.run(&["connections", "list"], true)["connections"][0];
     assert_eq!(row["host"], "127.0.0.1");
     assert_eq!(row["group"], "Shop");
-    assert_eq!(row["environment"], "testing");
+    assert_eq!(row["environment"], "development");
     assert_eq!(s.run(&["doctor", "Local"], true)["live_verified"], false);
 }
 
@@ -542,4 +542,177 @@ fn hidden_label_can_be_reviewed_and_imported_without_opening_the_source() {
     let list = s.run(&["connections", "list"], true);
     assert_eq!(list["connections"][0]["name"], "Shop Writer");
     assert_eq!(list["connections"][0]["endpoint"], "writer");
+}
+
+#[test]
+fn list_shortcut_and_global_json_in_either_position() {
+    let s = Sandbox::new();
+    let baseline = s.run(&["connections", "list"], true);
+    for args in [
+        &["connections", "--json"][..],
+        &["--json", "connections"],
+        &["connections", "--json", "list"],
+        &["--json", "connections", "list"],
+    ] {
+        let r = s.command().args(args).output().unwrap();
+        assert!(r.status.success());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&r.stdout).unwrap(),
+            baseline
+        );
+    }
+}
+
+#[test]
+fn development_is_a_distinct_tag_and_edits_keep_identity_and_unknown_fields() {
+    let s = Sandbox::new();
+    s.fixtures();
+    let add = [
+        "import",
+        "datagrip",
+        "--from",
+        ".",
+        "--only",
+        "Local",
+        "--environment",
+        "development",
+    ];
+    let initial = s.run(&[&add[..], &["--apply"]].concat(), true);
+    assert_eq!(initial["connections"][0]["environment"], "development");
+    assert_eq!(
+        s.run(&["connections"], true)["connections"][0]["environment"],
+        "development"
+    );
+    let mut stored: Value = serde_json::from_slice(&fs::read(s.json_file()).unwrap()).unwrap();
+    stored[0]["environment"] = json!("testing");
+    stored[0]["future"] = json!({"example":"kept"});
+    fs::write(s.json_file(), serde_json::to_vec(&stored).unwrap()).unwrap();
+    let old = s.run(&["connections"], true);
+    assert_eq!(old["connections"][0]["environment"], "testing");
+    let args = [
+        "connections",
+        "edit",
+        "Local",
+        "--environment",
+        "development",
+        "--writable",
+        "--redact",
+    ];
+    let preview = s.run(&args, true);
+    assert_eq!(preview["connections"][0]["environment"], "development");
+    assert!(preview["connections"][0].get("host").is_none());
+    assert!(preview["connections"][0]["read_only"] == false);
+    assert_eq!(preview["updated"], false);
+    for extra in [&["--apply"][..], &["--apply", "--expect", "wrong"]] {
+        s.run(&[&args[..], extra].concat(), false);
+    }
+    assert_eq!(s.run(&["connections"], true), old);
+    let do_edit = [
+        &args[..],
+        &[
+            "--apply",
+            "--expect",
+            preview["fingerprint"].as_str().unwrap(),
+        ],
+    ]
+    .concat();
+    assert_eq!(s.run(&do_edit, true)["updated"], true);
+    stored[0]["environment"] = json!("development");
+    stored[0]["read_only"] = json!(false);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(s.json_file()).unwrap()).unwrap(),
+        stored
+    );
+    s.run(&do_edit, false);
+    s.run(&["export", "-o", "saved.yaml"], true);
+    let backup = fs::read_to_string(s.dir().join("saved.yaml")).unwrap();
+    assert!(backup.contains("development"));
+    let plan = s.run(&["restore", "--from", "saved.yaml"], true);
+    assert_eq!(plan["connections"][0]["environment"], "development");
+    assert_eq!(plan["existing"], 1);
+}
+
+#[test]
+fn explicit_write_access_is_reviewed_per_name_and_never_granted_to_a_reader() {
+    let s = Sandbox::new();
+    s.fixtures();
+    let xml = s.dir().join(".idea/dataSources.xml");
+    let content = fs::read_to_string(&xml)
+        .unwrap()
+        .replace("Shop Production", "Shop prod alter");
+    fs::write(&xml, content).unwrap();
+    for extra in [
+        &["--writable"][..],
+        &["--writable-for", "unknown"],
+        &["--only", "Shop Reader", "--writable"],
+        &["--writable-for", "Shop Reader"],
+        &["--writable-for", "Shop prod alter", "--read-only"],
+    ] {
+        s.run(&[IAM, extra].concat(), false);
+    }
+    let args = [IAM, &["--writable-for", "Shop prod alter"]].concat();
+    let plan = s.run(&args, true);
+    let rows = &plan["connections"];
+    assert_eq!(rows[0]["environment"], "production");
+    assert_eq!(rows[0]["read_only"], false);
+    assert_eq!(rows[1]["read_only"], true);
+    assert!(!s.json_file().exists());
+    let fp = plan["fingerprint"].as_str().unwrap();
+    s.run(&[&args[..], &["--apply"]].concat(), false);
+    s.run(&[IAM, &["--apply", "--expect", fp]].concat(), false);
+    assert!(!s.json_file().exists());
+    let applied = s.run(&[&args[..], &["--apply", "--expect", fp]].concat(), true);
+    assert_eq!(applied["added"], 2);
+    s.run(&["connections", "edit", "Shop Reader", "--writable"], false);
+    let checked = s.run(
+        &[IAM, &["--only", "Shop prod alter", "--writable"]].concat(),
+        true,
+    );
+    assert_eq!(checked["existing"], 1);
+    let saved = s.run(&["connections"], true);
+    assert_eq!(saved["connections"][0]["read_only"], false);
+    assert_eq!(saved["connections"][1]["read_only"], true);
+}
+
+#[test]
+fn same_iam_route_can_have_separate_named_view_and_maintenance_profiles() {
+    let s = Sandbox::new();
+    s.fixtures();
+    let xml = s.dir().join(".idea/dataSources.xml");
+    fs::write(&xml,r#"<project>
+      <data-source name="Shop prod"><jdbc-url>jdbc:mysql:aws://shop.cluster-example.ap-northeast-2.rds.amazonaws.com:3306/app?user=ops&amp;useAwsIam=true</jdbc-url></data-source>
+      <data-source name="Shop prod alter"><jdbc-url>jdbc:mysql:aws://shop.cluster-example.ap-northeast-2.rds.amazonaws.com:3306/app?user=ops&amp;useAwsIam=true</jdbc-url></data-source>
+    </project>"#).unwrap();
+    let args = [IAM, &["--writable-for", "Shop prod alter"]].concat();
+    let plan = s.run(&args, true);
+    assert_eq!(plan["new"], 2);
+    let fp = plan["fingerprint"].as_str().unwrap();
+    let applied = s.run(&[&args[..], &["--apply", "--expect", fp]].concat(), true);
+    assert_eq!(applied["added"], 2);
+    assert_eq!(s.run(&args, true)["existing"], 2);
+}
+
+#[test]
+fn aws_jdbc_diagnostics_do_not_echo_connection_details() {
+    let s = Sandbox::new();
+    s.fixtures();
+    let file = s.dir().join(".idea/dataSources.xml");
+    fs::write(file,r#"<project>
+      <data-source name="broken"><jdbc-url>jdbc:mysql:aws://example:${PORT}/?password=secret-never-store</jdbc-url></data-source>
+      <data-source name="other"><jdbc-url>jdbc:mysql:aws://example:wrong/?password=secret-never-store</jdbc-url></data-source>
+      <data-source name="direct"><jdbc-url>jdbc:mysql:aws://shop.cluster-example.ap-northeast-2.rds.amazonaws.com:3306/app?user=ops&amp;
+        useAwsIam=true</jdbc-url></data-source>
+    </project>"#).unwrap();
+    let report = s.run(&["import", "datagrip", "--from", ".", "--redact"], false);
+    assert!(report["skipped"][0]
+        .as_str()
+        .unwrap()
+        .contains("placeholder"));
+    assert!(report["skipped"][1].as_str().unwrap().contains("port"));
+    assert_eq!(report["connections"][0]["auth"], "aws-iam");
+    assert_eq!(report["connections"][0]["state"], "blocked");
+    assert_eq!(report["connections"][0]["region"], "ap-northeast-2");
+    assert_eq!(s.run(IAM, true)["connections"][0]["state"], "add");
+    let broken = s.run(&[IAM, &["--only", "broken"]].concat(), false);
+    assert_eq!(broken["skipped"], report["skipped"]);
 }

@@ -109,14 +109,18 @@ impl Profile {
         c.port = self.port.unwrap_or(self.driver.default_port());
         c.username = resolve(self.username, "_USER")?;
         c.database = resolve(self.database, "_DATABASE")?;
-        c.environment = match self.environment.to_ascii_lowercase().as_str() {
-            "" | "none" => Environment::None,
-            "local" => Environment::Local,
-            "testing" | "development" | "dev" => Environment::Testing,
-            "staging" => Environment::Staging,
-            "production" | "prod" => Environment::Production,
-            _ => return Err("Unknown environment. Use local, development, staging or production."),
-        };
+        c.environment =
+            match self.environment.to_ascii_lowercase().as_str() {
+                "" | "none" => Environment::None,
+                "local" => Environment::Local,
+                "testing" | "test" => Environment::Testing,
+                "development" | "dev" => Environment::Development,
+                "staging" => Environment::Staging,
+                "production" | "prod" => Environment::Production,
+                _ => return Err(
+                    "Unknown environment. Use local, development, testing, staging or production.",
+                ),
+            };
         c.read_only = self.read_only;
         c.group = self.group.unwrap_or_else(|| project.into());
         c.query_timeout_secs = self.query_timeout_secs;

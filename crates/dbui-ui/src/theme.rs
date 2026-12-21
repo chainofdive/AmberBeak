@@ -114,6 +114,7 @@ impl Theme {
         match environment {
             Environment::None => None,
             Environment::Local => Some(rgb(0x6bbf59)),
+            Environment::Development => Some(rgb(0x168fa3)),
             Environment::Testing => Some(rgb(0x4a90d9)),
             Environment::Staging => Some(rgb(0xe0a526)),
             Environment::Production => Some(rgb(0xe5484d)),

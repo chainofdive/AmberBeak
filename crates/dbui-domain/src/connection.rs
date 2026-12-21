@@ -122,15 +122,17 @@ pub enum Environment {
     #[default]
     None,
     Local,
+    Development,
     Testing,
     Staging,
     Production,
 }
 
 impl Environment {
-    pub const ALL: [Environment; 5] = [
+    pub const ALL: [Environment; 6] = [
         Environment::None,
         Environment::Local,
+        Environment::Development,
         Environment::Testing,
         Environment::Staging,
         Environment::Production,
@@ -140,6 +142,7 @@ impl Environment {
         match self {
             Environment::None => "None",
             Environment::Local => "Local",
+            Environment::Development => "Development",
             Environment::Testing => "Testing",
             Environment::Staging => "Staging",
             Environment::Production => "Production",

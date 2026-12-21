@@ -12,7 +12,7 @@ A free, native desktop client for **PostgreSQL, MySQL and SQLite**, built with R
 
 ## Install on a Mac
 
-With Xcode command line tools, modern stable Rust and Python 3.9+ installed, run the following from a checkout. Omit the CA option if you do not use AWS.
+With Xcode command line tools, Rust 1.94.0 or newer and Python 3.9+ installed, run the following from a checkout. Omit the CA option if you do not use AWS.
 
 ```sh
 ./scripts/install-macos.sh --with-rds-ca
@@ -23,7 +23,7 @@ This builds a locally signed app in `~/Applications` and links its setup tool. *
 
 ## Build from source
 
-Use a recent stable Rust toolchain (1.100.0 used for development) and native build tools for your platform. The Cargo packages are `amberbeak` for the desktop and `amberbeak-cli` for setup.
+Use Rust and Cargo **1.94.0 or newer** (1.100.0 used for development) and native build tools for your platform. The Cargo packages are `amberbeak` for the desktop and `amberbeak-cli` for setup.
 
 ```sh
 git clone https://github.com/chainofdive/AmberBeak.git

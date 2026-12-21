@@ -40,10 +40,26 @@ Both `import` and `init` preview by default. `--dry-run` makes this explicit. `-
 - `--source-id ID` selects one entry by its preview identifier instead of its name. This works for hidden labels, survives reordering and fails if the selected metadata changes or matches more than once. Use `--name "Local label"` to rename a single selection without editing the original. Use the full review fingerprint for `--expect`.
 - `--aurora-mysql` limits input to MySQL cluster-style endpoints and requires IAM. Writer, reader and custom roles are inferred from hostnames. Use `--iam-profile PROFILE` with `--only` for individual RDS instance endpoints.
 - `--iam-profile` overrides authentication for every selected row. `--region` overrides the inferred DB region and must match the endpoint. `--user` overrides the database login. `--ca` validates a local PEM file and requires TLS identity verification.
-- `--group`, `--environment local|development|staging|production` and `--read-only` apply to the selected rows. Check production labels explicitly. Database permissions remain essential.
+- `--group`, `--environment local|development|testing|staging|production` and `--read-only` apply to the selected rows. Check production labels explicitly. Database permissions remain essential.
 - Check `filtered` and `skipped` separately. Unsupported inputs are excluded. Any `blocked` or `conflict` row prevents saving the selected batch. Matching routes and settings are considered `existing` even if the display name differs.
 - Quit the desktop, then repeat the selected command with `--apply --expect FINGERPRINT` in place of `--dry-run`. A changed plan, trust file or destination invalidates the review. The CLI acquires the desktop profile lock and appends new entries with a single atomic replacement. It preserves existing entries and keychain items. Reapplying unchanged settings adds zero connections.
 - An exit code of 0 indicates success, 1 a failed operation or review and 2 an argument error. Invalid input or unreadable settings leave the address book unchanged. Preview, offline checks and export can run while the app is open. They read the last saved settings.
+
+## Access and environment
+
+`connections --json`, `--json connections` and `connections list --json` all list the saved profiles. A new `development` tag is distinct from `testing`. Older testing tags stay unchanged because 0.2.0 could have meant either environment.
+
+Use `--only "Production Maintenance" --writable` for one connection, or combine `--source-id ID --name "Maintenance" --writable`. For a mixed selection, repeat `--writable-for NAME` as needed. Names refer to the original labels. Other selected rows stay read-only. Distinct names can share a route with opposite access modes and otherwise identical settings. Aurora reader endpoints stay read-only. The desktop still asks for confirmation on production writes. Server privileges are unchanged.
+
+```sh
+AB="$HOME/.local/bin/amberbeak"
+"$AB" connections edit "Maintenance" --environment production --writable --dry-run --redact --json
+"$AB" connections edit "Development" --environment development --dry-run --redact --json
+```
+
+`connections edit` targets one saved name and preserves the ID, password reference and other settings. Use `--read-only` to restore protection. For an edit or a writable import, quit the app and repeat the same options with `--apply --expect FINGERPRINT` in place of `--dry-run`. These actions require the matching review. Never accept a writable setting inferred from a name.
+
+The [AWS JDBC Driver for MySQL](https://github.com/awslabs/aws-mysql-jdbc) uses `jdbc:mysql:aws://` and can request IAM with `useAwsIam=true`. The importer also accepts `jdbc:aws-wrapper:mysql://` with `wrapperPlugins=iam`. Use a concrete endpoint and numeric port. The native client does not execute Java plugins or expand variables in JDBC URLs.
 
 ## Backups and project files
 

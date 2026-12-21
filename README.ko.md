@@ -12,7 +12,7 @@ PostgreSQL, MySQL, SQLite를 다루는 무료 데스크톱 앱입니다. [dbui v
 
 ## Mac에서 실행하기
 
-Xcode 명령줄 도구, Rust 안정 버전, Python 3.9 이상을 준비합니다. 개발에는 Rust 1.100.0을 사용했습니다.
+Xcode 명령줄 도구, **Rust와 Cargo 1.94.0 이상**, Python 3.9 이상을 준비합니다. 개발에는 Rust 1.100.0을 사용했습니다.
 
 ```sh
 git clone https://github.com/chainofdive/AmberBeak.git

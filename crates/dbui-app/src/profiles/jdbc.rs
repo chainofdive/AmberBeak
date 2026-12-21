@@ -42,7 +42,9 @@ pub(crate) fn setting(c: &mut Candidate, key: &str, value: &str) {
             .push("Client certificate authentication needs manual setup."),
         "wrapperplugins" if lower.split(',').any(|s| s.trim() == "iam") => c.requires_iam = true,
         "awsiam"
+        | "useawsiam"
         | "useawsiamauth"
+        | "useawsiamauthentication"
         | "useiamauth"
         | "iamauthentication"
         | "awsenableiamauthentication"
@@ -77,8 +79,28 @@ fn decoded(value: &str) -> Result<String> {
 
 pub fn connection_url(text: &str) -> Result<Candidate> {
     let text = text.trim();
-    if text.chars().any(char::is_control) || text.len() > 65536 {
-        return Err("Invalid connection URL.");
+    if text.len() > 65536 {
+        return Err("Connection URL exceeds the 64 KiB limit.");
+    }
+    // DataGrip XML can wrap a long list of JDBC parameters across lines.
+    // Only join breaks adjacent to a separator, never inside a value.
+    let normalized_lines;
+    let text = if text.contains(['\r', '\n', '\t']) && text.contains('?') {
+        let (before, query) = text.split_once('?').unwrap();
+        normalized_lines = format!(
+            "{before}?{}",
+            query
+                .split('&')
+                .map(str::trim)
+                .collect::<Vec<_>>()
+                .join("&")
+        );
+        normalized_lines.as_str()
+    } else {
+        text
+    };
+    if text.chars().any(char::is_control) {
+        return Err("Control character or line break inside the connection URL. Check the original JDBC settings.");
     }
     let (scheme, rest) = text
         .split_once("://")
@@ -91,6 +113,16 @@ pub fn connection_url(text: &str) -> Result<Candidate> {
         _ => return Err("Unsupported single-host JDBC driver or routing mode."),
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let address = authority.rsplit('@').next().unwrap_or_default();
+    if address.is_empty() || address.starts_with(':') {
+        return Err("Missing database host. Use a single endpoint before the port.");
+    }
+    if address.contains(['{', '}', '$', '<', '>']) {
+        return Err("Unresolved host or port placeholder. Use the actual endpoint and numeric port in DataGrip. Variables are not expanded.");
+    }
+    if address.chars().any(char::is_whitespace) {
+        return Err("Whitespace inside the database host or port. Check the source JDBC URL.");
+    }
     if authority.matches('@').count() > 1
         || authority
             .rsplit('@')
@@ -110,11 +142,28 @@ pub fn connection_url(text: &str) -> Result<Candidate> {
             return Err("Only a single database path is supported.");
         }
     }
-    let url = Url::parse(&format!("db://{rest}")).map_err(|_| "Invalid connection URL.")?;
+    if address.ends_with(':') {
+        return Err("Missing port after the colon. Supply a numeric port or remove the colon.");
+    }
+    let url = Url::parse(&format!("db://{rest}")).map_err(|error| match error {
+        url::ParseError::InvalidPort => "Invalid database port. Expected a number from 1 to 65535.",
+        url::ParseError::InvalidIpv6Address => "Invalid IPv6 address. Enclose it in square brackets.",
+        url::ParseError::EmptyHost => "Missing database host. Check the JDBC endpoint.",
+        _ => "Invalid host syntax. Use a single endpoint such as jdbc:mysql:aws://host:3306/database.",
+    })?;
+    if url.port() == Some(0) {
+        return Err("Invalid database port. Expected a number from 1 to 65535.");
+    }
     if url.fragment().is_some() {
         return Err("URL fragments are unsupported.");
     }
     let mut c = Candidate::external(driver);
+    if matches!(
+        normalized.strip_prefix("jdbc:").unwrap_or(&normalized),
+        "mysql:aws" | "aws:mysql" | "aws-wrapper:mysql" | "aws-wrapper:postgresql"
+    ) {
+        c.notes.push("AWS JDBC endpoint recognized. Native connections use the endpoint directly without Java failover plugins.");
+    }
     c.config.host = url
         .host_str()
         .ok_or("Missing database host.")?

@@ -64,7 +64,7 @@ enum Action {
     /// List saved connection metadata.
     Connections {
         #[command(subcommand)]
-        action: Connections,
+        action: Option<Connections>,
     },
     /// Check settings offline. Only --connect attempts an authenticated ping.
     Doctor {
@@ -107,7 +107,32 @@ enum Sources {
 }
 #[derive(Subcommand)]
 enum Connections {
+    /// List metadata. This is also the default for bare connections.
     List,
+    /// Preview changes to one saved profile. No credentials or network access.
+    Edit(Edit),
+}
+
+#[derive(Args)]
+struct Edit {
+    /// Exact name of the saved connection to correct.
+    name: String,
+    #[arg(long, value_enum)]
+    environment: Option<Env>,
+    #[arg(long, conflicts_with = "writable")]
+    read_only: bool,
+    /// Allow writes on this connection. Production confirmations stay active.
+    #[arg(long)]
+    writable: bool,
+    #[arg(long, conflicts_with = "apply")]
+    dry_run: bool,
+    /// Save the reviewed changes. Requires the latest --expect fingerprint.
+    #[arg(long)]
+    apply: bool,
+    #[arg(long, requires = "apply")]
+    expect: Option<String>,
+    #[arg(long)]
+    redact: bool,
 }
 #[derive(Subcommand)]
 enum Aws {
@@ -133,10 +158,24 @@ enum Format {
 #[derive(Clone, Copy, ValueEnum)]
 enum Env {
     Local,
-    #[value(alias = "testing")]
+    #[value(alias = "dev")]
     Development,
+    #[value(alias = "test")]
+    Testing,
     Staging,
     Production,
+}
+
+impl From<Env> for Environment {
+    fn from(value: Env) -> Self {
+        match value {
+            Env::Local => Self::Local,
+            Env::Development => Self::Development,
+            Env::Testing => Self::Testing,
+            Env::Staging => Self::Staging,
+            Env::Production => Self::Production,
+        }
+    }
 }
 
 #[derive(Args)]
@@ -181,8 +220,14 @@ struct Apply {
     group: Option<String>,
     #[arg(long, value_enum)]
     environment: Option<Env>,
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["writable", "writable_for"])]
     read_only: bool,
+    /// Allow writes on exactly one --only or --source-id selection.
+    #[arg(long, conflicts_with = "writable_for")]
+    writable: bool,
+    /// Allow writes only for these exact source names in a batch. Repeatable.
+    #[arg(long)]
+    writable_for: Vec<String>,
 }
 
 impl Apply {
@@ -196,12 +241,8 @@ impl Apply {
             ca_file,
             group: self.group.clone(),
             read_only: self.read_only,
-            environment: self.environment.map(|e| match e {
-                Env::Local => Environment::Local,
-                Env::Development => Environment::Testing,
-                Env::Staging => Environment::Staging,
-                Env::Production => Environment::Production,
-            }),
+            environment: self.environment.map(Into::into),
+            writable: Default::default(),
         })
     }
 }
@@ -231,8 +272,11 @@ fn run(action: Action) -> Result<Value> {
         Action::Init { file, plan } => commands::migrate(project::load(&file)?, plan),
         Action::Export { output, only } => project::export(&output, &only),
         Action::Connections {
-            action: Connections::List,
+            action: None | Some(Connections::List),
         } => Ok(commands::list(&Catalog::load()?)),
+        Action::Connections {
+            action: Some(Connections::Edit(change)),
+        } => commands::edit(change),
         Action::Doctor {
             name,
             connect,

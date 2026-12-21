@@ -25,7 +25,7 @@ Command output can reach the agent service. The reduced import report omits the 
 
 ## Install for the current user
 
-Prepare Xcode command line tools, a current [Rust toolchain](https://www.rust-lang.org/tools/install), Python 3.9+ and [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html). The first build uses several GB of temporary disk space. Rust 1.100.0 is used in CI.
+Prepare Xcode command line tools, [Rust and Cargo](https://www.rust-lang.org/tools/install) **1.94.0 or newer**, Python 3.9+ and [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html). The first build uses several GB of temporary disk space. Rust 1.100.0 is used in CI.
 
 ```sh
 git clone --depth 1 https://github.com/chainofdive/AmberBeak.git
@@ -83,6 +83,12 @@ REVIEWED="paste_the_reviewed_fingerprint"
 ```
 
 The default doctor checks local settings and prerequisites only. An identical preview should now report zero new entries. In the desktop choose **Import Connections… → DataGrip**, enable **Aurora MySQL · IAM only**, enter a profile and click **Update preview**. Select rows after the last change and click **Import**. Saving does not open the new connections.
+
+### Approve write access for a specific profile
+
+The desktop lets you click **Read only** on a preview row to make it **Writable**. Use `--only "Maintenance" --writable` or `--source-id ID --writable` for one CLI selection. For a batch, `--writable-for "Maintenance"` enables only that source name. Aurora reader endpoints remain read-only. Always inspect the exact preview and apply with `--expect`.
+
+After upgrading with `./scripts/install-macos.sh --replace --with-rds-ca`, correct an existing profile without reimporting. Preview `amberbeak connections edit "Maintenance" --writable --environment production --redact --json` and use the matching fingerprint to apply. Use `--environment development` to retag a development entry saved as `testing` by 0.2.0. See [access examples](CLI.md#access-and-environment).
 
 ## Test access only when ready
 

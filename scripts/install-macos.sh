@@ -31,6 +31,16 @@ for program in cargo rustc python3 make codesign; do
   command -v "$program" >/dev/null || fail "Missing tool $program. See docs/MAC-DATAGRIP.md."
 done
 python3 -c 'import sys; sys.exit(sys.version_info < (3,9))' || fail 'Python 3.9 or newer is required.'
+# Check the active toolchain before staging an upgrade or downloading a CA.
+python3 - <<'PY'
+import re, subprocess, sys
+for tool in ("rustc", "cargo"):
+    version = subprocess.check_output([tool, "--version"], text=True).strip()
+    match = re.match(r"^\S+ (\d+)\.(\d+)\.(\d+)", version)
+    if not match or tuple(map(int, match.groups())) < (1, 94, 0):
+        sys.exit(f"AmberBeak requires Rust and Cargo 1.94.0 or later. Found {version}. "
+                 "With rustup, run 'rustup update stable' and use RUSTUP_TOOLCHAIN=stable for this install.")
+PY
 dest="$HOME/Applications/AmberBeak.app"
 helper="$dest/Contents/Helpers/amberbeak"
 link="$HOME/.local/bin/amberbeak"

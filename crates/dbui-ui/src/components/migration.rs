@@ -25,6 +25,7 @@ pub(crate) struct Migration {
     pub scan: Option<Scan>,
     rows: Vec<Row>,
     selected: Vec<bool>,
+    writable: std::collections::BTreeSet<usize>,
     pub inputs: [TextInput; 2],
     pub focused: usize,
     reviewed: [String; 2],
@@ -42,6 +43,30 @@ impl Migration {
     }
 
     fn refresh(&mut self, existing: &[ConnectionConfig]) {
+        self.writable.clear();
+        self.rebuild(existing);
+        // Updated fields or filters can put a different connection at this index.
+        self.selected = vec![false; self.rows.len()];
+    }
+
+    fn toggle_access(&mut self, i: usize, existing: &[ConnectionConfig]) {
+        if self.reviewed != self.fields()
+            || self.rows.get(i).is_none_or(|r| {
+                r.state == State::Blocked || profiles::aurora_role(&r.config.host) == Some("reader")
+            })
+        {
+            return;
+        }
+        if !self.writable.remove(&i) {
+            self.writable.insert(i);
+        }
+        self.rebuild(existing);
+        for (selected, row) in self.selected.iter_mut().zip(&self.rows) {
+            *selected &= row.state == State::Add;
+        }
+    }
+
+    fn rebuild(&mut self, existing: &[ConnectionConfig]) {
         let Some(mut scan) = self.scan.clone() else {
             return;
         };
@@ -60,12 +85,10 @@ impl Migration {
             iam_profile: (!profile.is_empty()).then_some(profile),
             username: (!user.is_empty()).then_some(user),
             ca_file: self.ca.clone(),
+            writable: self.writable.clone(),
             ..Options::default()
         };
         self.rows = profiles::review(&scan, existing, &opts);
-        // A changed filter can put a different connection at the same index.
-        // Only an explicit choice in the current preview can enable saving.
-        self.selected = vec![false; self.rows.len()];
         self.installed_ca = profiles::default_ca().is_some();
         self.notice = None;
     }
@@ -383,7 +406,7 @@ impl DbUi {
             );
             panel = panel.child(controls)
                 .child(div().flex().items_end().gap_2().children(fields).child(refresh))
-                .child(caption("Overrides apply to all rows. Select the connections to save as read only. No server will be contacted.",theme));
+                .child(caption("Select rows to import. Click Read only to enable writes for a specific connection.",theme));
             let mut list = div()
                 .id("import-list")
                 .flex()
@@ -432,6 +455,16 @@ impl DbUi {
                     Some(_) => "Custom",
                     None => "",
                 };
+                let can_toggle = !changed
+                    && role != "Reader"
+                    && row.state != State::Blocked
+                    && (row.state == State::Add
+                        || sheet.writable.contains(&i)
+                        || !self
+                            .workspace
+                            .entries()
+                            .iter()
+                            .any(|saved| saved.config.name.eq_ignore_ascii_case(&c.name)));
                 let line = div()
                     .id(("import-row", i))
                     .flex()
@@ -487,12 +520,43 @@ impl DbUi {
                                     .take(3)
                                     .map(|msg| caption(*msg, theme).text_color(color)),
                             ),
-                    );
+                    )
+                    .when(can_toggle, |d| {
+                        d.child(
+                            button(
+                                ("import-access", i),
+                                if c.read_only { "Read only" } else { "Writable" },
+                                theme,
+                                !c.read_only,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    if let Some(sheet) = this.migration.as_mut() {
+                                        sheet.toggle_access(i, &this.workspace.configs());
+                                        cx.notify();
+                                    }
+                                },
+                            )),
+                        )
+                    })
+                    .when(!can_toggle, |d| {
+                        d.child(caption(
+                            if c.read_only { "Read only" } else { "Writable" },
+                            theme,
+                        ))
+                    });
                 list = list.child(line);
             }
             for reason in scan.skipped.iter().take(4) {
                 list = list.child(caption(*reason, theme).px_3().py_2());
             }
+            let writes = sheet
+                .rows
+                .iter()
+                .zip(&sheet.selected)
+                .filter(|(r, chosen)| **chosen && !r.config.read_only)
+                .count();
             let mut footer = div()
                 .flex()
                 .justify_between()
@@ -500,8 +564,7 @@ impl DbUi {
                 .gap_2()
                 .child(caption(
                     format!(
-                        "{count} selected  ·  {} shown  ·  {} skipped",
-                        sheet.rows.len(),
+                        "{count} selected  ·  {writes} writable  ·  {} skipped",
                         scan.skipped.len()
                     ),
                     theme,
@@ -629,6 +692,13 @@ mod selection_tests {
         assert_eq!(sheet.selected, [false, false]);
         sheet.select_ready(true);
         assert_eq!(sheet.selected, [true, true]);
+        assert!(sheet.rows.iter().all(|r| r.config.read_only));
+        sheet.toggle_access(0, &[]);
+        assert!(!sheet.rows[0].config.read_only);
+        assert!(sheet.rows[0].config.environment.confirms_writes());
+        sheet.toggle_access(1, &[]);
+        assert!(sheet.rows[1].config.read_only);
+        sheet.refresh(&[]);
         assert!(sheet.rows.iter().all(|r| r.config.read_only));
         let saved = [sheet.rows[0].selected(false)];
         sheet.refresh(&saved);

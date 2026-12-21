@@ -126,6 +126,9 @@ pub struct Options {
     pub ca_file: Option<PathBuf>,
     pub environment: Option<Environment>,
     pub read_only: bool,
+    /// Explicit row choices in the filtered preview. Never infer permission
+    /// from a label, an endpoint being a writer, or a production tag.
+    pub writable: std::collections::BTreeSet<usize>,
     pub group: Option<String>,
 }
 
@@ -182,6 +185,16 @@ pub struct Row {
 }
 
 impl Row {
+    /// A stable review record for a named profile edit, distinct from an import.
+    pub fn access_edit(config: ConnectionConfig) -> Self {
+        Self {
+            config,
+            state: State::Existing,
+            messages: vec!["Change the saved environment or access setting in place."],
+            tableplus_id: None,
+        }
+    }
+
     /// Only the native UI offers this option, after the user selects the rows.
     pub fn selected(&self, copy_tableplus_passwords: bool) -> ConnectionConfig {
         let mut config = self.config.clone();
@@ -213,17 +226,28 @@ pub(crate) fn same_route(a: &ConnectionConfig, b: &ConnectionConfig) -> bool {
 
 fn classify(c: &ConnectionConfig, existing: &[ConnectionConfig]) -> State {
     let mut conflict = false;
+    let mut duplicate_route = false;
     for other in existing {
         if same_route(c, other) {
             if c.iam == other.iam
                 && c.tls == other.tls
                 && c.ca_path == other.ca_path
-                && c.read_only == other.read_only
                 && c.environment == other.environment
                 && c.query_timeout_secs == other.query_timeout_secs
                 && c.group == other.group
             {
-                return State::Existing;
+                if c.read_only == other.read_only {
+                    if other.name.eq_ignore_ascii_case(&c.name) {
+                        return State::Existing;
+                    }
+                    duplicate_route = true;
+                    continue;
+                }
+                // Distinctly named view and maintenance profiles can use the
+                // same route. Other differences still require manual review.
+                if !other.name.eq_ignore_ascii_case(&c.name) {
+                    continue;
+                }
             }
             conflict = true;
         } else if other.name.eq_ignore_ascii_case(&c.name) {
@@ -232,6 +256,8 @@ fn classify(c: &ConnectionConfig, existing: &[ConnectionConfig]) -> State {
     }
     if conflict {
         State::Conflict
+    } else if duplicate_route {
+        State::Existing
     } else {
         State::Add
     }
@@ -290,7 +316,7 @@ fn safe_metadata(c: &ConnectionConfig) -> bool {
 pub fn review(scan: &Scan, existing: &[ConnectionConfig], options: &Options) -> Vec<Row> {
     let mut known = existing.to_vec();
     let mut rows = Vec::with_capacity(scan.candidates.len());
-    for candidate in &scan.candidates {
+    for (index, candidate) in scan.candidates.iter().enumerate() {
         let mut c = candidate.config.clone();
         let mut errors = candidate.problems.clone();
         let mut notes = candidate.notes.clone();
@@ -318,9 +344,21 @@ pub fn review(scan: &Scan, existing: &[ConnectionConfig], options: &Options) -> 
         if let Some(name) = &options.name {
             c.name = name.clone();
         }
-        if options.read_only
+        let reader = aurora_role(&c.host) == Some("reader");
+        if options.writable.contains(&index) {
+            if reader || options.read_only {
+                c.read_only = true;
+                errors.push("Cannot enable writes on a reader or a read-only selection.");
+            } else {
+                c.read_only = false;
+                if c.environment.confirms_writes() {
+                    notes.push("Production writes enabled. The desktop will ask for confirmation.");
+                }
+            }
+        } else if options.read_only
+            || !options.writable.is_empty()
             || c.environment.confirms_writes()
-            || aurora_role(&c.host) == Some("reader")
+            || reader
         {
             c.read_only = true;
         }

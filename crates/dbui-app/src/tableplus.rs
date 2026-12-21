@@ -280,7 +280,8 @@ fn map_environment(label: Option<String>) -> Environment {
         .as_str()
     {
         "local" => Environment::Local,
-        "testing" | "development" => Environment::Testing,
+        "testing" | "test" => Environment::Testing,
+        "development" | "dev" => Environment::Development,
         "staging" => Environment::Staging,
         "production" => Environment::Production,
         _ => Environment::None,

@@ -88,14 +88,14 @@ checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
 
 [[package]]
 name = "amberbeak"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "dbui-ui",
 ]
 
 [[package]]
 name = "amberbeak-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "clap",
  "dbui-app",
@@ -1597,7 +1597,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "dbui-app"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "dbui-domain",
  "dbui-driver",
@@ -1618,7 +1618,7 @@ dependencies = [
 
 [[package]]
 name = "dbui-domain"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1626,7 +1626,7 @@ dependencies = [
 
 [[package]]
 name = "dbui-driver"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "dbui-domain",
@@ -1641,7 +1641,7 @@ dependencies = [
 
 [[package]]
 name = "dbui-ui"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "cocoa 0.26.0",
  "dbui-app",

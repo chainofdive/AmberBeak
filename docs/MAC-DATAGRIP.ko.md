@@ -26,7 +26,7 @@ SSO 로그인, 실제 접속과 앱 실행은 별도 요청이 있을 때만 해
 
 ## 1. 앱과 설정용 CLI 설치
 
-Xcode 명령줄 도구, 최신 안정판 Rust와 Cargo, Python 3.9 이상이 필요합니다. 개발 환경은 Rust 1.100.0을 사용했습니다. 새 도구 설치가 필요하면 [Rust 설치 안내](https://www.rust-lang.org/tools/install)와 [AWS CLI v2 설치 안내](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)를 참고하세요. 기존 설치가 있다면 먼저 버전을 확인하세요.
+Xcode 명령줄 도구, **Rust와 Cargo 1.94.0 이상**, Python 3.9 이상이 필요합니다. 개발 환경은 Rust 1.100.0을 사용했습니다. 새 도구 설치가 필요하면 [Rust 설치 안내](https://www.rust-lang.org/tools/install)와 [AWS CLI v2 설치 안내](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)를 참고하세요. 기존 설치가 있다면 먼저 버전을 확인하세요.
 
 ```sh
 xcode-select -p
@@ -104,6 +104,34 @@ REVIEWED="검토한_64자리_fingerprint"
 
 기본 `doctor`는 로컬 설정과 파일, AWS CLI 실행 파일 유무를 확인합니다. AWS 프로필의 실제 권한, SSO 세션과 DB 접근 가능 여부는 검증하지 않습니다. 같은 설정으로 미리보기를 다시 실행하면 새 항목은 0개여야 합니다.
 
+### 쓰기용 연결을 따로 지정할 때
+
+앱의 미리보기에서 해당 행의 **Read only** 버튼을 눌러 **Writable**로 바꾸세요. CLI로 작업한다면 아래 두 예시 중 하나만 사용하세요. 이름은 실제 DataGrip에 표시되는 이름으로 바꾸세요.
+
+```sh
+# 쓰기용 연결 한 개만 가져오기
+SELECTED=("${PLAN[@]}" --only "Production Maintenance" --environment production --writable)
+# 한 번에 두 연결을 가져올 때는 아래 줄을 대신 사용합니다.
+# SELECTED=("${PLAN[@]}" --only "Production" --only "Production Maintenance" --environment production --writable-for "Production Maintenance")
+"$AB" "${SELECTED[@]}" --dry-run --json
+```
+
+선택한 대상만 `read_only: false`인지 확인한 뒤 4단계의 `--apply --expect`로 저장하세요. Aurora Reader는 계속 읽기 전용입니다. Production은 변경 전에 다시 확인합니다. 같은 주소와 계정이라도 나머지 설정이 같고 이름과 읽기 전용 여부가 다르면 두 항목을 함께 보관할 수 있습니다. DB 권한 자체는 변경하지 않습니다.
+
+### 이미 0.2.0에서 옮긴 경우
+
+업데이트할 때는 새 소스에서 `./scripts/install-macos.sh --replace --with-rds-ca`를 실행하세요. 기존 앱을 종료한 뒤 진행하세요. `development`와 `testing`을 구분하므로 이전에 `testing`으로 기록된 항목은 직접 확인한 뒤 고칩니다. 다시 가져오거나 키체인에 손댈 필요가 없습니다.
+
+```sh
+"$AB" connections --json
+EDIT=(connections edit "Production Maintenance" --environment production --writable --redact)
+# 개발 환경 이름만 바꿀 때는 다음 줄을 대신 사용합니다.
+# EDIT=(connections edit "Development" --environment development --redact)
+"$AB" "${EDIT[@]}" --dry-run --json
+# 검토 후 동일한 항목의 새 fingerprint를 붙여 넣습니다.
+"$AB" "${EDIT[@]}" --apply --expect "검토한_64자리_fingerprint" --json
+```
+
 ## 5. 접속을 원할 때만
 
 IAM Identity Center를 쓴다면 사용자가 브라우저 인증을 완료합니다. 일반 AWS 프로필이면 첫 줄은 생략하세요. 두 번째 명령은 지정한 DB에 실제 연결하고 응답을 확인한 후 연결을 닫습니다. `live_verified: true`를 확인하세요. 이 단계에서 AWS CLI는 선택한 프로필에 구성된 인증 공급자를 실행할 수 있으므로 신뢰하는 프로필만 사용하세요.
@@ -125,6 +153,7 @@ aws sso login --profile "$PROFILE"
 
 | 상황 | 확인할 내용 |
 |---|---|
+| AWS JDBC 주소 오류 | [AWS MySQL 드라이버](https://github.com/awslabs/aws-mysql-jdbc)의 `jdbc:mysql:aws://`와 `useAwsIam=true`, `jdbc:aws-wrapper:mysql://`과 `wrapperPlugins=iam`을 인식합니다. `skipped`에서 미확정 변수, 포트, 주소 안의 줄바꿈이나 다중 호스트를 확인하세요. |
 | 클러스터가 0개로 보임 | `--aurora-mysql` 없이 한 번 미리보기만 하세요. 인스턴스 주소는 클러스터 필터에서 빠집니다. 실제 RDS 주소라면 `--only`와 `--iam-profile`로 선택합니다. |
 | SSH, SSM, localhost 또는 사내 별칭 | 터널을 자동 변환하지 않습니다. [실제 AWS 엔드포인트](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/UsingWithRDS.IAMDBAuth.Connecting.AWSCLI.html)에 회사 VPN 등으로 직접 도달할 수 있어야 합니다. 인증서 검증을 끄지 마세요. |
 | IAM 토큰 생성 실패 | AWS CLI v2 설치, 선택한 프로필과 SSO 만료 여부를 확인합니다. 키나 토큰을 앱에 입력하지 마세요. |
