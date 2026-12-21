@@ -26,6 +26,8 @@ mod markdown;
 #[cfg(feature = "startup-probe")]
 mod probe;
 mod root;
+mod startup;
+use startup::launch_target;
 mod row_export;
 mod sql_complete;
 mod sql_format;
@@ -51,6 +53,12 @@ use gpui::{
 
 /// Open the window and run until it closes.
 pub fn run() {
+    // The app holds an in-memory address book. A CLI import must not race a
+    // later desktop save. An OS lock is released even after an abrupt exit.
+    let _guard = dbui_app::profiles::lock_profile().unwrap_or_else(|reason| {
+        eprintln!("AmberBeak: {reason}");
+        std::process::exit(1)
+    });
     #[cfg(feature = "startup-probe")]
     let probe = std::env::var("AMBERBEAK_STARTUP_PROBE").as_deref() == Ok("1")
         && std::env::var_os(store::CONFIG_DIR_VAR).is_some_and(|p| !p.is_empty());
@@ -95,6 +103,10 @@ pub fn run() {
         }
     }
 
+    if let Err(problem) = launch_target(std::env::args().skip(1), &saved, &mut last_session) {
+        eprintln!("AmberBeak: {problem}");
+        std::process::exit(1);
+    }
     Application::new().run(move |cx: &mut App| {
         if activate {
             cx.activate(true);
@@ -118,7 +130,10 @@ pub fn run() {
             ..Default::default()
         };
 
-        let workspace = Workspace::from_configs(saved.clone());
+        // An address book imported from a different tool is not permission
+        // to automatically log in to its first (possibly production) server.
+        let mut workspace = Workspace::new();
+        workspace.remember(saved.clone());
         let load_error = load_error.clone();
         let runtime = runtime.clone();
         let theme_id = prefs.theme.clone();
@@ -154,6 +169,9 @@ pub fn run() {
                 view.apply_translucent(translucent, glass_opacity_pct, glass_blur);
                 view.load_saved_queries();
                 let reopen = view.restore_session(&last_session);
+                if last_session.is_empty() && !saved.is_empty() && !probe {
+                    view.connection_picker_open = true;
+                }
                 if let Some(message) = load_error {
                     view.report_startup_error(message);
                 }

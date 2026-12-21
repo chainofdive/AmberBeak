@@ -52,6 +52,10 @@ impl DbUi {
         {
             return None;
         }
+        if let Some(sheet) = &self.migration {
+            sheet.scan.as_ref()?;
+            return self.input_mut(InputTarget::ImportField(sheet.focused));
+        }
         if let Some(sheet) = &self.param_sheet {
             return self.input_mut(InputTarget::ParamField(sheet.focused));
         }
@@ -106,6 +110,7 @@ impl DbUi {
             && self.confirm.is_none()
             && self.schema_sheet.is_none()
             && self.param_sheet.is_none()
+            && self.migration.is_none()
             && self.editing_cell.is_none()
     }
 

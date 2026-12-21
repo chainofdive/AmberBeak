@@ -63,6 +63,7 @@ pub enum InputTarget {
     SheetField(usize),
     /// A `:name` value in the Parameters sheet.
     ParamField(usize),
+    ImportField(usize),
     /// The assistant panel's prompt.
     AssistantPrompt,
 }
@@ -112,6 +113,7 @@ impl DbUi {
                 .schema_sheet
                 .as_mut()
                 .and_then(|sheet| sheet.input_mut(index)),
+            InputTarget::ImportField(index) => self.migration.as_mut()?.inputs.get_mut(index),
             InputTarget::ParamField(index) => self
                 .param_sheet
                 .as_mut()
@@ -196,6 +198,11 @@ impl DbUi {
             // moves which of its fields is typed into.
             InputTarget::SheetField(index) => {
                 if let Some(sheet) = self.schema_sheet.as_mut() {
+                    sheet.focused = index;
+                }
+            }
+            InputTarget::ImportField(index) => {
+                if let Some(sheet) = self.migration.as_mut() {
                     sheet.focused = index;
                 }
             }
@@ -334,6 +341,7 @@ fn field_with_leading(
         InputTarget::FindReplacement => "find-replacement-scroll".into(),
         InputTarget::SheetField(index) => ("sheet-field-scroll", index).into(),
         InputTarget::ParamField(index) => ("param-field-scroll", index).into(),
+        InputTarget::ImportField(index) => ("import-field-scroll", index).into(),
     };
 
     if input.is_multiline() {

@@ -10,6 +10,7 @@ pub mod commands;
 pub mod dump;
 pub mod history;
 pub mod plan;
+pub mod profiles;
 pub mod runtime;
 pub mod saved;
 pub mod session;
@@ -30,7 +31,9 @@ pub use workspace::{ConnectionEntry, ConnectionStatus, Workspace};
 // `dbui-domain` and `dbui-driver` directly. The layer boundary is easier to
 // keep when there is exactly one crate to import from.
 pub use dbui_domain as domain;
-pub use dbui_driver::{DatabaseDriver, DriverError, RowBatch, RowDelete, RowInsert, RowUpdate};
+pub use dbui_driver::{
+    aws_path, DatabaseDriver, DriverError, RowBatch, RowDelete, RowInsert, RowUpdate,
+};
 
 /// Open a connection directly, without going through a [`DbRuntime`].
 ///

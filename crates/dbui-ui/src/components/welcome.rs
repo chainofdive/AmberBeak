@@ -96,7 +96,19 @@ impl DbUi {
                             .text_color(t.text_muted)
                             .child("Choose a database to connect"),
                     )
-                    .child(div().flex().flex_col().w_full().gap_2().children(choices)),
+                    .child(div().flex().flex_col().w_full().gap_2().children(choices))
+                    .child(
+                        div()
+                            .id("welcome-import")
+                            .mt_4()
+                            .py_1()
+                            .px_2()
+                            .text_color(t.accent)
+                            .cursor_pointer()
+                            .hover(|s| s.text_color(t.accent_hover))
+                            .child("Import connections…")
+                            .on_click(cx.listener(|this, _, _, cx| this.start_migration(cx))),
+                    ),
             )
     }
 }

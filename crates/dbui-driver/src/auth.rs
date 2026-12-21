@@ -21,7 +21,7 @@ fn auth_error(message: &'static str) -> DriverError {
     }
 }
 
-fn aws_path() -> Result<PathBuf> {
+pub fn aws_path() -> Result<PathBuf> {
     // Finder starts GUI apps without Homebrew in PATH. Never fall back to
     // searching the working directory (including Windows executable search).
     let name = if cfg!(windows) { "aws.exe" } else { "aws" };

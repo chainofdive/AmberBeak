@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4"><component name="DataSourceManagerImpl" format="xml" multifile-model="true">
+<data-source name="Shop Production" uuid="alpha"><driver-ref>mysql.8</driver-ref><jdbc-url>jdbc:mysql://shop.cluster-example00000.ap-northeast-2.rds.amazonaws.com:3306/shop?useSSL=true&amp;password=secret-never-store</jdbc-url></data-source>
+<data-source name="Shop Reader" uuid="beta"><driver-ref>mysql.8</driver-ref><jdbc-url>jdbc:aws-wrapper:mysql://shop.cluster-ro-example00000.ap-northeast-2.rds.amazonaws.com:3306/shop?wrapperPlugins=iam</jdbc-url></data-source>
+<data-source name="Local" uuid="gamma"><jdbc-url>jdbc:mysql://localhost:3306/dev</jdbc-url></data-source>
+</component></project>

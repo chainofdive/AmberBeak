@@ -6,6 +6,7 @@ CARGO_TARGET_DIR ?= target
 APP := build/AmberBeak.app
 RES := $(APP)/Contents/Resources
 BIN := $(APP)/Contents/MacOS/AmberBeak
+CLI := $(APP)/Contents/Helpers/amberbeak
 BUNDLE_ID := com.chainofdive.amberbeak
 SIGN_ID ?= -
 ICON ?= lagoon
@@ -19,7 +20,7 @@ run:
 	cargo run --locked -p amberbeak
 
 build:
-	cargo build --locked --release -p amberbeak
+	cargo build --locked --release -p amberbeak -p amberbeak-cli
 
 test:
 	cargo test --locked --workspace
@@ -35,10 +36,12 @@ icon:
 
 bundle: build
 	test "$$(uname -s)" = Darwin
-	mkdir -p "$(APP)/Contents/MacOS" "$(RES)"
+	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Helpers" "$(RES)"
 	sed 's/__VERSION__/$(VERSION)/g' packaging/Info.plist.in >"$(APP)/Contents/Info.plist"
 	install -m 755 "$(CARGO_TARGET_DIR)/release/amberbeak" "$(BIN)"
-	/usr/bin/strip -x "$(BIN)"
+	install -m 755 "$(CARGO_TARGET_DIR)/release/amberbeak-cli" "$(CLI)"
+	/usr/bin/strip -x "$(BIN)" "$(CLI)"
+	codesign --force --options runtime --identifier "$(BUNDLE_ID).cli" --sign "$(SIGN_ID)" "$(CLI)"
 ifeq ($(ICON),lagoon)
 	cp packaging/AmberBeak.icns "$(RES)/AmberBeak.icns"
 else
@@ -59,7 +62,9 @@ verify:
 	done
 	test -s "$(RES)/AmberBeak.icns"
 	test -s "$(RES)/LICENSE"
-	codesign --verify --strict --verbose=2 "$(APP)"
+	codesign --verify --strict --verbose=2 "$(CLI)"
+	codesign --verify --deep --strict --verbose=2 "$(APP)"
+	"$(CLI)" --version | grep -Fx 'amberbeak $(VERSION)'
 	test -x "$(BIN)"
 	test -s "$(RES)/ThirdPartyNotices.txt"
 	test -s "$(RES)/GeistMono-OFL.txt"

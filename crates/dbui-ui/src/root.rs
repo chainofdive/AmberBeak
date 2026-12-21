@@ -602,6 +602,7 @@ pub struct DbUi {
     pub(crate) er_diagram: Option<crate::components::er_diagram::ErDiagram>,
     /// Asking for a statement's `:name` values, before it runs.
     pub(crate) param_sheet: Option<crate::components::params_sheet::ParamSheet>,
+    pub(crate) migration: Option<crate::components::migration::Migration>,
     /// The value each `:name` was last given, to fill the sheet with next time.
     pub(crate) param_values: std::collections::HashMap<String, String>,
     /// Bumped each time a commit puts its "Committing…" line up, so the one
@@ -839,6 +840,7 @@ impl DbUi {
             script_stop: None,
             er_diagram: None,
             param_sheet: None,
+            migration: None,
             param_values: std::collections::HashMap::new(),
             commit_stamp: 0,
             grid_scroll: UniformListScrollHandle::new(),
@@ -5907,29 +5909,6 @@ impl DbUi {
         id
     }
 
-    /// Pull PostgreSQL / MySQL connections out of TablePlus's plist + keychain.
-    pub(crate) fn import_tableplus_connections(&mut self, cx: &mut Context<Self>) {
-        self.connection_picker_open = false;
-        let existing = self.workspace.configs();
-        match dbui_app::import_from_tableplus(&existing) {
-            Ok(report) => {
-                let summary = report.summary();
-                let added = report.imported.len();
-                for config in report.imported {
-                    self.add_connection(config, cx);
-                }
-                if added > 0 {
-                    self.persist_connections();
-                }
-                self.status = Status::info(summary);
-            }
-            Err(error) => {
-                self.status = Status::error(error.to_string());
-            }
-        }
-        cx.notify();
-    }
-
     pub(crate) fn edit_connection(&mut self, id: ConnectionId, cx: &mut Context<Self>) {
         self.connection_picker_open = false;
         if let Some(entry) = self.workspace.get(id) {
@@ -6259,6 +6238,7 @@ impl DbUi {
             || self.activity.is_some()
             || self.er_diagram.is_some()
             || self.param_sheet.is_some()
+            || self.migration.is_some()
             || self.close_guard.is_some()
             || self.context_menu.is_some()
             || self.modal.is_some()
@@ -6288,6 +6268,10 @@ impl DbUi {
         let shift = keystroke.modifiers.shift;
         let alt = keystroke.modifiers.alt;
 
+        if self.migration.is_some() {
+            self.handle_migration_key(keystroke, cx);
+            return;
+        }
         if self.palette.is_some() {
             self.handle_palette_key(keystroke, cx);
             return;
@@ -7306,6 +7290,7 @@ impl Render for DbUi {
         let activity = self.render_activity(cx);
         let er_diagram = self.render_er_diagram(cx);
         let param_sheet = self.render_param_sheet(cx);
+        let migration = self.render_migration(cx);
         let schema_sheet = self.render_schema_sheet(cx);
         let drag_ghost = self.render_drag_ghost();
         let input = self.native_input_layer(cx);
@@ -7612,6 +7597,7 @@ impl Render for DbUi {
             .children(activity)
             .children(schema_sheet)
             .children(production_guard)
+            .children(migration)
             // Over everything: it is the pointer's, and the pointer can be
             // anywhere.
             .children(drag_ghost)

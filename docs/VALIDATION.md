@@ -1,6 +1,12 @@
 # Desktop preview validation
 
-These measurements cover the desktop preview on one development Mac before the rename to AmberBeak. The commands below use the current package name. The supported file database is SQLite. See [build instructions](../README.md), [AWS setup](AWS.md) and [Desktop CI](https://github.com/chainofdive/AmberBeak/actions/workflows/desktop.yml).
+The performance measurements below cover the desktop preview on one development Mac before the rename to AmberBeak. The commands use the current package name. The supported file database is SQLite. See [build instructions](../README.md), [AWS setup](AWS.md) and [Desktop CI](https://github.com/chainofdive/AmberBeak/actions/workflows/desktop.yml).
+
+## Connection migration in 0.2.0
+
+The Mac installer was tested with an isolated home, including local signature verification, an upgrade backup, the linked setup CLI and the AWS global CA bundle. A synthetic JetBrains project covered separate local settings, Aurora writer and reader classification, an unrelated local source, IAM profile mapping, explicit selection, repeat imports and YAML restore. The native preview and CLI used disposable profiles. CLI tests cover changed settings and certificates, corrupt destinations, concurrent writers, reduced output, credential filtering and the MCP allowlist.
+
+On a disposable MySQL 8.0.46 server, the imported DataGrip connection passed a verified TLS ping and rejected a mismatched hostname. The 40 MySQL live driver tests passed in four consecutive runs after changing lock lookup to use Performance Schema thread IDs. These live tests used local MySQL accounts. AWS CLI token generation used an isolated dummy profile. Real DataGrip installations, browser SSO, Aurora IAM policy, network access and hardware other than the test Mac need separate verification.
 
 ## What was tested
 

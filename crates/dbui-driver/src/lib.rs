@@ -6,7 +6,7 @@
 //! asking.
 
 mod auth;
-pub use auth::sso_login;
+pub use auth::{aws_path, sso_login};
 mod conflict;
 mod error;
 mod mysql;

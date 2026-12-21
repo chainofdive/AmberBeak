@@ -569,6 +569,17 @@ impl DbUi {
                             this.open_new_connection(cx);
                         }))
                         .child("New Connection…"),
+                )
+                .child(
+                    div()
+                        .id("picker-import-connections")
+                        .px_3()
+                        .py_2()
+                        .cursor_pointer()
+                        .text_color(theme.text)
+                        .hover(|s| s.bg(theme.hover))
+                        .on_click(cx.listener(|this, _, _, cx| this.start_migration(cx)))
+                        .child("Import Connections…"),
                 ),
             metrics::scaled(4.),
         ))
@@ -644,6 +655,15 @@ impl DbUi {
                             this.close_settings_menu(cx);
                             this.open_new_connection(cx);
                         })),
+                    )
+                    .child(
+                        menu_row(
+                            "settings-import-connections",
+                            "Import Connections…",
+                            None,
+                            theme,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.start_migration(cx))),
                     )
                     .child(
                         menu_row("settings-refresh-catalog", "Refresh Catalog", None, theme)

@@ -1,0 +1,98 @@
+# AmberBeak setup CLI
+
+[Mac and DataGrip walkthrough](MAC-DATAGRIP.md) · [한국어 설치 및 이전 가이드](MAC-DATAGRIP.ko.md) · [AWS IAM](AWS.md)
+
+Use this tool for connection setup, review and handoff to the desktop. Use your existing database clients for terminal SQL. No background service is required.
+
+On macOS `scripts/install-macos.sh` installs `~/.local/bin/amberbeak`. Use the absolute path if this directory is outside your PATH. On other platforms run `cargo run --locked -p amberbeak-cli -- <command>` or build both `amberbeak` and `amberbeak-cli`. The unbundled desktop binary is named `amberbeak` and the setup tool is `amberbeak-cli`. Keep them together to use `open`.
+
+## A local practice run
+
+From a checkout on macOS, this previews the two sample Aurora entries without contacting AWS or writing your profile.
+
+```sh
+AB="$HOME/.local/bin/amberbeak"
+FIXTURE=crates/amberbeak-cli/tests/fixtures
+"$AB" import datagrip --from "$FIXTURE" --aurora-mysql \
+  --iam-profile example --ca "$FIXTURE/test-ca.pem" --redact --dry-run --json
+```
+
+The sample CA is a public test certificate. **Never use it for a real database.** The example hosts are placeholders. For real connections follow the [Mac guide](MAC-DATAGRIP.md).
+
+## Sources
+
+| Command | Input and limits |
+|---|---|
+| `sources datagrip [--root DIR]` | Locates files by name in the current project, standard JetBrains DataGrip locations and `~/DataGripProjects`. A root limits the search to that folder and its immediate projects. |
+| `import datagrip --from PATH` | Project directory, `.idea`, global options or an uncompressed UTF-8 XML file. Defaults to the current directory. Standard `dataSources.xml` pairs with the sibling `dataSources.local.xml` by UUID. |
+| `import tableplus [--from FILE]` | `Connections.plist`, including supported SSH settings on Unix. Standard macOS locations can be detected. Only the desktop offers optional Keychain password copying from its detected source. |
+| `import dbeaver --from PATH` | `data-sources.json` or a workspace with a default project. Encrypted credential files are excluded. |
+| `import sequel-ace --from FILE` | Favorites property list. Direct TCP and supported SSH settings. Unix sockets are skipped. |
+| `import url [--from FILE]` | One PostgreSQL or MySQL URL from a private file or piped stdin. Avoid pasting secrets on the command line. Password components are discarded. |
+
+[JetBrains project settings](https://www.jetbrains.com/help/datagrip/managing-data-sources.html) and [DBeaver settings](https://dbeaver.com/docs/dbeaver/Data-Sources-Json-Reference/) vary by version. The importer reads an allowlist of settings. Review each result. JDBC support covers common single-host PostgreSQL and MySQL URLs including the AWS wrapper. Multi-host failover, custom routing, client certificates, DataGrip SSH tunnels, SSM and unsupported authentication providers need manual review. Source scripts and JDBC startup statements are never executed. External imports start read-only.
+
+## Review and apply
+
+Both `import` and `init` preview by default. `--dry-run` makes this explicit. `--json` emits structured output. Use `--redact` to omit host, port, database, user, group and AWS profile fields from import reports. Labels containing the full host are masked. Other display names, roles and regions are visible. Keep all reports local if sensitive.
+
+- `--only NAME` selects an exact, unambiguous source name. Repeat for several entries. Source names are untrusted data.
+- `--aurora-mysql` limits input to MySQL cluster-style endpoints and requires IAM. Writer, reader and custom roles are inferred from hostnames. Use `--iam-profile PROFILE` with `--only` for individual RDS instance endpoints.
+- `--iam-profile` overrides authentication for every selected row. `--region` overrides the inferred DB region and must match the endpoint. `--user` overrides the database login. `--ca` validates a local PEM file and requires TLS identity verification.
+- `--group`, `--environment local|development|staging|production` and `--read-only` apply to the selected rows. Check production labels explicitly. Database permissions remain essential.
+- Check `filtered` and `skipped` separately. Unsupported inputs are excluded. Any `blocked` or `conflict` row prevents saving the selected batch. Matching routes and settings are considered `existing` even if the display name differs.
+- Quit the desktop, then repeat the selected command with `--apply --expect FINGERPRINT` in place of `--dry-run`. A changed plan, trust file or destination invalidates the review. The CLI acquires the desktop profile lock and appends new entries with a single atomic replacement. It preserves existing entries and keychain items. Reapplying unchanged settings adds zero connections.
+- An exit code of 0 indicates success, 1 a failed operation or review and 2 an argument error. Invalid input or unreadable settings leave the address book unchanged. Preview, offline checks and export can run while the app is open. They read the last saved settings.
+
+## Backups and project files
+
+```sh
+amberbeak connections list --json
+amberbeak export --only "Shop Reader" -o "$HOME/amberbeak-backup.yaml"
+amberbeak restore --from "$HOME/amberbeak-backup.yaml" --dry-run
+amberbeak init --file .amberbeak.yaml --dry-run
+```
+
+`backup` is an alias for `export`. `restore` uses the same preview and append rules as `init`. Backups contain private, unencrypted connection metadata, possibly including local file paths, with no passwords, AWS tokens, key material, query history or window state. Re-select CA and SSH files when paths change. Use a private directory and a new filename. Keep real exports out of version control.
+
+The default project file is `.amberbeak.yaml`. It is only read by an explicit command. A version 1 example follows.
+
+```yaml
+version: 1
+project: Shop
+connections:
+  - name: Shop Reader
+    driver: mysql
+    host: ${SHOP_HOST}
+    database: shop
+    username: ${SHOP_USER}
+    environment: production
+    read_only: true
+    auth:
+      type: aws-iam
+      profile: ${SHOP_PROFILE}
+```
+
+Supported drivers are `mysql`, `postgres` and `sqlite`. SQLite uses `database` for its local file path. Only a whole-field variable ending in the matching `_HOST`, `_USER`, `_DATABASE`, `_PROFILE` or `_REGION` suffix is resolved. Never put secrets in these variables. Unknown fields and inline password keys are rejected. No includes, shell evaluation, dotenv loading or executable hooks are supported. Paths and project files should come from a trusted source.
+
+## Diagnostics and handoff
+
+| Command | What it does |
+|---|---|
+| `doctor NAME [--json]` | Offline settings, prerequisites and files. A successful result alone does not establish access. |
+| `doctor NAME --connect [--no-keychain]` | Attempts a read-only connection and ping, then closes it. Uses the relevant credential provider. The optional flag skips AmberBeak password lookups. IAM still uses the AWS CLI. |
+| `aws discover --profile TEAM [--region REGION]` | Contacts AWS to list supported RDS endpoints and reported IAM status. Needs the relevant DescribeDBClusters and DescribeDBInstances permissions. Partial results include issues. Nothing is saved. |
+| `open NAME [--table TABLE --schema SCHEMA]` | Starts the desktop, connects the selected profile and optionally opens a table. Quit other copies first. A successful launch only confirms process creation. |
+
+## Optional local MCP server
+
+Start the installed executable as a child process using [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). A host can use this command and argument list. Substitute your absolute paths. This example does not change any agent configuration.
+
+```json
+{
+  "command": "/Users/yourname/.local/bin/amberbeak",
+  "args": ["mcp", "--datagrip", "/path/to/project", "--iam-profile", "team-sso"]
+}
+```
+
+With just `["mcp"]` the server exposes `connections_list` and `connection_doctor`. The fixed `--datagrip` path enables `datagrip_preview`. Tools cannot supply other paths, save changes, read passwords, sign into AWS, contact a database, open the app or execute SQL. MCP exposes display names and selected metadata to the host. Keep private material out of display names and treat them as data. Only connect a trusted host. There is no listening network port or automatic startup.

@@ -1,0 +1,442 @@
+//! Exercise the shipped process against disposable profiles. No live credentials.
+use serde_json::{json, Value};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
+use tempfile::{tempdir, TempDir};
+
+struct Sandbox(TempDir);
+impl Sandbox {
+    fn new() -> Self {
+        Self(tempdir().unwrap())
+    }
+    fn dir(&self) -> &Path {
+        self.0.path()
+    }
+    fn json_file(&self) -> PathBuf {
+        self.dir().join("profile/connections.json")
+    }
+    fn command(&self) -> Command {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_amberbeak-cli"));
+        c.current_dir(self.dir())
+            .env("AMBERBEAK_CONFIG_DIR", self.dir().join("profile"))
+            .env("DUCKDB_DESKTOP_CONFIG_DIR", self.dir().join("old"))
+            .env("HOME", self.dir())
+            .env("USERPROFILE", self.dir())
+            .env("AWS_EC2_METADATA_DISABLED", "true");
+        c
+    }
+    fn fixtures(&self) {
+        let dir = self.dir().join(".idea");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("dataSources.xml"),
+            include_str!("fixtures/dataSources.xml"),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("dataSources.local.xml"),
+            include_str!("fixtures/dataSources.local.xml"),
+        )
+        .unwrap();
+        fs::write(
+            self.dir().join("test-ca.pem"),
+            include_bytes!("fixtures/test-ca.pem"),
+        )
+        .unwrap();
+    }
+    fn run(&self, args: &[&str], ok: bool) -> Value {
+        let result = self.command().args(args).arg("--json").output().unwrap();
+        let out = String::from_utf8(result.stdout).unwrap();
+        let err = String::from_utf8(result.stderr).unwrap();
+        assert_eq!(result.status.success(), ok, "{args:?} {out} {err}");
+        assert!(!out.contains("secret-never-store") && !err.contains("secret-never-store"));
+        serde_json::from_str(&out).unwrap()
+    }
+}
+
+const IAM: &[&str] = &[
+    "import",
+    "datagrip",
+    "--from",
+    ".",
+    "--aurora-mysql",
+    "--iam-profile",
+    "dev-SSO",
+    "--ca",
+    "test-ca.pem",
+];
+
+#[test]
+fn datagrip_discovery_stays_in_scope_without_parsing_files() {
+    let s = Sandbox::new();
+    s.fixtures();
+    for folder in ["another project/.idea", "unrelated/nested/.idea"] {
+        let path = s.dir().join(folder);
+        fs::create_dir_all(&path).unwrap();
+        fs::write(path.join("dataSources.xml"), "secret-never-store").unwrap();
+    }
+    let report = s.run(&["sources", "datagrip", "--root", "."], true);
+    let sources = report["sources"].as_array().unwrap();
+    assert_eq!(sources.len(), 2);
+    assert_eq!(sources.iter().filter(|v| v["has_local"] == true).count(), 1);
+    assert!(!report.to_string().contains("nested"));
+    assert!(!s.dir().join("profile").exists());
+}
+
+#[test]
+fn datagrip_aurora_mysql_iam_round_trip() {
+    let s = Sandbox::new();
+    s.fixtures();
+    let preview = s.run(IAM, true);
+    assert!(preview["dry_run"].as_bool().unwrap());
+    assert_eq!(preview["new"], 2);
+    assert_eq!(preview["filtered"], 1);
+    assert!(!s.dir().join("profile").exists());
+    assert_eq!(preview["connections"][0]["user"], "app_ops");
+    assert_eq!(preview["connections"][1]["user"], "reader");
+    assert_eq!(preview["connections"][1]["endpoint"], "reader");
+    assert_eq!(preview["connections"][0]["endpoint"], "writer");
+    let hash = preview["fingerprint"].as_str().unwrap();
+    let applied = s.run(&[IAM, &["--apply", "--expect", hash]].concat(), true);
+    assert_eq!(applied["added"], 2);
+    let input = fs::read_to_string(s.json_file()).unwrap();
+    assert!(
+        !input.contains("password")
+            && !input.contains("secret-never-store")
+            && !input.contains("jdbc:")
+    );
+    let saved: Vec<Value> = serde_json::from_str(&input).unwrap();
+    for row in &saved {
+        assert_eq!(
+            row["iam"],
+            json!({"profile":"dev-SSO","region":"ap-northeast-2"})
+        );
+        assert_eq!(row["tls"], "verifyidentity");
+        assert_eq!(row["read_only"], true);
+        assert_eq!(row["driver"], "mysql");
+        assert_eq!(row["port"], 3306);
+        assert!(row["id"].as_u64().unwrap() > 0);
+    }
+    assert_eq!(saved[0]["environment"], "production");
+    let repeated = s.run(&[IAM, &["--apply"]].concat(), true);
+    assert_eq!(repeated["added"], 0);
+    assert_eq!(repeated["existing"], 2);
+    assert_eq!(input, fs::read_to_string(s.json_file()).unwrap());
+    assert_eq!(
+        s.run(&["connections", "list"], true)["connections"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    s.run(&["export", "-o", "connections.yaml"], true);
+    s.run(&["export", "-o", "connections.yaml"], false);
+    let copy = fs::read_to_string(s.dir().join("connections.yaml")).unwrap();
+    assert!(
+        !copy.contains("password")
+            && !copy.contains("secret-never-store")
+            && !copy.contains("id: ")
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(s.dir().join("connections.yaml"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o077,
+            0
+        );
+    }
+    let other = Sandbox::new();
+    fs::write(other.dir().join(".amberbeak.yaml"), copy).unwrap();
+    assert_eq!(other.run(&["init", "--apply"], true)["added"], 2);
+    assert_eq!(
+        other.run(&["connections", "list"], true),
+        s.run(&["connections", "list"], true)
+    );
+}
+
+#[test]
+fn stale_preview_lock_and_corruption_never_overwrite_a_profile() {
+    let s = Sandbox::new();
+    s.fixtures();
+    let preview = s.run(IAM, true);
+    let hash = preview["fingerprint"].as_str().unwrap();
+    let local = s.dir().join(".idea/dataSources.local.xml");
+    fs::write(
+        &local,
+        fs::read_to_string(&local)
+            .unwrap()
+            .replace("app_ops", "other_user"),
+    )
+    .unwrap();
+    s.run(&[IAM, &["--apply", "--expect", hash]].concat(), false);
+    assert!(!s.json_file().exists());
+    let dir = s.json_file().parent().unwrap().to_owned();
+    fs::create_dir(&dir).unwrap();
+    let lock = fs::File::create(dir.join(".connections.lock")).unwrap();
+    lock.try_lock().unwrap();
+    s.run(IAM, true);
+    s.run(&[IAM, &["--apply"]].concat(), false);
+    assert!(!s.json_file().exists());
+    drop(lock);
+    fs::write(s.json_file(), "invalid!").unwrap();
+    s.run(&[IAM, &["--apply"]].concat(), false);
+    assert_eq!(fs::read_to_string(s.json_file()).unwrap(), "invalid!");
+}
+
+#[test]
+fn same_route_different_iam_profile_cannot_be_silently_replaced() {
+    let s = Sandbox::new();
+    s.fixtures();
+    s.run(&[IAM, &["--only", "Shop Reader", "--apply"]].concat(), true);
+    let original = fs::read_to_string(s.json_file()).unwrap();
+    let mut changed = IAM.to_vec();
+    changed[6] = "different";
+    changed.push("--apply");
+    let response = s.run(&changed, false);
+    assert_eq!(response["connections"][1]["state"], "conflict");
+    assert_eq!(response["added"], 0);
+    assert_eq!(fs::read_to_string(s.json_file()).unwrap(), original);
+    let mut prev: Value = serde_json::from_str(&original).unwrap();
+    prev[0]["future_feature"] = json!(42);
+    prev[0]["id"] = json!(9);
+    fs::write(s.json_file(), serde_json::to_string(&prev).unwrap()).unwrap();
+    assert_eq!(s.run(&[IAM, &["--apply"]].concat(), true)["added"], 1);
+    let after: Value = serde_json::from_str(&fs::read_to_string(s.json_file()).unwrap()).unwrap();
+    assert_eq!(after[0], prev[0]);
+    assert!(after[1]["id"].as_u64().unwrap() > 9);
+}
+
+#[test]
+fn require_iam_user_valid_ca_and_matching_region() {
+    let s = Sandbox::new();
+    s.fixtures();
+    fs::remove_file(s.dir().join(".idea/dataSources.local.xml")).unwrap();
+    let result = s.run(&[IAM, &["--apply"]].concat(), false);
+    assert_eq!(result["added"], 0);
+    assert_eq!(result["connections"][0]["state"], "blocked");
+    s.run(
+        &[
+            IAM,
+            &["--user", "databaseuser", "--region", "us-west-2", "--apply"],
+        ]
+        .concat(),
+        false,
+    );
+    s.run(
+        &[
+            "import",
+            "datagrip",
+            "--aurora-mysql",
+            "--user",
+            "alice",
+            "--ca",
+            "test-ca.pem",
+            "--apply",
+        ],
+        false,
+    );
+    s.run(
+        &[IAM, &["--only", "No such connection", "--apply"]].concat(),
+        false,
+    );
+    fs::write(s.dir().join("test-ca.pem"), "not a certificate").unwrap();
+    s.run(
+        &[IAM, &["--user", "databaseuser", "--apply"]].concat(),
+        false,
+    );
+    assert!(!s.json_file().exists());
+}
+
+#[test]
+fn project_fields_no_commands_no_secrets() {
+    let s = Sandbox::new();
+    let file = s.dir().join(".amberbeak.yaml");
+    let yaml="version: 1\nproject: Shop\nconnections:\n  - name: Local\n    driver: mysql\n    host: ${SHOP_HOST}\n    user: app\n    environment: development\n";
+    for extra in [
+        "    password: secret-never-store",
+        "    run: secret-never-store",
+        "    host: other",
+    ] {
+        fs::write(&file, format!("{yaml}{extra}\n")).unwrap();
+        s.run(&["init", "--apply"], false);
+    }
+    fs::write(&file, yaml).unwrap();
+    let output = s
+        .command()
+        .env("SHOP_HOST", "127.0.0.1")
+        .args(["init", "--apply", "--json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let row = &s.run(&["connections", "list"], true)["connections"][0];
+    assert_eq!(row["host"], "127.0.0.1");
+    assert_eq!(row["group"], "Shop");
+    assert_eq!(row["environment"], "testing");
+    assert_eq!(s.run(&["doctor", "Local"], true)["live_verified"], false);
+}
+
+#[test]
+fn url_secret_is_not_in_logs_or_storage() {
+    let s = Sandbox::new();
+    let mut child = s
+        .command()
+        .args(["import", "url", "--apply", "--json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(child.stdin.take().unwrap(),"postgresql://dev:secret-never-store@localhost:5555/shop?password=secret-never-store&sslmode=verify-full").unwrap();
+    let result = child.wait_with_output().unwrap();
+    assert!(result.status.success());
+    for text in [
+        result.stdout,
+        result.stderr,
+        fs::read(s.json_file()).unwrap(),
+    ] {
+        assert!(!String::from_utf8(text)
+            .unwrap()
+            .contains("secret-never-store"));
+    }
+    s.run(
+        &["import", "url", "mysql://user:secret-never-store@host"],
+        false,
+    );
+}
+
+#[test]
+fn mcp_is_stdio_metadata_only_and_rejects_arbitrary_input() {
+    let s = Sandbox::new();
+    s.fixtures();
+    let mut child = s
+        .command()
+        .args(["mcp", "--datagrip", ".", "--iam-profile", "demo"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut pipe = child.stdin.take().unwrap();
+    for message in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}),
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"datagrip_preview"}}),
+        json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"datagrip_preview","arguments":{"path":"untrusted"}}}),
+        json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"run_query","arguments":{"sql":"SELECT 1"}}}),
+        json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"apply"}}),
+    ] {
+        writeln!(pipe, "{message}").unwrap();
+    }
+    drop(pipe);
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        !text.contains("secret-never-store")
+            && !text.contains("rds.amazonaws.com")
+            && !text.contains("app_ops")
+    );
+    let lines = text
+        .lines()
+        .map(|s| serde_json::from_str::<Value>(s).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(lines.len(), 6);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        lines[2]["result"]["structuredContent"]["connections"][0]["name"],
+        "Shop Production"
+    );
+    for item in &lines[3..] {
+        assert_eq!(item["result"]["isError"], true);
+    }
+    assert!(!s.dir().join("profile").exists());
+}
+
+#[test]
+fn reduced_agent_report_omits_route_fields_and_keeps_the_same_review() {
+    let s = Sandbox::new();
+    s.fixtures();
+    let full = s.run(IAM, true);
+    let reduced = s.run(&[IAM, &["--redact"]].concat(), true);
+    assert_eq!(full["fingerprint"], reduced["fingerprint"]);
+    for field in ["host", "port", "user", "database", "profile", "group"] {
+        assert!(reduced["connections"][0].get(field).is_none());
+    }
+    assert_eq!(reduced["connections"][0]["name"], "Shop Production");
+    assert_eq!(reduced["connections"][1]["endpoint"], "reader");
+    assert!(!reduced.to_string().contains("amazonaws.com"));
+    let file = s.dir().join(".idea/dataSources.xml");
+    fs::write(
+        &file,
+        fs::read_to_string(&file).unwrap().replace(
+            "Shop Production",
+            "app_ops@shop.cluster-example00000.ap-northeast-2.rds.amazonaws.com",
+        ),
+    )
+    .unwrap();
+    let hidden = s.run(&[IAM, &["--redact"]].concat(), true);
+    assert_eq!(hidden["connections"][0]["name"], "[endpoint hidden]");
+}
+
+#[test]
+fn sensitive_labels_are_hidden_even_for_rejected_rows() {
+    let s = Sandbox::new();
+    s.fixtures();
+    let file = s.dir().join(".idea/dataSources.xml");
+    let xml = fs::read_to_string(&file)
+        .unwrap()
+        .replace(
+            "Shop Production",
+            "jdbc:mysql://ops:secret-never-store@db/shop",
+        )
+        .replace("Shop Reader", "password=secret-never-store");
+    fs::write(file, xml).unwrap();
+    let response = s.run(&[IAM, &["--apply"]].concat(), false);
+    assert_eq!(response["added"], 0);
+    assert!(response["connections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|v| v["name"] == "[redacted]" && v["state"] == "blocked"));
+    assert!(!s.json_file().exists());
+}
+
+#[test]
+fn modified_ca_and_colliding_backups_require_new_review() {
+    let s = Sandbox::new();
+    s.fixtures();
+    let preview = s.run(IAM, true);
+    let ca = s.dir().join("test-ca.pem");
+    let mut bundle = fs::read(&ca).unwrap();
+    bundle.extend_from_within(..);
+    fs::write(&ca, &bundle).unwrap();
+    let hash = preview["fingerprint"].as_str().unwrap();
+    s.run(&[IAM, &["--apply", "--expect", hash]].concat(), false);
+    assert!(!s.json_file().exists());
+    s.run(&[IAM, &["--apply"]].concat(), true);
+    s.run(&["export", "-o", "test-ca.pem"], false);
+    assert_eq!(fs::read(ca).unwrap(), bundle);
+}
+
+#[test]
+fn append_preserves_fields_from_newer_clients() {
+    let s = Sandbox::new();
+    s.fixtures();
+    s.run(&[IAM, &["--only", "Shop Reader", "--apply"]].concat(), true);
+    let mut before: Value = serde_json::from_slice(&fs::read(s.json_file()).unwrap()).unwrap();
+    before[0]["new_option"] = json!({"color":"blue"});
+    fs::write(s.json_file(), serde_json::to_vec(&before).unwrap()).unwrap();
+    s.run(&[IAM, &["--apply"]].concat(), true);
+    let after: Value = serde_json::from_slice(&fs::read(s.json_file()).unwrap()).unwrap();
+    assert_eq!(before[0], after[0]);
+    assert_ne!(before[0]["id"], after[1]["id"]);
+}

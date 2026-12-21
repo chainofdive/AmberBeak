@@ -51,3 +51,31 @@ docker compose exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 \
 docker compose exec -T -e MYSQL_PWD=dbui mysql mysql -uroot \
     -e "CREATE USER 'rotated'@'%' IDENTIFIED BY 'localhost:$AMBERBEAK_TLS_MYSQL/?Action=connect&X-Amz-Signature=example';"
 cargo test --locked -p dbui-driver --lib local_tls_ -- --ignored --nocapture
+
+# A TLS-only test account on the disposable MySQL server. The command must
+# use its own profile and must never consult a developer's desktop keychain.
+docker compose exec -T -e MYSQL_PWD=dbui mysql mysql -uroot <<'SQL'
+CREATE USER 'ab_probe'@'%' REQUIRE SSL;
+GRANT SELECT ON dbui_test.* TO 'ab_probe'@'%';
+SQL
+export AMBERBEAK_CONFIG_DIR="$work/profile"
+mkdir -p "$work/project/.idea"
+cat >"$work/project/.idea/dataSources.xml" <<XML
+<project><component name="DataSourceManagerImpl">
+  <data-source name="TLS" uuid="1"><jdbc-url>jdbc:mysql://localhost:$AMBERBEAK_TLS_MYSQL/dbui_test?sslMode=VERIFY_IDENTITY</jdbc-url></data-source>
+  <data-source name="Invalid SAN" uuid="2"><jdbc-url>jdbc:mysql://127.0.0.1:$AMBERBEAK_TLS_MYSQL/dbui_test?user=ab_probe</jdbc-url></data-source>
+</component></project>
+XML
+cat >"$work/project/.idea/dataSources.local.xml" <<'XML'
+<project><component name="dataSourceStorageLocal"><data-source uuid="1"><user-name>ab_probe</user-name></data-source></component></project>
+XML
+amberbeak_test_cli() {
+    cargo run --quiet --locked -p amberbeak-cli -- "$@" --json
+}
+amberbeak_test_cli import datagrip --from "$work/project" --ca "$work/ca.crt" --apply
+amberbeak_test_cli doctor TLS --connect --no-keychain | grep -F '"live_verified":true'
+if amberbeak_test_cli doctor 'Invalid SAN' --connect --no-keychain >"$work/failure.json"; then
+    echo "Accepted a hostname outside the certificate SAN" >&2
+    exit 1
+fi
+grep -F 'TLS verification failed' "$work/failure.json"

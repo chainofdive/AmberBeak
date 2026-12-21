@@ -12,6 +12,7 @@
 //! skipped, because the only thing left to import is a direct dial to a host
 //! that was never meant to be reachable directly.
 
+use crate::profiles::{same_route, Candidate, Scan};
 use dbui_domain::{ConnectionConfig, ConnectionId, Driver, Environment, SshConfig, TlsMode};
 use keyring::Entry;
 use plist::Value as PlistValue;
@@ -113,7 +114,7 @@ pub fn find_connections_plist() -> Option<PathBuf> {
 
 /// Import PostgreSQL / MySQL connections from TablePlus.
 ///
-/// `existing` is used to skip duplicates (same driver, host, port, user, database).
+/// Existing routes, including any SSH bastion, are skipped.
 pub fn import_from_tableplus(
     existing: &[ConnectionConfig],
 ) -> Result<ImportReport, TablePlusError> {
@@ -125,9 +126,61 @@ pub fn import_from_plist(
     path: &Path,
     existing: &[ConnectionConfig],
 ) -> Result<ImportReport, TablePlusError> {
-    let root = PlistValue::from_file(path).map_err(|error| TablePlusError::Read {
-        path: path.to_path_buf(),
-        message: error.to_string(),
+    let scan = read_metadata(path)?;
+    let mut report = ImportReport::default();
+    for reason in scan.skipped {
+        if reason == NO_BASTION {
+            report.skipped_ssh += 1;
+        } else {
+            report.skipped_unsupported += 1;
+        }
+    }
+    for entry in scan.candidates {
+        let mut config = entry.config;
+        if existing
+            .iter()
+            .chain(report.imported.iter())
+            .any(|c| same_route(&config, c))
+        {
+            report.skipped_existing += 1;
+            continue;
+        }
+        config.id = ConnectionId::next();
+        if let Some(id) = entry.tableplus_id {
+            fill_passwords(&mut config, &id);
+        }
+        if config.password.is_empty() {
+            report.missing_password += 1;
+        }
+        report.imported.push(config);
+    }
+    Ok(report)
+}
+
+const NO_BASTION: &str = "Missing SSH server. No direct fallback.";
+pub(crate) fn fill_passwords(c: &mut ConnectionConfig, id: &str) {
+    if c.iam.is_none() {
+        c.password = load_tableplus_password(id, "database").unwrap_or_default();
+    }
+    if c.uses_ssh() {
+        c.ssh.password = load_tableplus_password(id, "server").unwrap_or_default();
+    }
+}
+
+pub(crate) fn preview(path: &Path) -> crate::profiles::Result<Scan> {
+    read_metadata(path).map_err(|_| "Cannot read TablePlus Connections.plist.")
+}
+
+fn read_metadata(path: &Path) -> Result<Scan, TablePlusError> {
+    let bytes = crate::profiles::read_file(path).map_err(|reason| TablePlusError::Read {
+        path: path.to_owned(),
+        message: reason.into(),
+    })?;
+    let root = PlistValue::from_reader(std::io::Cursor::new(bytes)).map_err(|_| {
+        TablePlusError::Parse {
+            path: path.to_owned(),
+            message: "Invalid property list".into(),
+        }
     })?;
 
     let array = root.as_array().ok_or_else(|| TablePlusError::Parse {
@@ -135,7 +188,7 @@ pub fn import_from_plist(
         message: "expected an array of connections".into(),
     })?;
 
-    let mut report = ImportReport::default();
+    let mut scan = Scan::default();
 
     for item in array {
         let Some(dict) = item.as_dictionary() else {
@@ -145,10 +198,10 @@ pub fn import_from_plist(
         let tp_id = plist_string(dict.get("ID")).unwrap_or_default();
 
         let ssh = if plist_bool(dict.get("isOverSSH")).unwrap_or(false) {
-            match ssh_config(dict, &tp_id) {
+            match ssh_config(dict) {
                 Some(ssh) => ssh,
                 None => {
-                    report.skipped_ssh += 1;
+                    scan.skipped.push(NO_BASTION);
                     continue;
                 }
             }
@@ -158,13 +211,13 @@ pub fn import_from_plist(
 
         let driver_label = plist_string(dict.get("Driver")).unwrap_or_default();
         let Some(driver) = map_driver(&driver_label) else {
-            report.skipped_unsupported += 1;
+            scan.skipped.push("Unsupported TablePlus driver or host.");
             continue;
         };
 
         let host = plist_string(dict.get("DatabaseHost")).unwrap_or_default();
         if host.trim().is_empty() {
-            report.skipped_unsupported += 1;
+            scan.skipped.push("Unsupported TablePlus driver or host.");
             continue;
         }
 
@@ -173,18 +226,6 @@ pub fn import_from_plist(
         let database = plist_string(dict.get("DatabaseName")).unwrap_or_default();
         let tls = map_tls(plist_int(dict.get("tLSMode")));
 
-        if already_have(existing, driver, &host, port, &username, &database)
-            || already_have(&report.imported, driver, &host, port, &username, &database)
-        {
-            report.skipped_existing += 1;
-            continue;
-        }
-
-        let password = load_tableplus_password(&tp_id, "database").unwrap_or_default();
-        if password.is_empty() {
-            report.missing_password += 1;
-        }
-
         let name = connection_name(
             &plist_string(dict.get("ConnectionName")).unwrap_or_default(),
             &database,
@@ -192,22 +233,19 @@ pub fn import_from_plist(
             driver,
         );
 
-        report.imported.push(ConnectionConfig {
-            id: ConnectionId::next(),
+        let mut entry = Candidate::new(ConnectionConfig {
+            id: ConnectionId(0),
             name,
             driver,
             host,
             port,
             username,
-            password,
+            password: String::new(),
             database,
             tls,
             iam: None,
             ca_path: String::new(),
-            // An import brings whole servers over at once, production ones
-            // among them. They arrive writable, the same as a hand-typed
-            // connection -- the flag is the user's to set, not ours to guess.
-            read_only: false,
+            read_only: true,
             query_timeout_secs: 0,
             ssh,
             group: String::new(),
@@ -216,9 +254,11 @@ pub fn import_from_plist(
                     .or_else(|| plist_string(dict.get("Environment"))),
             ),
         });
+        entry.tableplus_id = (!tp_id.is_empty()).then_some(tp_id);
+        scan.candidates.push(entry);
     }
 
-    Ok(report)
+    Ok(scan)
 }
 
 fn map_driver(label: &str) -> Option<Driver> {
@@ -284,26 +324,9 @@ fn connection_name(raw: &str, database: &str, host: &str, driver: Driver) -> Str
     format!("Imported {}", driver.label())
 }
 
-fn already_have(
-    configs: &[ConnectionConfig],
-    driver: Driver,
-    host: &str,
-    port: u16,
-    username: &str,
-    database: &str,
-) -> bool {
-    configs.iter().any(|c| {
-        c.driver == driver
-            && c.host.eq_ignore_ascii_case(host)
-            && c.port == port
-            && c.username == username
-            && c.database == database
-    })
-}
-
 /// The tunnel TablePlus used for a connection, or `None` when the file does
 /// not say which server it goes through.
-fn ssh_config(dict: &plist::Dictionary, tp_id: &str) -> Option<SshConfig> {
+fn ssh_config(dict: &plist::Dictionary) -> Option<SshConfig> {
     let host = plist_string(dict.get("ServerAddress")).unwrap_or_default();
     if host.trim().is_empty() {
         return None;
@@ -329,7 +352,7 @@ fn ssh_config(dict: &plist::Dictionary, tp_id: &str) -> Option<SshConfig> {
             .trim()
             .to_string(),
         key_path,
-        password: load_tableplus_password(tp_id, "server").unwrap_or_default(),
+        password: String::new(),
     })
 }
 
@@ -348,7 +371,7 @@ fn load_tableplus_password(connection_id: &str, kind: &str) -> Option<String> {
     }
 }
 
-fn plist_string(value: Option<&PlistValue>) -> Option<String> {
+pub(crate) fn plist_string(value: Option<&PlistValue>) -> Option<String> {
     match value? {
         PlistValue::String(s) => Some(s.clone()),
         PlistValue::Integer(i) => i
@@ -359,7 +382,7 @@ fn plist_string(value: Option<&PlistValue>) -> Option<String> {
     }
 }
 
-fn plist_int(value: Option<&PlistValue>) -> Option<i64> {
+pub(crate) fn plist_int(value: Option<&PlistValue>) -> Option<i64> {
     match value? {
         PlistValue::Integer(i) => i.as_signed(),
         PlistValue::String(s) => s.trim().parse().ok(),
@@ -367,7 +390,7 @@ fn plist_int(value: Option<&PlistValue>) -> Option<i64> {
     }
 }
 
-fn plist_bool(value: Option<&PlistValue>) -> Option<bool> {
+pub(crate) fn plist_bool(value: Option<&PlistValue>) -> Option<bool> {
     match value? {
         PlistValue::Boolean(b) => Some(*b),
         PlistValue::Integer(i) => i.as_signed().map(|n| n != 0),

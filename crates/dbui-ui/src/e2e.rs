@@ -119,6 +119,35 @@ fn clear_field() -> String {
 }
 
 #[gpui::test]
+fn datagrip_preview_is_modal_and_never_connects_on_enter(cx: &mut TestAppContext) {
+    let _lock = layout_lock();
+    let (view, cx) = open(cx);
+    let fixture =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../amberbeak-cli/tests/fixtures");
+    view.update(cx, |view, cx| view.start_migration(cx));
+    draw_at_every_size(&view, cx);
+    view.update(cx, |view, cx| {
+        view.preview_file(dbui_app::profiles::Source::DataGrip, &fixture, false, cx);
+        assert!(view.migration.as_ref().unwrap().scan.is_some());
+    });
+    cx.simulate_keystrokes(&typing("demo"));
+    cx.simulate_keystrokes("tab");
+    cx.simulate_keystrokes(&typing("operator"));
+    cx.simulate_keystrokes("enter");
+    draw_at_every_size(&view, cx);
+    view.update(cx, |view, _| {
+        let sheet = view.migration.as_ref().unwrap();
+        assert_eq!(sheet.inputs[0].text(), "demo");
+        assert_eq!(sheet.inputs[1].text(), "operator");
+        assert!(view.workspace.is_empty());
+    });
+    cx.simulate_keystrokes("escape");
+    view.update(cx, |view, _| {
+        assert!(view.migration.is_none() && view.workspace.is_empty())
+    });
+}
+
+#[gpui::test]
 fn welcome_choices_start_with_the_right_profile(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
     for driver in Driver::ALL {

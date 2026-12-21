@@ -1,14 +1,23 @@
 # Architecture
 
-The executable and four libraries form a five-crate workspace. Each arrow
+Two executables and four libraries form a six-crate workspace. Each arrow
 is a direct dependency declared in Cargo.toml.
 
 ```
 amberbeak → dbui-ui → dbui-app → dbui-driver → dbui-domain
+amberbeak-cli ────────↗
 ```
 
 The `amberbeak` executable starts the GPUI application. The library names
 retain the upstream dbui prefix to keep future merges straightforward.
+
+The setup executable has no GPUI dependency. Both entry points use
+`dbui_app::profiles` to read, normalize and review imported connection metadata.
+The desktop keeps an advisory lock during its workspace lifetime. CLI imports
+lock only for apply, re-read the destination and append new entries atomically.
+The preview fingerprint includes selected settings, the destination, review
+messages and validated CA contents. The MCP process exposes a smaller set of
+offline operations over stdio. See [CLI details](docs/CLI.md).
 
 ## The layers
 
@@ -30,7 +39,7 @@ type decoding, server sessions and generated SQL belong here. The application
 holds an `Arc<dyn DatabaseDriver>`.
 
 `auth::ClientPool` checks whether an IAM token needs to be refreshed before
-pooled operations. The CLI only runs for IAM profiles or explicit SSO login.
+pooled operations. The driver invokes the AWS CLI for IAM profiles or explicit SSO login.
 An editor can retain its existing authenticated socket and transaction.
 See [AWS authentication](docs/AWS.md) for the required TLS settings.
 

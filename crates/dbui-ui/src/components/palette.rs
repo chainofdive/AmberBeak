@@ -48,6 +48,8 @@ impl Palette {
 enum ActionId {
     NewConnection,
     ImportTablePlus,
+    ImportConnections,
+    ImportDataGrip,
     ConnectActive,
     DisconnectActive,
     CloseConnection,
@@ -182,6 +184,18 @@ const ACTIONS: &[ActionDef] = &[
         id: ActionId::NewConnection,
         label: "New Connection",
         shortcut: Some(shortcut!("⌘N", "Ctrl+N")),
+        section: "Connection",
+    },
+    ActionDef {
+        id: ActionId::ImportConnections,
+        label: "Import Connections…",
+        shortcut: None,
+        section: "Connection",
+    },
+    ActionDef {
+        id: ActionId::ImportDataGrip,
+        label: "Import from DataGrip",
+        shortcut: None,
         section: "Connection",
     },
     ActionDef {
@@ -992,6 +1006,8 @@ impl DbUi {
         match id {
             ActionId::NewConnection
             | ActionId::ImportTablePlus
+            | ActionId::ImportDataGrip
+            | ActionId::ImportConnections
             | ActionId::GoToTable
             | ActionId::SearchTables
             | ActionId::ShowHistory
@@ -1147,7 +1163,13 @@ impl DbUi {
     fn run_action(&mut self, id: ActionId, cx: &mut Context<Self>) {
         match id {
             ActionId::NewConnection => self.open_new_connection(cx),
-            ActionId::ImportTablePlus => self.import_tableplus_connections(cx),
+            ActionId::ImportTablePlus => {
+                self.choose_import(dbui_app::profiles::Source::TablePlus, cx)
+            }
+            ActionId::ImportDataGrip => {
+                self.choose_import(dbui_app::profiles::Source::DataGrip, cx)
+            }
+            ActionId::ImportConnections => self.start_migration(cx),
             ActionId::ConnectActive => {
                 if let Some(id) = self.workspace.active_id() {
                     self.connect(id, cx);

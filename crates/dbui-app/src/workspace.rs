@@ -259,6 +259,12 @@ impl Workspace {
         self.active = Some(id);
     }
 
+    /// Extend the saved list without opening tabs or dialing a new server.
+    pub fn remember(&mut self, configs: impl IntoIterator<Item = ConnectionConfig>) {
+        self.entries
+            .extend(configs.into_iter().map(ConnectionEntry::new));
+    }
+
     /// Save a new connection and open it as a tab.
     pub fn add(&mut self, config: ConnectionConfig) -> ConnectionId {
         let id = config.id;

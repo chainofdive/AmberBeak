@@ -335,6 +335,24 @@ pub fn load(path: &Path) -> Result<Vec<ConnectionConfig>, StoreError> {
     Ok(configs)
 }
 
+/// Read credentials for one explicitly requested live connection test.
+/// Metadata previews, exports and the external MCP never call this.
+pub fn load_for_connection_test(config: &mut ConnectionConfig) -> Result<(), StoreError> {
+    for secret in Secret::ALL {
+        if (secret == Secret::Database && (config.iam.is_some() || config.driver.is_file_based()))
+            || (secret != Secret::Database && !config.uses_ssh())
+        {
+            continue;
+        }
+        *secret.field_mut(config) =
+            load_secret(config.id, secret).map_err(|_| StoreError::Read {
+                path: connections_path().unwrap_or_default(),
+                message: "Could not read this credential".into(),
+            })?;
+    }
+    Ok(())
+}
+
 /// Write saved connections, creating the directory if it is missing.
 ///
 /// Each config's password is synced to the keychain; an empty password

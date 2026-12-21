@@ -8,6 +8,8 @@ PostgreSQL, MySQL, SQLite를 다루는 무료 데스크톱 앱입니다. [dbui v
 
 별도 앱 계정이나 유료 등급이 없고 연결 수와 탭 수에 과금하지 않습니다. 처음에는 개발용 DB에서 접속과 저장을 확인하세요.
 
+**[새 Mac에 설치하고 DataGrip 연결 가져오기](docs/MAC-DATAGRIP.ko.md)**에서 Aurora MySQL 8, AWS IAM과 SSO 설정 순서, Codex와 Claude Code에 붙여 넣을 요청문을 확인할 수 있습니다.
+
 ## Mac에서 실행하기
 
 Xcode 명령줄 도구, Rust 안정 버전, Python 3.9 이상을 준비합니다. 개발에는 Rust 1.100.0을 사용했습니다.
@@ -20,6 +22,19 @@ open build/AmberBeak.app
 ```
 
 현재 Mac의 CPU에 맞춰 빌드합니다. 기본 앱은 로컬용 임시 서명을 사용합니다. 다른 기기에 배포하려면 [패키징 안내](RELEASING.md)를 확인하세요. 원본 dbui와는 설정과 키체인 항목이 분리됩니다. 자동 업데이트는 실행하지 않습니다.
+
+## 기존 연결 가져오기
+
+앱에서 **Import Connections…**를 열면 DataGrip, TablePlus, DBeaver, Sequel Ace의 연결 설정을 검토할 수 있습니다. 필요한 행만 직접 선택하세요. 새 연결은 읽기 전용으로 시작합니다. DataGrip 비밀번호, SQL 기록이나 DB 데이터는 옮기지 않습니다.
+
+앱과 설정용 CLI를 함께 설치하려면 저장소에서 다음 명령을 실행하세요. AWS 인증서를 사용하지 않으면 `--with-rds-ca`를 생략할 수 있습니다.
+
+```sh
+./scripts/install-macos.sh --with-rds-ca
+~/.local/bin/amberbeak sources datagrip --json
+```
+
+[설정용 CLI와 선택형 MCP](docs/CLI.md)는 미리보기, 백업, 프로젝트 설정과 진단을 지원합니다. MCP는 로컬에서 설정 조회와 미리보기만 제공합니다. SQL을 실행하거나 연결을 저장할 수 없습니다.
 
 기본 아이콘은 오리와 데이터베이스를 합친 **Lagoon**입니다. [세 가지 디자인](RELEASING.md#app-icons)을 비교하고 `make bundle ICON=grid` 또는 `make bundle ICON=prompt`로 다른 아이콘을 사용할 수 있습니다.
 

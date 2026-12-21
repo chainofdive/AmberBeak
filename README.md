@@ -8,9 +8,22 @@ A free, native desktop client for **PostgreSQL, MySQL and SQLite**, built with R
 
 **Development preview** · MIT · No paid tiers, accounts or limits on connections and tabs. Test against a disposable database before using this build for operational work.
 
+**Moving from DataGrip?** Follow the [new Mac and Aurora MySQL IAM guide](docs/MAC-DATAGRIP.md) or [한국어 설치 및 이전 안내](docs/MAC-DATAGRIP.ko.md). Both include instructions you can give to Codex or Claude Code.
+
+## Install on a Mac
+
+With Xcode command line tools, modern stable Rust and Python 3.9+ installed, run the following from a checkout. Omit the CA option if you do not use AWS.
+
+```sh
+./scripts/install-macos.sh --with-rds-ca
+~/.local/bin/amberbeak sources datagrip --json
+```
+
+This builds a locally signed app in `~/Applications` and links its setup tool. **Import Connections…** previews DataGrip, TablePlus, DBeaver and Sequel Ace settings before saving. Imported connections start read-only. The [CLI reference](docs/CLI.md) covers review fingerprints, backups, project files, diagnostics and the optional local metadata-only MCP server.
+
 ## Build from source
 
-Use a recent stable Rust toolchain (1.100.0 used for development) and native build tools for your platform. Both the Cargo package and the executable are named `amberbeak`.
+Use a recent stable Rust toolchain (1.100.0 used for development) and native build tools for your platform. The Cargo packages are `amberbeak` for the desktop and `amberbeak-cli` for setup.
 
 ```sh
 git clone https://github.com/chainofdive/AmberBeak.git

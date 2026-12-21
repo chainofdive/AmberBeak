@@ -4,6 +4,8 @@ Run tests against isolated PostgreSQL and MySQL instances as described in the [R
 
 ## macOS developer builds
 
+To install for one user, see the [Mac guide](docs/MAC-DATAGRIP.md). The installer builds both executables, verifies them on disk and links `~/.local/bin/amberbeak` to `Contents/Helpers/amberbeak`. Close the app before upgrading with `--replace`. The installer preserves an archive of the previous app and skips existing RDS trust bundles. Test upgrades with a disposable home and profile first.
+
 Use Python 3.9 or newer for the notices generator. The build includes the project's MIT license, the font license and `ThirdPartyNotices.txt` generated from locked Cargo dependencies. See [upstream license files](packaging/licenses/README.md) for additional source notices.
 
 1. Run `make bundle` to build for the current CPU. This installs no certificates and leaves the application in `build/AmberBeak.app`. The default signature is ad hoc. Keychain access may require approval again after a rebuild.

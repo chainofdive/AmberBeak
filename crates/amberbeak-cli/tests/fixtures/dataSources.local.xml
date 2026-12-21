@@ -1,0 +1,1 @@
+<project version="4"><component name="dataSourceStorageLocal"><data-source name="Shop Reader" uuid="beta"><user-name>reader</user-name></data-source><data-source name="Shop Production" uuid="alpha"><auth-provider>aws-iam</auth-provider><user-name>app_ops</user-name></data-source><data-source uuid="gamma"><user-name>root</user-name></data-source></component></project>

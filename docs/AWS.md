@@ -2,6 +2,8 @@
 
 Use PostgreSQL or MySQL profiles with a direct connection to the database endpoint. A network route to the endpoint is still required. The client never changes cloud permissions or provisions database users.
 
+For a DataGrip migration, use the [Mac walkthrough](MAC-DATAGRIP.md) or [한국어 안내](MAC-DATAGRIP.ko.md). The separate Mac installer can fetch the public RDS trust bundle with `--with-rds-ca`. The importer detects that bundle for IAM and infers the DB region from the endpoint. `doctor` is offline until `--connect` is requested. Optional `aws discover` contacts AWS to list endpoints without changing connections.
+
 1. Enable [IAM database authentication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.html) for the target. Ask your administrator for the endpoint, port, region, database user and access to that user.
 2. Install [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html). For IAM Identity Center, [configure the profile](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html) with `aws configure sso`. For a regular CLI profile, skip SSO.
 3. Start a connection, choose **AWS IAM** and enter the actual RDS or Aurora hostname, database user, profile and region. Use a host name without a URI scheme, port, alias or trailing dot. Choose the appropriate [AWS PEM trust bundle](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html) in **CA file**. The application does not download trust roots.

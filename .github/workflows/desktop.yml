@@ -42,13 +42,16 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y libasound2-dev libdbus-1-dev libfontconfig-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb-xkb-dev libxcb-xfixes0-dev libxcb-render0-dev libxcb-shape0-dev libvulkan-dev libssl-dev libzstd-dev libxkbcommon-dev
           cargo fmt --all -- --check
-      - name: Build native executable
-        run: cargo build --locked -p amberbeak
+      - name: Build native client and setup CLI
+        run: cargo build --locked -p amberbeak -p amberbeak-cli
       - name: Check Mac notices and measurement tools
         if: runner.os == 'macOS'
         run: |
           python3 packaging/notices.py > "$RUNNER_TEMP/ThirdPartyNotices.txt"
           grep -q "option-ext " "$RUNNER_TEMP/ThirdPartyNotices.txt"
+          grep -q "serde-saphyr " "$RUNNER_TEMP/ThirdPartyNotices.txt"
+          bash -n scripts/install-macos.sh
+          bash -n scripts/test-tls.sh
           python3 -m py_compile scripts/bench-macos.py scripts/bench-csv.py
           bash -n scripts/bench-grid.sh
           cargo check --locked -p amberbeak --features dbui-ui/startup-probe

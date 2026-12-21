@@ -22,7 +22,7 @@ def cargo(*args):
 def dependencies():
     host = next(row.split()[1] for row in subprocess.check_output(
         ["rustc", "-vV"], text=True).splitlines() if row.startswith("host:"))
-    tree = cargo("tree", "-p", "amberbeak", "--edges", "normal,no-proc-macro",
+    tree = cargo("tree", "-p", "amberbeak", "-p", "amberbeak-cli", "--edges", "normal,no-proc-macro",
                  "--prefix", "none", "--format", "{p}", "--target", host)
     keys = set(re.findall(r"^(\S+) v(\S+)", tree, re.MULTILINE))
     metadata = json.loads(cargo("metadata", "--format-version", "1",
