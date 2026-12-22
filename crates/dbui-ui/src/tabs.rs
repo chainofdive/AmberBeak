@@ -1340,16 +1340,27 @@ impl Tabs {
         self.active
     }
 
-    /// Focus the SQL tab, creating one if needed.
+    /// A template or history item belongs in the current editor, even when
+    /// there are multiple SQL tabs. Pinned results stay untouched.
     pub fn open_sql(&mut self) -> usize {
+        if self
+            .active()
+            .is_some_and(|tab| tab.is_sql() && !tab.is_pinned())
+        {
+            return self.active;
+        }
         if let Some(index) = self
             .items
             .iter()
-            .position(|tab| tab.is_sql() && !tab.is_pinned())
+            .rposition(|tab| tab.is_sql() && !tab.is_pinned())
         {
             self.active = index;
             return index;
         }
+        self.new_sql()
+    }
+
+    pub fn new_sql(&mut self) -> usize {
         let id = self.alloc_id();
         self.items.push(WorkspaceTab::sql(id));
         self.active = self.items.len() - 1;

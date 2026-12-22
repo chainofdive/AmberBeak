@@ -37,7 +37,7 @@ pub enum GuardedWrite {
 
 pub struct ProductionGuard {
     pub write: GuardedWrite,
-    /// The connection's name, as the tab strip shows it.
+    /// The connection and database shown in the titlebar.
     pub connection: SharedString,
 }
 
@@ -228,7 +228,7 @@ impl DbUi {
         }
         self.production_guard = Some(ProductionGuard {
             write,
-            connection: entry.config.name.clone().into(),
+            connection: super::workspace_label(entry).into(),
         });
         cx.notify();
         true

@@ -39,7 +39,9 @@ On macOS install the Xcode command line tools and Python 3.9+, then run `make bu
 
 ## Start here
 
-- Create a connection with **⌘N**. Use the sidebar to browse tables and filter rows.
+- Create a connection with **⌘N** or open a saved one from **Connections** on the left. Switch connections in the vertical list. Each has its own SQL and table tabs. Check the connection name and environment badge before running a query.
+- **SQL** opens a blank editor. **Table** (⌘P) finds a table by name or `schema.table`.
+- **DB** opens another database on the same MySQL or PostgreSQL server in its own connection tab. Choosing it again returns to the existing tab. The saved default database, environment and read-only settings stay intact. For SQLite, **DB** opens the saved connection list.
 - In **Redis**, use **⌘F** to find a key or pattern. Inspect type, value and expiry. Review edits, deletion and TTL changes before saving. The [Redis guide](docs/REDIS.md) covers password and ACL logins, verified TLS and cluster-mode-disabled ElastiCache. ElastiCache IAM, Cluster and Sentinel are currently unsupported.
 - See [RDS and Aurora IAM](docs/AWS.md) for AWS CLI v2 profiles, SSO login and verified TLS. Password profiles work without the AWS CLI.
 - Open a query with **⌘E**, run it with **⌘Return** and stop it with **⌘.**. Open the command palette with **⌘⇧P**.

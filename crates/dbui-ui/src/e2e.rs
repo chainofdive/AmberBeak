@@ -4649,9 +4649,15 @@ fn a_pinned_result_survives_the_next_query(cx: &mut TestAppContext) {
         );
         view.activate_tab(1, cx);
         view.open_sql_tab(cx);
-        assert_eq!(view.tabs.active, 0, "⌘E goes to the query tab, not the pin");
+        assert_eq!(
+            view.tabs.active, 2,
+            "New SQL Tab leaves the pin and editor intact"
+        );
+        assert!(sql_editor_text(view).is_empty());
+        assert_eq!(first_cell(view, 0).as_deref(), Some("42"));
+        assert_eq!(first_cell(view, 1).as_deref(), Some("2"));
         let (saved, _) = view.tabs.to_saved();
-        assert_eq!(saved.len(), 1, "the pin is not saved");
+        assert_eq!(saved.len(), 2, "only the two editors are saved");
     });
 }
 
@@ -8468,7 +8474,7 @@ fn a_guard_left_behind_by_a_connection_switch_commits_nothing(cx: &mut TestAppCo
     // The connection switch goes through under the open question -- driven by
     // the method rather than by ⌘⌥], which is now refused under a guard along
     // with every other bound shortcut. The state it sets up is still one the
-    // app can reach: the connection chips in the titlebar switch on
+    // app can reach: the connection tabs in the left rail switch on
     // `on_mouse_down`, which never goes near `on_key` or the action
     // dispatcher, so a click while the guard is up lands exactly here.
     view.update(cx, |view, cx| view.cycle_connection_tab(true, cx));
@@ -12439,4 +12445,364 @@ fn update_guard_checks_live_transactions_even_with_an_empty_editor(cx: &mut Test
     });
     settle(&view, cx, |u| !matches!(u.status, Status::Busy(_)));
     view.update(cx, |u, _| assert!(u.update_blocker().is_none()));
+}
+fn click_workspace_control(cx: &mut VisualTestContext, name: &'static str) {
+    cx.run_until_parked();
+    let bounds = cx
+        .debug_bounds(name)
+        .unwrap_or_else(|| panic!("missing {name}"));
+    cx.simulate_click(bounds.center(), gpui::Modifiers::default());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn connection_rail_keeps_the_selected_environment_beside_the_toolbar(cx: &mut TestAppContext) {
+    use dbui_app::domain::Environment;
+    let _layout = layout_lock();
+    let (view, cx, _a, _b) = open_two_connected(cx, "connection-rail");
+    let (dev, prod) = view.update(cx, |ui, cx| {
+        let ids = ui.workspace.open_ids();
+        let (dev, prod) = (ids[0], ids[1]);
+        ui.workspace.get_mut(dev).unwrap().config.environment = Environment::Development;
+        let config = &mut ui.workspace.get_mut(prod).unwrap().config;
+        config.environment = Environment::Production;
+        config.read_only = true;
+        config.name = "Very long shared connection name with a production suffix".repeat(4);
+        ui.open_sql_tab(cx);
+        set_sql_editor_text(ui, "select 17");
+        (dev, prod)
+    });
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(780.)));
+    cx.run_until_parked();
+    let first = cx.debug_bounds("connection-tab-0").unwrap();
+    let second = cx.debug_bounds("connection-tab-1").unwrap();
+    let tree = cx.debug_bounds("schema-sidebar").unwrap();
+    assert!(first.bottom() <= second.top() && first.left() == second.left());
+    assert!(second.right() <= tree.left());
+    assert!(tree.right() <= cx.debug_bounds("work-tabs").unwrap().left());
+    click_workspace_control(cx, "connection-tab-1");
+    view.read_with(cx, |ui, _| {
+        assert_eq!(ui.workspace.active_id(), Some(prod));
+        assert_eq!(ui.active_environment(), Environment::Production);
+        assert!(ui.is_read_only());
+        assert!(ui.tabs.items.is_empty());
+    });
+    for width in [1200., 800., 650., 520., 1200.] {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(780.)));
+        cx.run_until_parked();
+        let mut previous = gpui::px(76.);
+        for control in [
+            "titlebar-sql",
+            "titlebar-db",
+            "titlebar-table",
+            "environment-badge",
+            "read-only-badge",
+        ] {
+            let b = cx.debug_bounds(control).unwrap();
+            assert!(
+                b.left() >= previous
+                    && b.right() <= gpui::px(width)
+                    && b.size.width > gpui::px(16.),
+                "{control} at {width}: {b:?} after {previous:?}"
+            );
+            assert!(b.bottom() <= cx.debug_bounds("connection-rail").unwrap().top());
+            previous = b.right();
+        }
+    }
+    click_workspace_control(cx, "connection-tab-0");
+    view.read_with(cx, |ui, _| {
+        assert_eq!(ui.workspace.active_id(), Some(dev));
+        assert_eq!(ui.active_environment(), Environment::Development);
+        assert!(!ui.is_read_only());
+        assert_eq!(sql_editor_text(ui), "select 17");
+    });
+    click_workspace_control(cx, "connection-close-1");
+    view.read_with(cx, |ui, _| {
+        assert_eq!(ui.workspace.open_ids(), &[dev]);
+        assert!(ui.workspace.get(prod).is_some());
+        assert_eq!(sql_editor_text(ui), "select 17");
+    });
+}
+
+#[gpui::test]
+fn connection_rail_sql_table_and_file_picker_work_by_click(cx: &mut TestAppContext) {
+    use crate::components::palette::PaletteKind;
+    let _layout = layout_lock();
+    let (view, cx, _db) = open_connected(cx, "rail-actions");
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(780.)));
+    click_workspace_control(cx, "titlebar-sql");
+    cx.simulate_keystrokes(&typing("select 1"));
+    click_workspace_control(cx, "titlebar-sql");
+    view.update(cx, |ui, cx| {
+        assert_eq!(ui.tabs.items.len(), 2);
+        assert!(sql_editor_text(ui).is_empty());
+        assert_eq!(ui.focus, Focus::Editor);
+        ui.insert_sql_template("example", "select 2", cx);
+        assert_eq!(sql_editor_text(ui), "select 2");
+        assert_eq!(ui.tabs.active, 1);
+        ui.activate_tab(0, cx);
+        assert_eq!(sql_editor_text(ui), "select 1");
+    });
+    click_workspace_control(cx, "new-tab");
+    cx.simulate_keystrokes("secondary-e");
+    view.read_with(cx, |ui, _| assert_eq!(ui.tabs.items.len(), 4));
+    click_workspace_control(cx, "titlebar-table");
+    view.read_with(cx, |ui, _| {
+        assert_eq!(ui.palette.as_ref().unwrap().kind, PaletteKind::GoToTable)
+    });
+    cx.simulate_keystrokes(&typing("members"));
+    cx.simulate_keystrokes("enter");
+    settle_rows(&view, cx);
+    view.read_with(cx, |ui, _| {
+        assert_eq!(
+            ui.tabs.active().unwrap().table_ref().unwrap().name,
+            "members"
+        );
+        assert!(ui.palette.is_none());
+    });
+    click_workspace_control(cx, "titlebar-db");
+    view.read_with(cx, |ui, _| assert!(ui.connection_picker_open));
+    cx.simulate_keystrokes("escape");
+    click_workspace_control(cx, "connection-picker");
+    view.read_with(cx, |ui, _| assert!(ui.connection_picker_open));
+    cx.simulate_resize(gpui::size(gpui::px(800.), gpui::px(360.)));
+    cx.run_until_parked();
+    let footer = cx.debug_bounds("picker-import-connections").unwrap();
+    let menu = cx.debug_bounds("saved-connection-menu").unwrap();
+    assert!(footer.bottom() <= menu.bottom() && menu.bottom() <= gpui::px(360.));
+    assert!(
+        view.read_with(cx, |ui, _| ui.picker_scroll.bounds().size.height
+            > gpui::px(0.))
+    );
+}
+
+#[gpui::test]
+fn connection_rail_and_work_tabs_reveal_the_selected_item_without_pinning_scroll(
+    cx: &mut TestAppContext,
+) {
+    let _layout = layout_lock();
+    let mut workspace = saved_connections(18);
+    let ids: Vec<_> = workspace.entries().iter().map(|entry| entry.id()).collect();
+    workspace.restore_open(ids.iter().copied(), 17);
+    let (view, cx) = open_with(cx, workspace);
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(600.)));
+    let assert_visible = |ui: &DbUi| {
+        let rail = &ui.connection_scroll;
+        let row = rail
+            .bounds_for_item(ui.workspace.active_index().unwrap())
+            .unwrap();
+        let dy = rail.offset().y;
+        assert!(
+            row.top() + dy >= rail.bounds().top() && row.bottom() + dy <= rail.bounds().bottom(),
+            "selected connection {row:?} offset {dy:?} in {:?}",
+            rail.bounds()
+        );
+        let strip = &ui.tab_strip_scroll;
+        let item = strip
+            .bounds_for_item(ui.tabs.active)
+            .expect("active work tab");
+        let dx = strip.offset().x;
+        assert!(
+            item.left() + dx >= strip.bounds().left()
+                && item.right() + dx <= strip.bounds().right(),
+            "selected tab {item:?} offset {dx:?} in {:?}",
+            strip.bounds()
+        );
+    };
+    for index in 0..12 {
+        view.update(cx, |ui, cx| {
+            let name = format!("customer_orders_{index:02}");
+            ui.tabs.open_table(TableRef::new("public", name), 100);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        view.read_with(cx, |ui, _| assert_visible(ui));
+    }
+    for width in [900., 1440., 800., 1200.] {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(510.)));
+        cx.run_until_parked();
+        view.read_with(cx, |ui, _| assert_visible(ui));
+    }
+    view.update(cx, |ui, cx| {
+        ui.connection_scroll.set_offset(gpui::Point::default());
+        ui.tab_strip_scroll.set_offset(gpui::Point::default());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    view.update(cx, |ui, cx| {
+        assert_eq!(ui.connection_scroll.offset().y, gpui::px(0.));
+        assert_eq!(ui.tab_strip_scroll.offset().x, gpui::px(0.));
+        ui.select_connection(ids[0], cx);
+        ui.open_sql_tab(cx);
+    });
+    cx.run_until_parked();
+    view.update(cx, |ui, cx| {
+        assert_visible(ui);
+        ui.select_connection(ids[17], cx);
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |ui, _| assert_visible(ui));
+}
+
+#[gpui::test]
+fn connection_rail_restores_each_database_and_redacts_production(cx: &mut TestAppContext) {
+    use dbui_app::domain::Environment;
+    let mut dev = ConnectionConfig::new(Driver::MySql);
+    dev.database = "store".into();
+    let mut prod = ConnectionConfig::new(Driver::Postgres);
+    prod.name = "Store Live".into();
+    prod.environment = Environment::Production;
+    prod.read_only = true;
+    let configs = [dev.clone(), prod.clone()];
+    let (view, first) = open_with(cx, Workspace::from_configs(configs.clone()));
+    let mut snapshot = view.update(first, |ui, cx| {
+        ui.open_sql_tab(cx);
+        set_sql_editor_text(ui, "select 'base'");
+        let other = ui.workspace.database_tab(dev.id, "analytics").unwrap();
+        ui.select_connection(other, cx);
+        ui.open_sql_tab(cx);
+        set_sql_editor_text(ui, "select 'one'");
+        ui.open_sql_tab(cx);
+        set_sql_editor_text(ui, "select 'two'");
+        let live = ui.workspace.database_tab(prod.id, "analytics").unwrap();
+        ui.select_connection(live, cx);
+        ui.open_sql_tab(cx);
+        set_sql_editor_text(ui, "select 'secret'");
+        assert!(ui.hold_for_production(
+            crate::components::production_guard::GuardedWrite::Commit { changes: 1 },
+            cx
+        ));
+        assert_eq!(
+            ui.production_guard.as_ref().unwrap().connection.as_ref(),
+            "Store Live  /  analytics"
+        );
+        ui.workspace
+            .active_mut()
+            .unwrap()
+            .expanded
+            .push("confidential".into());
+        ui.select_connection(other, cx);
+        assert!(ui.production_guard.is_none());
+        assert_eq!(sql_editor_text(ui), "select 'two'");
+        assert_eq!(ui.workspace.configs(), configs);
+        ui.session_snapshot()
+    });
+    snapshot.prune(&[dev.id, prod.id]);
+    assert_eq!(snapshot.tabs.len(), 3);
+    assert!(snapshot.tabs[2].tabs.is_empty() && snapshot.tabs[2].expanded.is_empty());
+    assert_eq!(snapshot.tabs[2].database.as_deref(), Some("analytics"));
+    let (reopened, second) = open_with(cx, Workspace::from_configs(configs));
+    reopened.update(second, |ui, cx| {
+        let id = ui.restore_session(&snapshot).unwrap();
+        assert_ne!(id, dev.id);
+        assert_eq!(ui.workspace.active().unwrap().config.id, dev.id);
+        assert_eq!(ui.workspace.active().unwrap().config.database, "analytics");
+        assert_eq!(ui.tabs.items.len(), 2);
+        assert_eq!(sql_editor_text(ui), "select 'two'");
+        assert_eq!(ui.session_snapshot(), snapshot);
+        let live = ui.workspace.open_ids()[2];
+        ui.select_connection(live, cx);
+        assert_eq!(ui.active_environment(), Environment::Production);
+        assert!(ui.is_read_only() && ui.tabs.items.is_empty());
+        ui.select_connection(dev.id, cx);
+        assert_eq!(sql_editor_text(ui), "select 'base'");
+    });
+}
+
+fn live_database_picker(cx: &mut TestAppContext, engine: Driver) {
+    if !live_tests_requested() {
+        return;
+    }
+    let _layout = layout_lock();
+    let mut config = live_config(engine, "DB picker");
+    let target = match engine {
+        Driver::MySql => std::mem::take(&mut config.database),
+        // The disposable PostgreSQL cluster includes the maintenance DB.
+        Driver::Postgres => {
+            std::env::var("DBUI_PG_OTHER_DATABASE").unwrap_or_else(|_| "postgres".into())
+        }
+        _ => unreachable!(),
+    };
+    let profile = config.id;
+    let (view, cx) = open_with(cx, Workspace::from_configs([config.clone()]));
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(780.)));
+    view.update(cx, |ui, cx| ui.connect(profile, cx));
+    settle(&view, cx, |ui| ui.workspace.active_driver().is_some());
+    click_workspace_control(cx, "titlebar-sql");
+    cx.simulate_keystrokes(&typing("select 123"));
+    let choose = |cx: &mut VisualTestContext| {
+        click_workspace_control(cx, "titlebar-db");
+        cx.simulate_keystrokes(&typing(&target));
+        for _ in 0..200 {
+            cx.run_until_parked();
+            if cx.debug_bounds("palette-row-0").is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(
+            cx.debug_bounds("palette-row-0").is_some(),
+            "missing database {target}"
+        );
+        cx.simulate_keystrokes("enter");
+        settle(&view, cx, |ui| ui.workspace.active_driver().is_some());
+    };
+    choose(cx);
+    let db = view.update(cx, |ui, cx| {
+        let id = ui.workspace.active_id().unwrap();
+        assert_eq!(ui.workspace.active().unwrap().config.database, target);
+        assert_eq!(ui.workspace.configs(), [config.clone()]);
+        if config.database != target {
+            assert_ne!(id, profile);
+            assert!(ui.tabs.items.is_empty());
+        }
+        if engine == Driver::MySql {
+            assert_eq!(
+                ui.workspace
+                    .active()
+                    .unwrap()
+                    .catalog
+                    .as_ref()
+                    .unwrap()
+                    .schemas[0]
+                    .name,
+                target
+            );
+        }
+        ui.open_sql_tab(cx);
+        set_sql_editor_text(
+            ui,
+            if engine == Driver::MySql {
+                "SELECT DATABASE()"
+            } else {
+                "SELECT current_database()"
+            },
+        );
+        id
+    });
+    cx.simulate_keystrokes("secondary-enter");
+    settle_column(&view, cx, 0, &[&target]);
+    view.read_with(cx, |ui, _| {
+        assert_eq!(grid_column(ui, 0), [target.as_str()])
+    });
+    if db != profile {
+        click_workspace_control(cx, "connection-tab-0");
+        view.read_with(cx, |ui, _| assert_eq!(sql_editor_text(ui), "select 123"));
+        choose(cx);
+        view.read_with(cx, |ui, _| {
+            assert_eq!(ui.workspace.active_id(), Some(db));
+            assert_eq!(ui.workspace.open_count(), 2);
+            assert_eq!(grid_column(ui, 0), [target.as_str()]);
+        });
+    }
+}
+
+#[gpui::test]
+fn connection_rail_switches_mysql_default_database(cx: &mut TestAppContext) {
+    live_database_picker(cx, Driver::MySql);
+}
+
+#[gpui::test]
+fn connection_rail_switches_postgres_database_not_schema(cx: &mut TestAppContext) {
+    live_database_picker(cx, Driver::Postgres);
 }

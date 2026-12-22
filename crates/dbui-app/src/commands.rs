@@ -42,6 +42,14 @@ pub fn connect(runtime: &DbRuntime, config: ConnectionConfig) -> Task<Outcome<Co
     })
 }
 
+/// Discover databases on the existing connection without changing its session.
+pub fn databases(
+    runtime: &DbRuntime,
+    driver: Arc<dyn DatabaseDriver>,
+) -> Task<Outcome<Vec<String>>> {
+    runtime.spawn(async move { driver.databases().await })
+}
+
 /// Re-read the tree for an already-open connection.
 pub fn refresh_catalog(
     runtime: &DbRuntime,

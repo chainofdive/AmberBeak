@@ -46,7 +46,11 @@ pub(super) fn launch_target(
     else {
         return Err("Unknown saved connection.");
     };
-    let pos = if let Some(pos) = session.tabs.iter().position(|tab| tab.connection == id) {
+    let pos = if let Some(pos) = session
+        .tabs
+        .iter()
+        .position(|tab| tab.connection == id && tab.database.is_none())
+    {
         pos
     } else {
         session.tabs.push(SavedConnectionTab::new(id));
@@ -102,6 +106,25 @@ mod tests {
         let prefs = preferences(Ok(store::Prefs::default()), &mut warning);
         assert!(prefs.workspace.restore_session && prefs.workspace.save_query_history);
         assert!(warning.is_none());
+    }
+
+    #[test]
+    fn explicit_connection_id_never_reopens_a_different_database() {
+        let config = ConnectionConfig::new(Driver::Postgres);
+        let mut other = SavedConnectionTab::new(config.id);
+        other.database = Some("analytics".into());
+        let mut session = Session {
+            tabs: vec![other],
+            active: 0,
+        };
+        launch_target(
+            ["--open-id".to_owned(), config.id.0.to_string()].into_iter(),
+            &[config],
+            &mut session,
+        )
+        .unwrap();
+        assert_eq!(session.active, 1);
+        assert!(session.tabs[1].database.is_none());
     }
 
     #[test]

@@ -320,6 +320,15 @@ pub const STOP_OWN: &str = "SELECT pg_catalog.pg_cancel_backend($1::int)
     WHERE concat_ws('/', host(inet_server_addr()), inet_server_port()::text,
                                 extract(epoch from pg_postmaster_start_time())::text) = $2";
 
+/// Non-template databases this role can connect to.
+pub const DATABASES: &str = "
+    SELECT datname::text
+      FROM pg_catalog.pg_database
+     WHERE datallowconn AND NOT datistemplate
+       AND pg_catalog.has_database_privilege(oid, 'CONNECT')
+     ORDER BY datname
+";
+
 /// Every schema, including the empty ones.
 ///
 /// A schema with no tables yet still belongs in the tree -- otherwise creating

@@ -10,6 +10,7 @@ pub(crate) mod assistant;
 mod change_bubble;
 pub(crate) mod close_guard;
 pub(crate) mod connection_form;
+mod connections;
 pub(crate) mod context_menu;
 mod detail_sidebar;
 mod drag_ghost;
@@ -40,10 +41,39 @@ mod transfer;
 mod welcome;
 
 pub use connection_form::{ConnectionForm, FormAction};
+pub(crate) use connections::workspace_label;
 pub use text_field::DetailInput;
 
 use crate::theme::{metrics, Theme};
-use gpui::{div, prelude::*, px, Div, ElementId, SharedString, Stateful};
+use gpui::{div, prelude::*, px, Context, Div, ElementId, SharedString, Stateful, Window};
+
+struct Hint(SharedString, Theme);
+
+impl Render for Hint {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .rounded_md()
+            .px_2()
+            .py_1()
+            .max_w(metrics::scaled(420.))
+            .bg(self.1.elevated)
+            .border_1()
+            .border_color(self.1.border)
+            .shadow_md()
+            .text_color(self.1.text)
+            .text_size(metrics::text_size_small())
+            .child(self.0.clone())
+    }
+}
+
+fn hint(
+    text: impl Into<SharedString>,
+    theme: &Theme,
+) -> impl Fn(&mut Window, &mut gpui::App) -> gpui::AnyView {
+    let text = text.into();
+    let theme = theme.clone();
+    move |_, cx| cx.new(|_| Hint(text.clone(), theme.clone())).into()
+}
 
 /// A clickable button. The caller attaches `.on_click`.
 ///

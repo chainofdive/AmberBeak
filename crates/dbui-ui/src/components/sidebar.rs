@@ -1,6 +1,6 @@
-//! The left rail: schema / table tree for the active connection.
+//! The schema and table tree for the active connection.
 //!
-//! Connections are chosen from the titlebar picker; this surface only walks
+//! Connections are chosen from the rail on the left; this surface only walks
 //! the catalog of whatever is currently connected.
 
 use super::context_menu::ContextTarget;
@@ -247,13 +247,24 @@ impl DbUi {
 
     pub(crate) fn render_sidebar(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = &self.theme;
+        // Give the paging controls room when the inspector is open. This
+        // clamp never overwrites the user's preferred sidebar width.
+        let viewport = window.viewport_size().width;
+        let inspector = if self.detail_open {
+            self.detail_width
+        } else {
+            24.
+        };
+        let available =
+            viewport - metrics::connection_rail_width(viewport) - metrics::scaled(248. + inspector);
 
         div()
-            .w(px(self.sidebar_width * metrics::zoom()))
+            .debug_selector(|| "schema-sidebar".into())
+            .w(metrics::scaled(self.sidebar_width).min(available.max(metrics::scaled(150.))))
             .h_full()
             .flex_shrink_0()
             .flex()
@@ -370,8 +381,8 @@ impl DbUi {
                 )
                 .child(caption(
                     shortcut!(
-                        "Press ⌘N or use the titlebar picker.",
-                        "Press Ctrl+N or use the titlebar picker."
+                        "Press ⌘N or open Connections on the left.",
+                        "Press Ctrl+N or open Connections on the left."
                     ),
                     theme,
                 ))
@@ -389,7 +400,7 @@ impl DbUi {
                         .text_color(theme.text_muted)
                         .child("No connection selected"),
                 )
-                .child(caption("Pick one from the titlebar.", theme))
+                .child(caption("Open Connections on the left.", theme))
                 .into_any_element()];
         };
 
@@ -414,7 +425,7 @@ impl DbUi {
                         .child(SharedString::from(message.to_string())),
                 )
                 .child(caption(
-                    "Select the connection in the titlebar to connect.",
+                    "Select this connection on the left to reconnect.",
                     theme,
                 ))
                 .into_any_element()];

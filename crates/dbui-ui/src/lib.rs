@@ -111,7 +111,9 @@ pub fn run() {
             .iter()
             .any(|c| c.id == tab.connection && c.environment.confirms_writes())
         {
-            *tab = dbui_app::SavedConnectionTab::new(tab.connection);
+            tab.tabs.clear();
+            tab.active_tab = 0;
+            tab.expanded.clear();
         }
     }
 

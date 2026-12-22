@@ -451,7 +451,7 @@ pub struct DbUi {
     pub(crate) copied_field: Option<usize>,
 
     pub(crate) modal: Option<ConnectionForm>,
-    /// Titlebar connection switcher dropdown.
+    /// Saved connection dropdown above the connection list.
     pub(crate) connection_picker_open: bool,
     /// Titlebar gear dropdown: the app's own settings.
     pub(crate) settings_menu_open: bool,
@@ -644,6 +644,9 @@ pub struct DbUi {
     pub(crate) structure_scroll: ScrollHandle,
     pub(crate) completion_scroll: ScrollHandle,
     pub(crate) picker_scroll: ScrollHandle,
+    pub(crate) connection_scroll: ScrollHandle,
+    pub(crate) visible_connection: Option<(ConnectionId, usize)>,
+    pub(crate) visible_tab: Option<(Option<ConnectionId>, TabId, usize)>,
     /// The workspace tab strip. Tracked so the strip's painted bounds can be
     /// read back -- a tab is dragged with the pointer, and where the strip
     /// ended up is the only way to say where its tabs are.
@@ -863,6 +866,9 @@ impl DbUi {
             structure_scroll: ScrollHandle::new(),
             completion_scroll: ScrollHandle::new(),
             picker_scroll: ScrollHandle::new(),
+            connection_scroll: ScrollHandle::new(),
+            visible_connection: None,
+            visible_tab: None,
             tab_strip_scroll: ScrollHandle::new(),
             change_bubble_scroll: ScrollHandle::new(),
             #[cfg(test)]
@@ -1187,15 +1193,8 @@ impl DbUi {
         self.stash_current_draft(cx);
     }
 
-    pub(crate) fn activate_tab(&mut self, index: usize, cx: &mut Context<Self>) {
-        // Before the switch, and only for a switch that is really happening:
-        // folding the draft away for a tab that is already in front would
-        // stage a value the user is still typing.
-        if index >= self.tabs.items.len() || index == self.tabs.active {
-            return;
-        }
-        self.leave_front_tab(cx);
-        self.tabs.activate(index);
+    /// These transient inputs are tied to a specific editor or row.
+    fn reset_tab_inputs(&mut self) {
         // The bar searched the editor that was in front; the next tab's is a
         // different text, and may not be an editor at all.
         if self.editor_find.take().is_some() && self.focus == Focus::Find {
@@ -1206,6 +1205,19 @@ impl DbUi {
         self.detail_value_menu = None;
         self.filter_focus = None;
         self.page_size_focus = false;
+        self.completion = None;
+    }
+
+    pub(crate) fn activate_tab(&mut self, index: usize, cx: &mut Context<Self>) {
+        // Before the switch, and only for a switch that is really happening:
+        // folding the draft away for a tab that is already in front would
+        // stage a value the user is still typing.
+        if index >= self.tabs.items.len() || index == self.tabs.active {
+            return;
+        }
+        self.leave_front_tab(cx);
+        self.tabs.activate(index);
+        self.reset_tab_inputs();
         if let Some(tab) = self.tabs.active() {
             if let Some(table) = tab.table_ref() {
                 self.workspace.open_table = Some(table.clone());
@@ -1483,13 +1495,23 @@ impl DbUi {
     }
 
     pub(crate) fn open_sql_tab(&mut self, cx: &mut Context<Self>) {
+        self.show_sql_editor(true, cx);
+    }
+
+    fn show_sql_editor(&mut self, new: bool, cx: &mut Context<Self>) {
         // Opening a tab moves the front of the deck the same way clicking one
         // does, so what is being typed has to be folded away first -- see the
         // note on `leave_front_tab`. Without it the tab left behind holds a
         // typed value that nothing counts, and closing it later throws the
         // value away without asking.
         self.leave_front_tab(cx);
-        self.tabs.open_sql();
+        if new {
+            self.tabs.new_sql();
+        } else {
+            self.tabs.open_sql();
+        }
+        self.reset_tab_inputs();
+        self.workspace.open_table = None;
         self.focus = Focus::Editor;
         self.persist_session();
         cx.notify();
@@ -1543,8 +1565,10 @@ impl DbUi {
                         let version = driver.server_version().to_string();
                         if let Some(entry) = this.workspace.get_mut(id) {
                             entry.status = ConnectionStatus::Connected(driver);
-                            entry.expanded = schemas_to_expand(&entry.expanded, &catalog);
-                            entry.catalog = Some(catalog);
+                            entry.set_catalog(catalog);
+                            if let Some(catalog) = &entry.catalog {
+                                entry.expanded = schemas_to_expand(&entry.expanded, catalog);
+                            }
                         }
                         // Only jump to it if it is still what the user is
                         // looking at -- a background tab finishing its connect
@@ -1660,13 +1684,10 @@ impl DbUi {
             .and_then(|id| self.stashed_tabs.remove(&id))
             .unwrap_or_default();
 
-        self.selected_cell = None;
-        self.detail_input = None;
-        self.detail_value_menu = None;
-        self.filter_focus = None;
-        self.page_size_focus = false;
+        self.reset_tab_inputs();
         self.sidebar_cursor = None;
-        self.completion = None;
+        self.sidebar_filter.clear();
+        self.sidebar_scroll.set_offset(Default::default());
         self.column_cache.clear();
         self.workspace.open_table = self.tabs.active().and_then(|tab| tab.table_ref().cloned());
         self.focus = Focus::Sidebar;
@@ -1693,7 +1714,7 @@ impl DbUi {
         if !self.workspace.is_open(id) {
             return;
         }
-        // ⌘⇧W and the × on a connection chip both arrive with the cell editor
+        // ⌘⇧W and the × on a connection tab both arrive with the cell editor
         // still open, and neither closes it on the way. Uncounted, the whole
         // tab set is dropped without the question a staged change would have
         // raised.
@@ -1716,7 +1737,7 @@ impl DbUi {
             let label = self
                 .workspace
                 .get(id)
-                .map(|entry| entry.config.name.clone())
+                .map(crate::components::workspace_label)
                 .unwrap_or_else(|| "This connection".to_string());
             self.close_guard = Some(CloseGuard {
                 target: CloseTarget::Connection(id),
@@ -1799,6 +1820,14 @@ impl DbUi {
             entry.disconnect();
         }
 
+        self.end_assistant(id);
+        if self
+            .workspace
+            .get(id)
+            .is_some_and(|entry| entry.database_override().is_some())
+        {
+            self.assistant_chats.remove(&id);
+        }
         self.stashed_tabs.remove(&id);
         let promoted = self.workspace.close_connection(id);
 
@@ -1812,13 +1841,10 @@ impl DbUi {
             // another connection -- and the next thing to move the focus
             // commits it into whatever draft was promoted with it.
             self.editing_cell = None;
-            self.selected_cell = None;
-            self.detail_input = None;
-            self.detail_value_menu = None;
-            self.filter_focus = None;
-            self.page_size_focus = false;
+            self.reset_tab_inputs();
             self.sidebar_cursor = None;
-            self.completion = None;
+            self.sidebar_filter.clear();
+            self.sidebar_scroll.set_offset(Default::default());
             self.column_cache.clear();
             self.workspace.open_table = self.tabs.active().and_then(|tab| tab.table_ref().cloned());
             self.focus = Focus::Sidebar;
@@ -1999,7 +2025,7 @@ impl DbUi {
                 match landed {
                     Some(Ok(catalog)) => {
                         if let Some(entry) = this.workspace.get_mut(id) {
-                            entry.catalog = Some(catalog);
+                            entry.set_catalog(catalog);
                         }
                         if narrate {
                             this.status = Status::info("Catalog refreshed");
@@ -2667,7 +2693,7 @@ impl DbUi {
     }
 
     pub(crate) fn load_sql_into_editor(&mut self, sql: &str, said: &str, cx: &mut Context<Self>) {
-        self.open_sql_tab(cx);
+        self.show_sql_editor(false, cx);
         if let Some(WorkspaceTab::Sql { editor, .. }) = self.tabs.active_mut() {
             let end = editor.text().len();
             editor.replace_range(0..end, sql);
@@ -2757,7 +2783,7 @@ impl DbUi {
     /// It goes in on a line of its own, so a template dropped at the end of a
     /// half-typed statement does not silently splice itself into one.
     pub(crate) fn insert_sql_template(&mut self, name: &str, body: &str, cx: &mut Context<Self>) {
-        self.open_sql_tab(cx);
+        self.show_sql_editor(false, cx);
         if let Some(WorkspaceTab::Sql { editor, .. }) = self.tabs.active_mut() {
             let existing = editor.text();
             let at_line_start = existing.is_empty()
@@ -5964,7 +5990,18 @@ impl DbUi {
 
     pub(crate) fn edit_connection(&mut self, id: ConnectionId, cx: &mut Context<Self>) {
         self.connection_picker_open = false;
-        if let Some(entry) = self.workspace.get(id) {
+        if self.workspace.has_database_tabs(id) {
+            self.status = Status::info(
+                "Close the additional database tabs for this connection before editing it.",
+            );
+            cx.notify();
+            return;
+        }
+        if let Some(entry) = self
+            .workspace
+            .get(id)
+            .filter(|entry| entry.database_override().is_none())
+        {
             self.modal = Some(ConnectionForm::editing(entry.config.clone()));
             cx.notify();
         }
@@ -6063,6 +6100,14 @@ impl DbUi {
         }
 
         let id = config.id;
+        if self.workspace.has_database_tabs(id) {
+            form.set_message(
+                false,
+                "Close the additional database tabs for this connection first.",
+            );
+            cx.notify();
+            return;
+        }
         let existing = self.workspace.get(id).is_some();
         if existing {
             if let Some(entry) = self.workspace.get_mut(id) {
@@ -6133,6 +6178,14 @@ impl DbUi {
     }
 
     pub(crate) fn remove_connection(&mut self, id: ConnectionId, cx: &mut Context<Self>) {
+        if self.workspace.has_database_tabs(id)
+            || self
+                .workspace
+                .get(id)
+                .is_none_or(|e| e.database_override().is_some())
+        {
+            return;
+        }
         self.redis_views.remove(&id);
         self.connecting.remove(&id);
         if let Some(entry) = self.workspace.get(id) {
@@ -6182,36 +6235,23 @@ impl DbUi {
         let active_id = self.workspace.active_id();
         let tabs = self
             .workspace
-            .open_ids()
-            .iter()
-            .map(|id| {
-                // A production session may contain SQL literals and filters.
-                // Remember only the connection, never those buffers.
-                if self
-                    .workspace
-                    .get(*id)
-                    .is_some_and(|e| e.config.environment.confirms_writes())
-                {
-                    return SavedConnectionTab::new(*id);
+            .open_entries()
+            .map(|entry| {
+                let mut saved = SavedConnectionTab::new(entry.config.id);
+                saved.database = entry.database_override().map(str::to_owned);
+                // Production remembers the destination only, never SQL or filters.
+                if !entry.config.environment.confirms_writes() {
+                    (saved.tabs, saved.active_tab) = if active_id == Some(entry.id()) {
+                        self.tabs.to_saved()
+                    } else {
+                        self.stashed_tabs
+                            .get(&entry.id())
+                            .map(Tabs::to_saved)
+                            .unwrap_or_default()
+                    };
+                    saved.expanded.clone_from(&entry.expanded);
                 }
-                let (tabs, active_tab) = if active_id == Some(*id) {
-                    self.tabs.to_saved()
-                } else {
-                    self.stashed_tabs
-                        .get(id)
-                        .map(Tabs::to_saved)
-                        .unwrap_or_default()
-                };
-                SavedConnectionTab {
-                    connection: *id,
-                    tabs,
-                    active_tab,
-                    expanded: self
-                        .workspace
-                        .get(*id)
-                        .map(|entry| entry.expanded.clone())
-                        .unwrap_or_default(),
-                }
+                saved
             })
             .collect();
 
@@ -6252,30 +6292,55 @@ impl DbUi {
             return self.workspace.active_id();
         }
 
-        self.workspace.restore_open(
-            session.tabs.iter().map(|tab| tab.connection),
-            session.active,
-        );
+        // Resolve each saved (profile, database) pair before restoring any
+        // buffers. A missing or invalid override must never silently redirect
+        // its SQL to the profile's default database.
+        let mut resolved = Vec::new();
+        let mut active_index = 0;
+        for (index, saved) in session.tabs.iter().enumerate() {
+            let Some(profile) = self
+                .workspace
+                .get(saved.connection)
+                .filter(|entry| entry.database_override().is_none())
+            else {
+                continue;
+            };
+            let id = match saved.database.as_deref() {
+                None => profile.id(),
+                Some(database) => {
+                    if profile.config.database == database {
+                        continue;
+                    }
+                    let Some(id) = self.workspace.database_tab(saved.connection, database) else {
+                        continue;
+                    };
+                    id
+                }
+            };
+            if index == session.active {
+                active_index = resolved.len();
+            }
+            resolved.push((id, saved));
+        }
+        self.workspace
+            .restore_open(resolved.iter().map(|(id, _)| *id), active_index);
 
         let active = self.workspace.active_id();
-        for saved in &session.tabs {
-            if !self.workspace.is_open(saved.connection) {
-                continue;
-            }
+        for (id, saved) in resolved {
             let tabs = Tabs::from_saved(
                 &saved.tabs,
                 saved.active_tab,
                 self.workspace_prefs.table_page_size,
             );
-            if Some(saved.connection) == active {
+            if Some(id) == active {
                 self.tabs = tabs;
             } else {
-                self.stashed_tabs.insert(saved.connection, tabs);
+                self.stashed_tabs.insert(id, tabs);
             }
             // Held until the connection opens: the tree cannot draw a folder
             // before the catalog naming it has arrived, and `connect` keeps
             // whatever is here rather than defaulting to the first schema.
-            if let Some(entry) = self.workspace.get_mut(saved.connection) {
+            if let Some(entry) = self.workspace.get_mut(id) {
                 entry.expanded.clone_from(&saved.expanded);
             }
         }
@@ -7657,20 +7722,31 @@ impl Render for DbUi {
             .on_action(
                 cx.listener(|this, _: &crate::ZoomReset, _window, cx| this.zoom_delta(0, cx)),
             )
-            .child(self.render_titlebar(cx))
+            .child(self.render_titlebar(window, cx))
             .child(
                 div()
                     .flex()
                     .flex_1()
                     .min_h(px(0.))
                     .overflow_hidden()
+                    .child(self.render_connection_rail(window, cx))
                     .when(self.redis_active(), |body| {
                         body.child(self.render_redis(cx))
                     })
                     .when(!self.redis_active(), |body| {
                         body.child(self.render_sidebar(window, cx))
                             .child(self.render_sidebar_resize(cx))
-                            .child(self.render_content_card(window, cx))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .min_h(px(0.))
+                                    .overflow_hidden()
+                                    .child(self.render_tab_bar(cx))
+                                    .child(self.render_content_card(window, cx)),
+                            )
                     }),
             )
             .children(change_bubble)

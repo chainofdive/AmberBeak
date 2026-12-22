@@ -4,7 +4,7 @@
 //! one of these and mutates it as tasks come back, which is what makes the app
 //! layer testable without a window.
 
-use dbui_domain::{Catalog, ConnectionConfig, ConnectionId, TableRef};
+use dbui_domain::{Catalog, ConnectionConfig, ConnectionId, Driver, TableRef};
 use dbui_driver::DatabaseDriver;
 use std::sync::Arc;
 
@@ -38,8 +38,11 @@ impl ConnectionStatus {
     }
 }
 
-/// One saved connection and everything learned about it since.
+/// One workspace on a saved connection.
 pub struct ConnectionEntry {
+    /// Separate databases on the same server need independent drivers, drafts
+    /// and requests. Only config.id identifies the saved profile / credentials.
+    id: ConnectionId,
     pub config: ConnectionConfig,
     pub status: ConnectionStatus,
     pub catalog: Option<Catalog>,
@@ -54,6 +57,7 @@ pub struct ConnectionEntry {
 impl ConnectionEntry {
     pub fn new(config: ConnectionConfig) -> Self {
         Self {
+            id: config.id,
             config,
             status: ConnectionStatus::Disconnected,
             catalog: None,
@@ -62,7 +66,26 @@ impl ConnectionEntry {
     }
 
     pub fn id(&self) -> ConnectionId {
-        self.config.id
+        self.id
+    }
+
+    pub fn database_override(&self) -> Option<&str> {
+        (self.id != self.config.id).then_some(self.config.database.as_str())
+    }
+
+    /// MySQL exposes all accessible databases as schemas. Put the actual
+    /// default first in both the tree and table search, including on refresh.
+    pub fn set_catalog(&mut self, mut catalog: Catalog) {
+        if self.config.driver == Driver::MySql && !self.config.database.is_empty() {
+            if let Some(index) = catalog
+                .schemas
+                .iter()
+                .position(|s| s.name == self.config.database)
+            {
+                catalog.schemas[..=index].rotate_right(1);
+            }
+        }
+        self.catalog = Some(catalog);
     }
 
     pub fn is_expanded(&self, schema: &str) -> bool {
@@ -94,14 +117,12 @@ impl ConnectionEntry {
 /// Every connection the user has saved, which of them are open as tabs, and
 /// which tab is in front.
 ///
-/// `entries` is the address book and `open` is the tab bar: a subset of the
-/// same ids, held separately because tab order is the user's arrangement and
-/// has nothing to do with the order connections were created in. Every id in
-/// `open` names an entry, `active` is always one of them, and both invariants
-/// are maintained here rather than trusted to callers.
+/// `entries` is the address book. The rail can also contain other databases
+/// opened from a profile. These get a runtime id and never enter the store.
 #[derive(Default)]
 pub struct Workspace {
     entries: Vec<ConnectionEntry>,
+    databases: Vec<ConnectionEntry>,
     /// Connections open as tabs, in tab order.
     open: Vec<ConnectionId>,
     active: Option<ConnectionId>,
@@ -124,6 +145,7 @@ impl Workspace {
         let active = entries.first().map(ConnectionEntry::id);
         Self {
             entries,
+            databases: Vec::new(),
             open: active.into_iter().collect(),
             active,
             open_table: None,
@@ -132,6 +154,46 @@ impl Workspace {
 
     pub fn entries(&self) -> &[ConnectionEntry] {
         &self.entries
+    }
+
+    pub fn all_entries(&self) -> impl Iterator<Item = &ConnectionEntry> {
+        self.entries.iter().chain(&self.databases)
+    }
+
+    pub fn has_database_tabs(&self, profile: ConnectionId) -> bool {
+        self.databases
+            .iter()
+            .any(|entry| entry.config.id == profile)
+    }
+
+    /// Resolve a database from a server's picker or a restored session. The
+    /// caller opens the returned id through the usual tab swap so pending
+    /// edits and in-flight results stay with the driver that owns them.
+    pub fn database_tab(&mut self, source: ConnectionId, database: &str) -> Option<ConnectionId> {
+        let profile = self.get(source)?.config.id;
+        let base = self.entries.iter().find(|entry| entry.id == profile)?;
+        if !matches!(base.config.driver, Driver::MySql | Driver::Postgres)
+            || database.is_empty()
+            || database.contains('\0')
+        {
+            return None;
+        }
+        if base.config.database == database {
+            return Some(profile);
+        }
+        if let Some(entry) = self
+            .databases
+            .iter()
+            .find(|entry| entry.config.id == profile && entry.config.database == database)
+        {
+            return Some(entry.id);
+        }
+        let mut entry = ConnectionEntry::new(base.config.clone());
+        entry.config.database = database.to_owned();
+        let id = ConnectionId::next();
+        entry.id = id;
+        self.databases.push(entry);
+        Some(id)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -211,6 +273,7 @@ impl Workspace {
             return self.active;
         };
         self.open.remove(index);
+        self.databases.retain(|entry| entry.id != id);
 
         if self.active == Some(id) {
             // `index` now names the tab that was to the right.
@@ -221,11 +284,14 @@ impl Workspace {
     }
 
     pub fn get(&self, id: ConnectionId) -> Option<&ConnectionEntry> {
-        self.entries.iter().find(|entry| entry.id() == id)
+        self.all_entries().find(|entry| entry.id() == id)
     }
 
     pub fn get_mut(&mut self, id: ConnectionId) -> Option<&mut ConnectionEntry> {
-        self.entries.iter_mut().find(|entry| entry.id() == id)
+        self.entries
+            .iter_mut()
+            .chain(&mut self.databases)
+            .find(|entry| entry.id() == id)
     }
 
     pub fn active_id(&self) -> Option<ConnectionId> {
@@ -281,6 +347,10 @@ impl Workspace {
 
     /// Forget a connection entirely, closing its tab if it had one.
     pub fn remove(&mut self, id: ConnectionId) {
+        // The UI asks the user to finish work in other databases first.
+        if self.has_database_tabs(id) {
+            return;
+        }
         self.close_connection(id);
         self.entries.retain(|entry| entry.id() != id);
         // `close_connection` only promotes a neighbour when the closed tab was
@@ -303,10 +373,57 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dbui_domain::Driver;
 
     fn workspace_with(count: usize) -> Workspace {
         Workspace::from_configs((0..count).map(|_| ConnectionConfig::new(Driver::Postgres)))
+    }
+
+    #[test]
+    fn databases_share_credentials_but_never_workspaces_or_store_entries() {
+        for engine in [Driver::Postgres, Driver::MySql] {
+            let mut dev = ConnectionConfig::new(engine);
+            dev.database = "default".into();
+            dev.password = "in-memory secret".into();
+            let mut live = ConnectionConfig::new(engine);
+            live.environment = dbui_domain::Environment::Production;
+            live.read_only = true;
+            let configs = vec![dev.clone(), live.clone()];
+            let mut w = Workspace::from_configs(configs.clone());
+            let db = "report ' 2026";
+            let reports = w.database_tab(dev.id, db).unwrap();
+            w.open_connection(reports);
+            assert_eq!(w.database_tab(reports, db), Some(reports));
+            assert_eq!(w.database_tab(reports, "default"), Some(dev.id));
+            let active = w.active().unwrap();
+            assert_eq!(active.config.id, dev.id);
+            assert_eq!(active.config.password, dev.password);
+            assert_eq!(active.database_override(), Some(db));
+            let production = w.database_tab(live.id, db).unwrap();
+            w.open_connection(production);
+            assert_ne!(production, reports);
+            assert!(w.active().unwrap().config.environment.confirms_writes());
+            assert!(w.active().unwrap().config.read_only);
+            assert_eq!(w.configs(), configs);
+            w.close_connection(dev.id);
+            assert_eq!(w.database_tab(reports, db), Some(reports));
+            w.remove(dev.id);
+            assert!(w.get(dev.id).is_some());
+            w.close_connection(reports);
+            assert!(!w.has_database_tabs(dev.id));
+            assert!(w.get(reports).is_none());
+            assert_eq!(w.configs(), configs);
+        }
+    }
+
+    #[test]
+    fn session_databases_cannot_open_a_file_or_override_a_redis_profile() {
+        for engine in [Driver::Sqlite, Driver::Redis] {
+            let mut w = Workspace::from_configs([ConnectionConfig::new(engine)]);
+            assert!(w
+                .database_tab(w.active_id().unwrap(), "/unrelated/file")
+                .is_none());
+            assert_eq!(w.all_entries().count(), 1);
+        }
     }
 
     #[test]

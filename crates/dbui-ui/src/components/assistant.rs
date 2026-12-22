@@ -67,7 +67,7 @@ impl DbUi {
             cx.notify();
             return;
         }
-        let id = entry.config.id;
+        let id = entry.id();
         let config = entry.config.clone();
         if self
             .assistant_chats

@@ -178,6 +178,13 @@ impl DatabaseDriver for MySqlDriver {
             .map_err(|error| DriverError::query("SELECT 1", &error))
     }
 
+    async fn databases(&self) -> Result<Vec<String>> {
+        sqlx::query_scalar(catalog::SCHEMAS)
+            .fetch_all(self.pool.ready().await?)
+            .await
+            .map_err(|error| DriverError::catalog(&error))
+    }
+
     async fn catalog(&self) -> Result<Catalog> {
         let schema_rows = sqlx::query(catalog::SCHEMAS)
             .fetch_all(self.pool.ready().await?)

@@ -478,8 +478,7 @@ pub mod metrics {
         z(26.)
     }
 
-    /// The titlebar holds the connection chips *and* the tab strip, so it is
-    /// a row of controls rather than a caption bar.
+    /// The titlebar holds the workspace actions and connection badges.
     pub fn titlebar_height() -> Pixels {
         z(46.)
     }
@@ -487,6 +486,9 @@ pub mod metrics {
     /// control in the titlebar.
     pub fn traffic_light_inset() -> Pixels {
         z(78.)
+    }
+    pub fn connection_rail_width(viewport: Pixels) -> Pixels {
+        z(if viewport < z(1040.) { 96. } else { 120. })
     }
     pub fn status_height() -> Pixels {
         z(26.)

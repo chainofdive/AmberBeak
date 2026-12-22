@@ -35,6 +35,12 @@ pub trait DatabaseDriver: Send + Sync {
     /// Every schema and table visible to this user.
     async fn catalog(&self) -> Result<Catalog>;
 
+    /// Database names visible to this login. These are distinct from schemas
+    /// on PostgreSQL. File-based engines have no server to enumerate.
+    async fn databases(&self) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+
     /// The columns of one table, in declaration order.
     async fn columns(&self, table: &TableRef) -> Result<Vec<Column>>;
 

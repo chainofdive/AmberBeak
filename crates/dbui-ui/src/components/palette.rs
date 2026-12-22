@@ -1,18 +1,20 @@
 //! Command palette: go-to-table (⌘P) and actions (⌘⇧P).
 
 use super::close_guard::TabScope;
-use super::icons::{command_mark, table_icon, theme_mark};
+use super::icons::{command_mark, database_icon, table_icon, theme_mark};
 use super::motion;
 use super::text_field::{text_field, InputTarget};
 use crate::root::{DbUi, Focus, Status};
 use crate::text_input::TextInput;
 use crate::theme::{metrics, Theme};
-use dbui_app::domain::TableRef;
+use dbui_app::domain::{ConnectionId, Driver, TableRef};
 use gpui::{div, prelude::*, px, AnyElement, Context, ScrollHandle, SharedString};
+use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaletteKind {
     GoToTable,
+    Databases,
     Actions,
     Themes,
     /// Statements run before, newest first.
@@ -25,7 +27,15 @@ pub enum PaletteKind {
     SavedQueries,
 }
 
+struct DatabaseList {
+    source: ConnectionId,
+    request: Rc<()>,
+    names: Vec<String>,
+    empty: String,
+}
+
 pub struct Palette {
+    databases: Option<DatabaseList>,
     pub kind: PaletteKind,
     pub query: TextInput,
     pub selected: usize,
@@ -37,6 +47,7 @@ impl Palette {
     pub fn new(kind: PaletteKind) -> Self {
         Self {
             kind,
+            databases: None,
             query: TextInput::new(false),
             selected: 0,
             list_scroll: ScrollHandle::new(),
@@ -72,6 +83,7 @@ enum ActionId {
     SaveQuery,
     OpenSavedQuery,
     NewTable,
+    SwitchDatabase,
     GoToTable,
     SearchTables,
     SelectAllRows,
@@ -158,6 +170,12 @@ const ACTIONS: &[ActionDef] = &[
         id: ActionId::GoToTable,
         label: "Go to Table…",
         shortcut: Some(shortcut!("⌘P", "Ctrl+P")),
+        section: "Navigate",
+    },
+    ActionDef {
+        id: ActionId::SwitchDatabase,
+        label: "Switch Database…",
+        shortcut: None,
         section: "Navigate",
     },
     ActionDef {
@@ -575,6 +593,11 @@ const ACTIONS: &[ActionDef] = &[
 ];
 
 enum PaletteRow {
+    Database {
+        source: ConnectionId,
+        name: String,
+        current: bool,
+    },
     Table(TableRef),
     /// `(sql, whether it succeeded)`
     History {
@@ -610,6 +633,7 @@ impl PaletteRow {
     fn section(&self) -> &'static str {
         match self {
             PaletteRow::Table(_) => "Tables",
+            PaletteRow::Database { .. } => "Databases",
             PaletteRow::History { .. } => "History",
             PaletteRow::Template { .. } => "Templates",
             PaletteRow::SaveAs {
@@ -678,6 +702,82 @@ fn legend_item(key: &str, caption: &str, theme: &Theme) -> AnyElement {
 }
 
 impl DbUi {
+    /// A SQLite database is a file in the saved connection list. On a
+    /// server, ask the existing pool for the databases visible to this login.
+    pub(crate) fn open_databases(&mut self, cx: &mut Context<Self>) {
+        let Some(source) = self.workspace.active_id() else {
+            self.toggle_connection_picker(cx);
+            return;
+        };
+        let Some(driver) = self
+            .workspace
+            .active_driver()
+            .filter(|driver| matches!(driver.driver(), Driver::MySql | Driver::Postgres))
+        else {
+            self.toggle_connection_picker(cx);
+            return;
+        };
+        self.open_palette(PaletteKind::Databases, cx);
+        let request = Rc::new(());
+        if let Some(palette) = self.palette.as_mut() {
+            palette.databases = Some(DatabaseList {
+                source,
+                request: request.clone(),
+                names: Vec::new(),
+                empty: "Loading databases…".into(),
+            });
+        }
+        let task = dbui_app::commands::databases(&self.runtime, driver.clone());
+        cx.spawn(async move |this, cx| {
+            let landed = task.await;
+            this.update(cx, |this, cx| {
+                let Some(list) = this
+                    .palette
+                    .as_mut()
+                    .and_then(|p| p.databases.as_mut())
+                    .filter(|list| Rc::ptr_eq(&list.request, &request))
+                else {
+                    return;
+                };
+                if this.workspace.active_id() != Some(source)
+                    || !this
+                        .workspace
+                        .active_driver()
+                        .is_some_and(|d| std::sync::Arc::ptr_eq(&d, &driver))
+                {
+                    this.close_palette(cx);
+                    return;
+                }
+                match landed {
+                    Some(Ok(names)) => {
+                        list.empty = if names.is_empty() {
+                            "No accessible databases"
+                        } else {
+                            "No matching databases"
+                        }
+                        .into();
+                        list.names = names;
+                    }
+                    Some(Err(error)) => list.empty = error.to_string(),
+                    None => list.empty = "Database listing cancelled".into(),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn select_database(&mut self, source: ConnectionId, name: &str, cx: &mut Context<Self>) {
+        self.close_palette(cx);
+        if self.workspace.active_id() != Some(source) {
+            return;
+        }
+        if let Some(id) = self.workspace.database_tab(source, name) {
+            self.open_connection_tab(id, cx);
+        }
+    }
+
     pub(crate) fn open_palette(&mut self, kind: PaletteKind, cx: &mut Context<Self>) {
         if kind == PaletteKind::GoToTable && self.redis_active() {
             self.redis_focus_search(cx);
@@ -946,6 +1046,34 @@ impl DbUi {
                     sql: saved.sql.clone(),
                 })
                 .collect(),
+            PaletteKind::Databases => {
+                let Some(list) = self.palette.as_ref().and_then(|p| p.databases.as_ref()) else {
+                    return Vec::new();
+                };
+                let Some(entry) = self
+                    .workspace
+                    .active()
+                    .filter(|entry| entry.id() == list.source)
+                else {
+                    return Vec::new();
+                };
+                let mut matches: Vec<_> = list
+                    .names
+                    .iter()
+                    .filter(|name| query.is_empty() || name.to_lowercase().contains(&query))
+                    .collect();
+                if !query.is_empty() {
+                    matches.sort_by_key(|name| name.to_lowercase() != query);
+                }
+                matches
+                    .into_iter()
+                    .map(|name| PaletteRow::Database {
+                        source: list.source,
+                        current: name == &entry.config.database,
+                        name: name.clone(),
+                    })
+                    .collect()
+            }
             PaletteKind::GoToTable => {
                 let Some(entry) = self.workspace.active() else {
                     return Vec::new();
@@ -953,21 +1081,24 @@ impl DbUi {
                 let Some(catalog) = entry.catalog.as_ref() else {
                     return Vec::new();
                 };
-                catalog
-                    .schemas
-                    .iter()
-                    .flat_map(|schema| schema.tables.iter())
-                    .map(|table| table.reference())
-                    .filter(|table| {
-                        if query.is_empty() {
-                            return true;
-                        }
-                        let q = table.qualified().to_lowercase();
-                        let name = table.name.to_lowercase();
-                        q.contains(&query) || name.contains(&query)
-                    })
-                    .map(PaletteRow::Table)
-                    .collect()
+                // Enter should open "members" even when "active_members"
+                // appears earlier. Keep catalog order within each group.
+                let mut exact = Vec::new();
+                let mut others = Vec::new();
+                for table in catalog.schemas.iter().flat_map(|schema| &schema.tables) {
+                    if query.is_empty() {
+                        others.push(PaletteRow::Table(table.reference()));
+                        continue;
+                    }
+                    let qualified = table.reference().qualified().to_lowercase();
+                    if table.name.to_lowercase() == query || qualified == query {
+                        exact.push(PaletteRow::Table(table.reference()));
+                    } else if qualified.contains(&query) {
+                        others.push(PaletteRow::Table(table.reference()));
+                    }
+                }
+                exact.extend(others);
+                exact
             }
             PaletteKind::Actions => ACTIONS
                 .iter()
@@ -1049,6 +1180,7 @@ impl DbUi {
             | ActionId::ImportTablePlus
             | ActionId::ImportDataGrip
             | ActionId::ImportConnections
+            | ActionId::SwitchDatabase
             | ActionId::GoToTable
             | ActionId::SearchTables
             | ActionId::ShowHistory
@@ -1162,6 +1294,7 @@ impl DbUi {
 
     fn run_palette_row(&mut self, row: &PaletteRow, cx: &mut Context<Self>) {
         match row {
+            PaletteRow::Database { source, name, .. } => self.select_database(*source, name, cx),
             PaletteRow::Table(table) => {
                 let table = table.clone();
                 self.close_palette(cx);
@@ -1261,6 +1394,7 @@ impl DbUi {
             ActionId::SaveQuery => self.open_save_query(cx),
             ActionId::OpenSavedQuery => self.open_palette(PaletteKind::SavedQueries, cx),
             ActionId::NewTable => self.create_table_sheet(None, cx),
+            ActionId::SwitchDatabase => self.open_databases(cx),
             ActionId::GoToTable => self.open_palette(PaletteKind::GoToTable, cx),
             ActionId::SearchTables => self.focus_sidebar_search(cx),
             ActionId::SelectAllRows => self.select_all_rows(cx),
@@ -1324,6 +1458,7 @@ impl DbUi {
         let query = &palette.query;
 
         let placeholder = match kind {
+            PaletteKind::Databases => "Search databases…",
             PaletteKind::GoToTable => "Search tables…",
             PaletteKind::Actions => "Type a command…",
             PaletteKind::Themes => "Search themes…",
@@ -1343,6 +1478,10 @@ impl DbUi {
 
         let list: Vec<AnyElement> = if rows.is_empty() {
             let empty = match kind {
+                PaletteKind::Databases => palette
+                    .databases
+                    .as_ref()
+                    .map_or("No databases", |list| list.empty.as_str()),
                 PaletteKind::GoToTable => {
                     if self.workspace.active_driver().is_none() {
                         "Connect to a database first"
@@ -1370,7 +1509,7 @@ impl DbUi {
                 .px_4()
                 .py_4()
                 .text_color(theme.text_muted)
-                .child(empty)
+                .child(SharedString::from(empty.to_owned()))
                 .into_any_element()]
         } else {
             let mut list = Vec::new();
@@ -1388,6 +1527,26 @@ impl DbUi {
                     selected_child = Some(list.len());
                 }
                 let row_el = match row {
+                    PaletteRow::Database {
+                        source,
+                        name,
+                        current,
+                    } => {
+                        let source = *source;
+                        let target = name.clone();
+                        palette_row(
+                            index,
+                            is_sel,
+                            true,
+                            database_icon(theme.text_muted).into_any_element(),
+                            SharedString::from(name.clone()),
+                            current.then_some("current"),
+                            theme,
+                            cx.listener(move |this, _, _, cx| {
+                                this.select_database(source, &target, cx)
+                            }),
+                        )
+                    }
                     PaletteRow::Table(table) => {
                         let label = SharedString::from(table.qualified());
                         let target = table.clone();
@@ -1678,6 +1837,7 @@ fn palette_row(
 ) -> AnyElement {
     div()
         .id(("palette-row", index))
+        .debug_selector(move || format!("palette-row-{index}"))
         .mx_2()
         .px_2()
         .py_1()

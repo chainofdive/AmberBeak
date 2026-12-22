@@ -1,10 +1,5 @@
-//! Workspace tab strip. Drawn in the titlebar, beside the connection chips.
-//!
-//! Tabs are pills rather than a notched strip: they share the bar with the
-//! connection chips and the search box, and one row of controls that all agree
-//! on a shape reads as one bar instead of three widgets pushed together. The
-//! front tab gets a filled surface and an accent bar along its top edge -- the
-//! bar is what survives being read out of the corner of the eye.
+//! The workspace strip belongs to the current connection. Its scroll
+//! position is independent of the vertical connection list.
 
 use super::context_menu::ContextTarget;
 use super::icons::{plus_icon, sql_icon, table_icon};
@@ -17,9 +12,61 @@ use gpui::{
     SharedString,
 };
 
+/// Use the native minimal scroll on activation. GPUI measures the new
+/// viewport *after* consuming a scroll request, so recheck once on resize.
+/// Ordinary wheel scrolling must stay put while the selection is unchanged.
+pub(super) fn tab_scroller(
+    handle: &gpui::ScrollHandle,
+    active: Option<usize>,
+    changed: bool,
+) -> gpui::Div {
+    let Some(index) = active else {
+        return div();
+    };
+    if changed {
+        handle.scroll_to_item(index);
+    }
+    let before = handle.bounds();
+    let handle = handle.clone();
+    div().on_children_prepainted(move |_, window, _| {
+        let viewport = handle.bounds();
+        if viewport == before {
+            return;
+        }
+        let Some(item) = handle.bounds_for_item(index) else {
+            return;
+        };
+        let offset = handle.offset();
+        let max = handle.max_offset();
+        let x = offset
+            .x
+            .max(viewport.right() - item.right())
+            .min(viewport.left() - item.left())
+            .clamp(-max.width, px(0.));
+        let y = offset
+            .y
+            .max(viewport.bottom() - item.bottom())
+            .min(viewport.top() - item.top())
+            .clamp(-max.height, px(0.));
+        if offset != gpui::point(x, y) {
+            handle.set_offset(gpui::point(x, y));
+            window.request_animation_frame();
+        }
+    })
+}
+
 impl DbUi {
     pub(crate) fn render_tab_bar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let active = self.tabs.active;
+        let selected = self
+            .tabs
+            .active_id()
+            .map(|id| (self.workspace.active_id(), id, active));
+        let reveal = selected != self.visible_tab;
+        if self.visible_tab.map(|key| key.0) != selected.map(|key| key.0) {
+            self.tab_indicator = None;
+        }
+        self.visible_tab = selected;
 
         // The front tab's count comes the long way round so the dot and the
         // change bubble can never disagree: the bubble folds the open draft in
@@ -36,6 +83,7 @@ impl DbUi {
         let chrome = self.chrome_theme();
         let theme = &chrome;
 
+        let mut query_number = 0;
         let tabs: Vec<AnyElement> = self
             .tabs
             .items
@@ -44,7 +92,13 @@ impl DbUi {
             .map(|(index, tab)| {
                 let is_active = index == active;
                 let id = tab.id();
-                let label = tab.label();
+                let mut label = tab.label();
+                if tab.is_sql() && !tab.is_pinned() {
+                    query_number += 1;
+                    if query_number > 1 {
+                        label.push_str(&format!(" {query_number}"));
+                    }
+                }
                 let changes = if is_active {
                     active_changes
                 } else {
@@ -232,7 +286,7 @@ impl DbUi {
                 .child(caption("No tabs open", theme))
                 .into_any_element()
         } else {
-            div()
+            tab_scroller(&self.tab_strip_scroll, Some(active), reveal)
                 .id("workspace-tab-bar")
                 .track_scroll(&self.tab_strip_scroll)
                 .relative()
@@ -250,17 +304,25 @@ impl DbUi {
         };
 
         div()
+            .debug_selector(|| "work-tabs".into())
             .flex()
             .items_center()
-            .gap_1()
+            .flex_shrink_0()
             .min_w(px(0.))
+            .gap_1()
+            .px_2()
+            .h(metrics::toolbar_height())
+            .text_size(metrics::text_size_small())
+            .when(!self.glass, |bar| {
+                bar.bg(theme.panel).border_b_1().border_color(theme.divider)
+            })
             .child(strip)
             .child(
-                super::icon_button("new-tab", plus_icon(theme.text_muted), theme, false).on_click(
-                    cx.listener(|this, _, _window, cx| {
+                super::icon_button("new-tab", plus_icon(theme.text_muted), theme, false)
+                    .debug_selector(|| "new-tab".into())
+                    .on_click(cx.listener(|this, _, _window, cx| {
                         this.open_sql_tab(cx);
-                    }),
-                ),
+                    })),
             )
     }
 }

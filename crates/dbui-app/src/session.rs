@@ -55,6 +55,9 @@ pub enum SavedTab {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedConnectionTab {
     pub connection: ConnectionId,
+    /// A database opened from this profile. Never persist its runtime id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database: Option<String>,
     #[serde(default)]
     pub tabs: Vec<SavedTab>,
     #[serde(default)]
@@ -69,10 +72,15 @@ impl SavedConnectionTab {
     pub fn new(connection: ConnectionId) -> Self {
         Self {
             connection,
+            database: None,
             tabs: Vec::new(),
             active_tab: 0,
             expanded: Vec::new(),
         }
+    }
+
+    fn key(&self) -> (ConnectionId, Option<String>) {
+        (self.connection, self.database.clone())
     }
 }
 
@@ -96,21 +104,15 @@ impl Session {
     /// Duplicates go too: two tabs onto one connection would both restore into
     /// the same tab set, and the second would silently win.
     pub fn prune(&mut self, known: &[ConnectionId]) {
-        let active_id = self.active_connection();
-
-        let mut seen = Vec::new();
-        self.tabs.retain(|tab| {
-            let keep = known.contains(&tab.connection) && !seen.contains(&tab.connection);
-            if keep {
-                seen.push(tab.connection);
-            }
-            keep
-        });
+        let active = self.tabs.get(self.active).map(SavedConnectionTab::key);
+        let mut seen = std::collections::HashSet::new();
+        self.tabs
+            .retain(|tab| known.contains(&tab.connection) && seen.insert(tab.key()));
 
         // Follow the connection that was active rather than its old index:
         // pruning a tab to its left would otherwise shift the selection.
-        self.active = active_id
-            .and_then(|id| self.tabs.iter().position(|tab| tab.connection == id))
+        self.active = active
+            .and_then(|key| self.tabs.iter().position(|tab| tab.key() == key))
             .unwrap_or(0);
     }
 
@@ -165,6 +167,7 @@ mod tests {
     fn tab_with(connection: u64, tabs: Vec<SavedTab>) -> SavedConnectionTab {
         SavedConnectionTab {
             connection: ConnectionId(connection),
+            database: None,
             tabs,
             active_tab: 0,
             expanded: Vec::new(),
@@ -329,6 +332,24 @@ mod tests {
         session.prune(&[ConnectionId(2), ConnectionId(3)]);
 
         assert_eq!(session.active_connection(), Some(ConnectionId(3)));
+    }
+
+    #[test]
+    fn pruning_distinguishes_databases_on_one_saved_connection() {
+        let mut child = tab_with(1, vec![table_tab("users")]);
+        child.database = Some("analytics".into());
+        let mut session = Session {
+            tabs: vec![
+                tab_with(2, vec![]),
+                tab_with(1, vec![]),
+                child.clone(),
+                child.clone(),
+            ],
+            active: 2,
+        };
+        session.prune(&[ConnectionId(1)]);
+        assert_eq!(session.tabs, [tab_with(1, vec![]), child]);
+        assert_eq!(session.active, 1);
     }
 
     /// Two tabs onto one connection would restore into the same tab set, and

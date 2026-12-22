@@ -1,7 +1,6 @@
 //! The center column: toolbar, filters, and content.
 //!
-//! The tab strip that used to head this column now lives in the titlebar;
-//! what is left starts with the toolbar that decides what the content shows.
+//! The workspace tab strip sits above this column and the inspector.
 
 use super::{button, caption, motion, scrollbar};
 use crate::highlight;

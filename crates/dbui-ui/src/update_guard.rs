@@ -13,14 +13,13 @@ impl DbUi {
             || matches!(self.status, Status::Busy(_))
             || self
                 .workspace
-                .entries()
-                .iter()
+                .all_entries()
                 .any(|entry| entry.status.is_busy())
             || self.assistant_chats.values().any(|chat| chat.thread.busy)
         {
             return Some(c"Wait for running queries and background work to finish.");
         }
-        if self.workspace.entries().iter().any(|entry| {
+        if self.workspace.all_entries().any(|entry| {
             entry
                 .status
                 .driver()
