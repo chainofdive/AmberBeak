@@ -88,7 +88,17 @@ fn decode_cell(row: &MySqlRow, index: usize, type_name: &str) -> Value {
                 v.to_string()
             ))
         }
-        "BINARY" | "VARBINARY" | "BLOB" | "TINYBLOB" | "MEDIUMBLOB" | "LONGBLOB" | "BIT" => {
+        // SQLx decodes BIT as big-endian bytes in either wire format, but
+        // its integer type check also requires the optional UNSIGNED flag.
+        // Only skip that check for a confirmed BIT column (at most 64 bits).
+        "BIT" => {
+            return match row.try_get_unchecked::<Option<u64>, _>(index) {
+                Ok(Some(bits)) => Value::UInt(bits),
+                Ok(None) => Value::Null,
+                Err(_) => Value::Unsupported("bit".into()),
+            }
+        }
+        "BINARY" | "VARBINARY" | "BLOB" | "TINYBLOB" | "MEDIUMBLOB" | "LONGBLOB" => {
             attempt!(row, index, Vec<u8>, Value::Bytes)
         }
         "DATE" => {

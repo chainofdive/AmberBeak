@@ -841,6 +841,8 @@ fn bind_value<'q>(
         Value::Null | Value::Default => query.bind(Option::<String>::None),
         Value::Bool(flag) => query.bind(*flag),
         Value::Int(number) => query.bind(*number),
+        // A string parameter such as "42" would store the bytes 0x3432.
+        Value::UInt(number) => query.bind(*number),
         Value::Float(number) => query.bind(*number),
         Value::Bytes(bytes) => query.bind(bytes.clone()),
         other => query.bind(other.to_text()),

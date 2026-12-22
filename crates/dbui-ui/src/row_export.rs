@@ -351,6 +351,7 @@ fn json_value(value: &Value) -> serde_json::Value {
         Value::Null | Value::Default => serde_json::Value::Null,
         Value::Bool(flag) => serde_json::Value::Bool(*flag),
         Value::Int(number) => serde_json::Value::from(*number),
+        Value::UInt(number) => serde_json::Value::from(*number),
         Value::Float(number) => serde_json::Number::from_f64(*number)
             .map(serde_json::Value::Number)
             .unwrap_or(serde_json::Value::Null),
@@ -573,6 +574,14 @@ mod tests {
             "a json column stays an object, not a string of one"
         );
         assert_eq!(row["name"], serde_json::json!("Ada"));
+    }
+
+    #[test]
+    fn unsigned_json_numbers_keep_their_digits() {
+        assert_eq!(
+            json_value(&Value::UInt(u64::MAX)).to_string(),
+            "18446744073709551615"
+        );
     }
 
     #[test]

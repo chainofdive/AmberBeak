@@ -1,9 +1,9 @@
 //! Workspace tabs: each open table or SQL query is one tab.
 
 use crate::json_format;
-use crate::root::ResultView;
+use crate::root::{ResultSource, ResultView};
 use crate::text_input::TextInput;
-use dbui_app::domain::{Column, ColumnInfo, Page, SortKey, TableRef, Value};
+use dbui_app::domain::{Column, ColumnInfo, Driver, Page, SortKey, TableRef, Value};
 use dbui_app::SavedTab;
 use std::collections::HashSet;
 
@@ -114,6 +114,45 @@ pub fn pk_label(pk: &[(String, Value)]) -> String {
         .join(", ")
 }
 
+/// PostgreSQL BIT is a bit string. Only MySQL BIT uses unsigned input.
+fn mysql_bit_width(view: &ResultView, column: &ColumnInfo) -> Option<u32> {
+    if !matches!(
+        view.source,
+        ResultSource::Table {
+            driver: Driver::MySql,
+            ..
+        }
+    ) || column.type_name != "BIT"
+    {
+        return None;
+    }
+    // MySQL reports BIT on the wire and bit(M) in information_schema.
+    let width = view
+        .structure
+        .iter()
+        .find(|meta| meta.name == column.name)
+        .and_then(|meta| meta.data_type.split_once('('))
+        .and_then(|(_, suffix)| suffix.strip_suffix(')'))
+        .and_then(|n| n.parse::<u32>().ok())
+        .filter(|width| (1..=64).contains(width));
+    Some(width.unwrap_or(64))
+}
+
+fn parse_mysql_bit(text: &str, width: u32) -> Result<Value, String> {
+    let value = parse_draft_value(text, &Value::UInt(0))?;
+    if let Value::UInt(bits) = value {
+        if width < 64 && bits >= 1_u64 << width {
+            return Err(format!("{bits} does not fit in BIT({width})"));
+        }
+    }
+    Ok(value)
+}
+
+pub enum InsertType {
+    Prototype(Value),
+    MySqlBit(u32),
+}
+
 /// A new row staged for insertion.
 ///
 /// It keeps live editors rather than finished values because, unlike an edit,
@@ -121,33 +160,40 @@ pub fn pk_label(pk: &[(String, Value)]) -> String {
 /// until it is committed. A field left untouched is written as [`Value::Default`]
 /// -- absent from the statement, so the column's own default or sequence fires.
 pub struct PendingRowInsert {
-    /// `(column name, editor, an empty value of the column's own type)`.
+    /// `(column name, editor, input type)`.
     ///
     /// The prototype is what a typed literal is parsed against. An edit can
     /// read the type off the value already in the cell; a new row has no such
     /// value, and sending everything as text is what makes Postgres refuse an
     /// INSERT against a `bigint` column.
-    pub fields: Vec<(String, TextInput, Value)>,
+    pub fields: Vec<(String, TextInput, InsertType)>,
 }
 
 impl PendingRowInsert {
     /// A blank row shaped like the result set, every field reading `DEFAULT`.
-    pub fn blank(columns: &[ColumnInfo], structure: &[Column]) -> Self {
+    pub fn blank(view: &ResultView) -> Self {
         Self {
-            fields: columns
+            fields: view
+                .set
+                .columns
                 .iter()
                 .map(|column| {
-                    let declared = structure
-                        .iter()
-                        .find(|meta| meta.name == column.name)
-                        .map(|meta| meta.data_type.as_str())
-                        // A query result carries the wire type rather than the
-                        // declared one, which is close enough to widen by.
-                        .unwrap_or(column.type_name.as_str());
+                    let kind = match mysql_bit_width(view, column) {
+                        Some(width) => InsertType::MySqlBit(width),
+                        None => {
+                            let declared = view
+                                .structure
+                                .iter()
+                                .find(|meta| meta.name == column.name)
+                                .map(|meta| meta.data_type.as_str())
+                                .unwrap_or(&column.type_name);
+                            InsertType::Prototype(Value::prototype_for(declared))
+                        }
+                    };
                     (
                         column.name.clone(),
                         TextInput::with_text(DEFAULT_TOKEN, true),
-                        Value::prototype_for(declared),
+                        kind,
                     )
                 })
                 .collect(),
@@ -160,9 +206,9 @@ impl PendingRowInsert {
     /// the sequence fires and the copy gets its own identity. A key the table
     /// *cannot* generate is copied instead, so the clash is visible in the
     /// sidebar and fixable before the commit rather than after it.
-    pub fn duplicating(columns: &[ColumnInfo], structure: &[Column], values: &[Value]) -> Self {
-        let generated = generated_key_columns(structure);
-        let mut row = Self::blank(columns, structure);
+    pub fn duplicating(view: &ResultView, values: &[Value]) -> Self {
+        let generated = generated_key_columns(&view.structure);
+        let mut row = Self::blank(view);
         for (index, (name, input, _)) in row.fields.iter_mut().enumerate() {
             if generated.iter().any(|key| key == name) {
                 continue;
@@ -197,7 +243,10 @@ impl PendingRowInsert {
             if text.eq_ignore_ascii_case(DEFAULT_TOKEN) {
                 continue;
             }
-            let parsed = parse_draft_value(input.text(), prototype)?;
+            let parsed = match prototype {
+                InsertType::Prototype(value) => parse_draft_value(input.text(), value)?,
+                InsertType::MySqlBit(width) => parse_mysql_bit(input.text(), *width)?,
+            };
             values.push((name.clone(), parsed));
         }
         Ok(values)
@@ -604,7 +653,15 @@ impl RowDraft {
                 if input.text() == value_editor_text(original) {
                     continue;
                 }
-                let parsed = parse_draft_value(input.text(), original)?;
+                let width = view
+                    .set
+                    .columns
+                    .get(index)
+                    .and_then(|column| mysql_bit_width(view, column));
+                let parsed = match width {
+                    Some(bits) => parse_mysql_bit(input.text(), bits)?,
+                    None => parse_draft_value(input.text(), original)?,
+                };
                 if values_equal(&parsed, original) {
                     continue;
                 }
@@ -1506,6 +1563,7 @@ fn empty_for(original: &Value) -> Result<Value, String> {
         Value::Text(_) | Value::Null | Value::Default => Ok(Value::Text(String::new())),
         Value::Bool(_)
         | Value::Int(_)
+        | Value::UInt(_)
         | Value::Float(_)
         | Value::Bytes(_)
         | Value::Array(_)
@@ -1520,6 +1578,10 @@ fn parse_typed_literal(trimmed: &str, original: &Value) -> Result<Value, String>
             "false" | "f" | "0" => Ok(Value::Bool(false)),
             _ => Err(format!("expected a boolean, got {trimmed:?}")),
         },
+        Value::UInt(_) => trimmed
+            .parse::<u64>()
+            .map(Value::UInt)
+            .map_err(|_| format!("expected an unsigned integer, got {trimmed:?}")),
         Value::Int(_) => trimmed
             .parse::<i64>()
             .map(Value::Int)
@@ -1739,6 +1801,75 @@ mod tests {
             Page::DEFAULT_LIMIT,
         );
         assert!(!tabs.active_needs_load());
+    }
+
+    #[test]
+    fn mysql_bit_input_accepts_the_unsigned_range_and_write_tokens() {
+        assert_eq!(parse_mysql_bit("0", 1).unwrap(), Value::UInt(0));
+        assert_eq!(parse_mysql_bit("255", 8).unwrap(), Value::UInt(255));
+        assert_eq!(parse_mysql_bit("511", 9).unwrap(), Value::UInt(511));
+        assert_eq!(
+            parse_mysql_bit("18446744073709551615", 64).unwrap(),
+            Value::UInt(u64::MAX)
+        );
+        assert_eq!(parse_mysql_bit("NULL", 1).unwrap(), Value::Null);
+        assert_eq!(parse_mysql_bit("DEFAULT", 1).unwrap(), Value::Default);
+        for (text, width) in [
+            ("2", 1),
+            ("256", 8),
+            ("512", 9),
+            ("18446744073709551616", 64),
+            ("-1", 64),
+            ("0.5", 8),
+            ("EMPTY", 8),
+            ("abc", 8),
+        ] {
+            assert!(
+                parse_mysql_bit(text, width).is_err(),
+                "{text} in BIT({width})"
+            );
+        }
+    }
+
+    #[test]
+    fn mysql_bit_width_applies_to_null_edits_and_pasted_rows_only_on_mysql() {
+        let mut view = view_with("flags", &[(1, Value::Null)]);
+        view.set.columns[1].type_name = "BIT".into();
+        let mut flags = view.structure[0].clone();
+        flags.name = "flags".into();
+        flags.data_type = "bit(8)".into();
+        flags.is_primary_key = false;
+        flags.ordinal = 2;
+        view.structure.push(flags);
+        let table = |driver| ResultSource::Table {
+            driver,
+            table: TableRef::new("example", "bits"),
+            page: Page::first(),
+            total_rows: Some(1),
+            where_clause: String::new(),
+        };
+        view.source = table(Driver::MySql);
+        let mut row = PendingRowInsert::blank(&view);
+        row.set_from_text("flags", "256");
+        assert!(row.to_values().is_err());
+        row.set_from_text("flags", "255");
+        assert_eq!(
+            row.to_values().unwrap(),
+            [("flags".into(), Value::UInt(255))]
+        );
+        let mut draft = draft_over(&view, &[0]);
+        draft.fields[1].1.set_text("256");
+        assert!(draft.to_pending_batch(&view, &[]).is_err());
+        draft.fields[1].1.set_text("1");
+        assert_eq!(sole_change(&view, &draft).new_value, Value::UInt(1));
+
+        view.source = table(Driver::Postgres);
+        let mut pg = PendingRowInsert::blank(&view);
+        pg.set_from_text("flags", "00000001");
+        assert_eq!(
+            pg.to_values().unwrap(),
+            [("flags".into(), Value::Text("00000001".into()))]
+        );
     }
 
     #[test]

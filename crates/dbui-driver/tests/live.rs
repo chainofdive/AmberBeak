@@ -847,6 +847,46 @@ async fn mysql_binary_collations_keep_varchar_distinct_from_varbinary() {
     );
 }
 
+#[tokio::test]
+async fn mysql_bit_keys_and_conflict_checks_keep_every_bit() {
+    use dbui_driver::{RowBatch, RowUpdate};
+    let Some(fx) = live(Driver::MySql, "bit_keys").await else {
+        return;
+    };
+    let table = fx.table("masks");
+    let name = table.quoted(Driver::MySql);
+    fx.execute(&format!(
+        "CREATE TABLE {name} (id BIT(64) PRIMARY KEY, mask_bits BIT(9)) ENGINE=InnoDB"
+    ))
+    .await
+    .unwrap();
+    fx.execute(&format!(
+        "INSERT INTO {name} VALUES (18446744073709551614, 257), (18446744073709551615, 257)"
+    ))
+    .await
+    .unwrap();
+    let batch = RowBatch::of_updates(vec![RowUpdate {
+        pk: vec![("id".into(), Value::UInt(u64::MAX))],
+        original: vec![("mask_bits".into(), Value::UInt(257))],
+        changes: vec![("mask_bits".into(), Value::UInt(511))],
+    }]);
+    assert_eq!(fx.apply_changes(&table, &batch).await.unwrap(), 1);
+    assert!(matches!(
+        fx.apply_changes(&table, &batch).await,
+        Err(DriverError::Conflict(_))
+    ));
+    let QueryOutcome::Rows(set) = fx
+        .execute(&format!("SELECT * FROM {name} ORDER BY id"))
+        .await
+        .unwrap()
+        .outcome
+    else {
+        panic!("expected rows")
+    };
+    assert_eq!(set.rows[0].0, [Value::UInt(u64::MAX - 1), Value::UInt(257)]);
+    assert_eq!(set.rows[1].0, [Value::UInt(u64::MAX), Value::UInt(511)]);
+}
+
 both_engines!(
     a_hostile_table_name_survives_quoting,
     |fx: Fixture| async move {

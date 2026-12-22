@@ -15,7 +15,8 @@ use crate::tabs::{RowDraft, TabId, Tabs, WorkspaceTab};
 use crate::theme::{metrics, Theme};
 use dbui_app::commands;
 use dbui_app::domain::{
-    Catalog, Column, ColumnInfo, ConnectionId, Page, QueryOutcome, ResultSet, TableRef, Value,
+    Catalog, Column, ColumnInfo, ConnectionId, Driver, Page, QueryOutcome, ResultSet, TableRef,
+    Value,
 };
 use dbui_app::{
     session, store, ConnectionStatus, DbRuntime, RowUpdate, SavedConnectionTab, Session, Workspace,
@@ -115,6 +116,7 @@ impl SidebarItem {
 #[derive(Clone)]
 pub enum ResultSource {
     Table {
+        driver: Driver,
         table: TableRef,
         page: Page,
         total_rows: Option<i64>,
@@ -2115,6 +2117,7 @@ impl DbUi {
             self.abandoned.insert(old);
             self.release_load();
         }
+        let engine = driver.driver();
         let task = commands::open_table(
             &self.runtime,
             driver,
@@ -2176,6 +2179,7 @@ impl DbUi {
                                 *result = Some(ResultView::new(
                                     contents.rows,
                                     ResultSource::Table {
+                                        driver: engine,
                                         table: contents.table,
                                         page: contents.page,
                                         total_rows: contents.total_rows,
@@ -4689,10 +4693,10 @@ impl DbUi {
     pub(crate) fn add_row(&mut self, cx: &mut Context<Self>) {
         self.stash_current_draft(cx);
 
-        let (columns, structure) = match self.tabs.active() {
+        let row = match self.tabs.active() {
             Some(WorkspaceTab::Table {
                 result: Some(view), ..
-            }) => (view.set.columns.clone(), view.structure.clone()),
+            }) => crate::tabs::PendingRowInsert::blank(view),
             Some(WorkspaceTab::Table { result: None, .. }) => {
                 self.status = Status::info("Load the table first");
                 cx.notify();
@@ -4718,7 +4722,7 @@ impl DbUi {
             return;
         };
 
-        pending_inserts.push(crate::tabs::PendingRowInsert::blank(&columns, &structure));
+        pending_inserts.push(row);
         *editing_insert = Some(pending_inserts.len() - 1);
         *change_bubble_expanded = true;
         // A new row is not one of the stored ones, so nothing in the grid is
@@ -4788,13 +4792,7 @@ impl DbUi {
         };
         let copies: Vec<crate::tabs::PendingRowInsert> = values
             .iter()
-            .map(|values| {
-                crate::tabs::PendingRowInsert::duplicating(
-                    &view.set.columns,
-                    &view.structure,
-                    values,
-                )
-            })
+            .map(|values| crate::tabs::PendingRowInsert::duplicating(view, values))
             .collect();
 
         let count = copies.len();
@@ -4812,8 +4810,7 @@ impl DbUi {
                 result: Some(view),
                 ..
             }) => pending_inserts.get(index).map(|row| {
-                let mut copy =
-                    crate::tabs::PendingRowInsert::blank(&view.set.columns, &view.structure);
+                let mut copy = crate::tabs::PendingRowInsert::blank(view);
                 for (slot, (_, input, _)) in copy.fields.iter_mut().zip(row.fields.iter()) {
                     slot.1 =
                         crate::text_input::TextInput::with_text(input.text().to_string(), true);
@@ -4957,8 +4954,7 @@ impl DbUi {
             cx.notify();
             return;
         };
-        let columns = view.set.columns.clone();
-        let structure = view.structure.clone();
+        let columns = &view.set.columns;
 
         let mut taken: Vec<String> = Vec::new();
         let matched: Vec<Option<String>> = incoming
@@ -4992,7 +4988,7 @@ impl DbUi {
             .rows
             .iter()
             .map(|cells| {
-                let mut row = crate::tabs::PendingRowInsert::blank(&columns, &structure);
+                let mut row = crate::tabs::PendingRowInsert::blank(view);
                 for (cell, column) in cells.iter().zip(matched.iter()) {
                     if let Some(column) = column {
                         row.set_from_text(column, cell);

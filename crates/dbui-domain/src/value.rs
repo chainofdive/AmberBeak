@@ -20,6 +20,8 @@ pub enum Value {
     Null,
     Bool(bool),
     Int(i64),
+    /// An unsigned parameter keeps all 64 bits of a MySQL BIT field intact.
+    UInt(u64),
     Float(f64),
     Decimal(String),
     Text(String),
@@ -65,6 +67,7 @@ pub fn compare(left: &Value, right: &Value) -> Ordering {
         (Value::Null | Value::Default, _) => Ordering::Greater,
         (_, Value::Null | Value::Default) => Ordering::Less,
         (Value::Bool(a), Value::Bool(b)) => a.cmp(b),
+        (Value::UInt(a), Value::UInt(b)) => a.cmp(b),
         (Value::Bytes(a), Value::Bytes(b)) => a.cmp(b),
         (Value::Array(a), Value::Array(b)) => a
             .iter()
@@ -93,6 +96,7 @@ pub fn compare(left: &Value, right: &Value) -> Ordering {
 fn as_number(value: &Value) -> Option<f64> {
     match value {
         Value::Int(number) => Some(*number as f64),
+        Value::UInt(number) => Some(*number as f64),
         Value::Float(number) => Some(*number),
         Value::Decimal(text) => text.trim().parse().ok(),
         _ => None,
@@ -105,7 +109,7 @@ fn as_number(value: &Value) -> Option<f64> {
 fn sort_rank(value: &Value) -> u8 {
     match value {
         Value::Bool(_) => 0,
-        Value::Int(_) | Value::Float(_) | Value::Decimal(_) => 1,
+        Value::Int(_) | Value::UInt(_) | Value::Float(_) | Value::Decimal(_) => 1,
         Value::Temporal(_) => 2,
         Value::Text(_) | Value::Uuid(_) => 3,
         Value::Json(_) => 4,
@@ -170,7 +174,9 @@ impl Value {
         match self {
             Value::Null => ValueKind::Null,
             Value::Bool(_) => ValueKind::Bool,
-            Value::Int(_) | Value::Float(_) | Value::Decimal(_) => ValueKind::Number,
+            Value::Int(_) | Value::UInt(_) | Value::Float(_) | Value::Decimal(_) => {
+                ValueKind::Number
+            }
             Value::Text(_) => ValueKind::Text,
             Value::Bytes(_) => ValueKind::Binary,
             Value::Uuid(_) => ValueKind::Uuid,
@@ -193,6 +199,7 @@ impl Value {
             Value::Null => String::new(),
             Value::Bool(b) => b.to_string(),
             Value::Int(i) => i.to_string(),
+            Value::UInt(i) => i.to_string(),
             Value::Float(f) => format_float(*f),
             Value::Decimal(s) | Value::Text(s) | Value::Uuid(s) | Value::Json(s) => s.clone(),
             Value::Temporal(s) => s.clone(),
@@ -264,6 +271,7 @@ impl Value {
             Value::Null | Value::Default | Value::Unsupported(_) => "NULL".to_string(),
             Value::Bool(flag) => if *flag { "TRUE" } else { "FALSE" }.to_string(),
             Value::Int(number) => number.to_string(),
+            Value::UInt(number) => number.to_string(),
             Value::Float(number) if number.is_finite() => format!("{number:?}"),
             Value::Float(number) => match driver {
                 // Postgres has names for these; the others have no such value.
@@ -386,6 +394,18 @@ mod tests {
     fn integral_floats_keep_a_decimal_point() {
         assert_eq!(Value::Float(2.0).to_text(), "2.0");
         assert_eq!(Value::Int(2).to_text(), "2");
+    }
+
+    #[test]
+    fn unsigned_values_keep_all_64_bits_in_cells_sql_and_sorts() {
+        let high = Value::UInt(u64::MAX);
+        assert_eq!(high.to_cell(20), "18446744073709551615");
+        assert_eq!(high.sql_literal(Driver::MySql), "18446744073709551615");
+        assert_eq!(high.kind(), ValueKind::Number);
+        assert_eq!(
+            compare(&high, &Value::UInt(u64::MAX - 1)),
+            Ordering::Greater
+        );
     }
 
     #[test]

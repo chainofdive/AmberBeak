@@ -1737,6 +1737,7 @@ fn open_table_with_rows(
                     truncated: false,
                 },
                 ResultSource::Table {
+                    driver: Driver::Postgres,
                     table,
                     page: Page::first(),
                     total_rows: Some(count as i64),
@@ -6537,11 +6538,16 @@ fn duplicating_copies_a_key_the_table_cannot_generate(cx: &mut TestAppContext) {
         type_name: "text".into(),
     }];
 
-    let row = crate::tabs::PendingRowInsert::duplicating(
-        &columns,
-        &structure,
-        &[Value::Text("alpha".into())],
+    let result = crate::root::ResultView::new(
+        dbui_app::domain::ResultSet {
+            columns,
+            ..Default::default()
+        },
+        crate::root::ResultSource::Query { sql: String::new() },
+        String::new(),
+        structure,
     );
+    let row = crate::tabs::PendingRowInsert::duplicating(&result, &[Value::Text("alpha".into())]);
     assert_eq!(
         row.to_values().expect("parses"),
         vec![("slug".to_string(), Value::Text("alpha".into()))],
@@ -11635,6 +11641,84 @@ fn mysql_binary_collation_varchars_save_without_changing_binary_data(cx: &mut Te
         stored[0],
         ["https://example.org/b", "수정 완료 🦆", "FF0041"]
     );
+}
+
+#[gpui::test]
+fn mysql_bit_edits_and_duplicates_use_numeric_parameters(cx: &mut TestAppContext) {
+    use dbui_app::domain::Value;
+    if !live_tests_requested() {
+        return;
+    }
+    let driver = Driver::MySql;
+    let table = format!("dbui_ui_bits_{}", std::process::id());
+    live_exec(
+        driver,
+        &format!(
+            "CREATE TABLE {table} (
+                id INT AUTO_INCREMENT PRIMARY KEY, flags BIT(8), wide BIT(64),
+                nullable_bits BIT(64), active BIT(1), label VARCHAR(20), amount DECIMAL(15,2)
+            ) ENGINE=InnoDB"
+        ),
+    );
+    live_exec(
+        driver,
+        &format!("INSERT INTO {table} VALUES (1, 1, 18446744073709551615, NULL, 0, '001', 42.05)"),
+    );
+    let (view, cx) = open_live_table(cx, driver, &table);
+    view.update(cx, |view, cx| {
+        let result = view.tabs.active().unwrap().result().unwrap();
+        let row = &result.set.rows[0];
+        assert_eq!(row.get(1), Some(&Value::UInt(1)));
+        assert_eq!(row.get(2), Some(&Value::UInt(u64::MAX)));
+        assert_eq!(row.get(3), Some(&Value::Null));
+        view.begin_cell_edit(0, 1, cx);
+        view.cell_editor.set_text("256");
+        view.finish_cell_edit(cx);
+    });
+    cx.simulate_keystrokes("secondary-s");
+    settle(&view, cx, |view| matches!(view.status, Status::Error(_)));
+    view.update(cx, |view, cx| {
+        let message = describe(&view.status);
+        assert!(message.contains("BIT(8)"), "{message}");
+        for (column, text) in [(1, "1"), (2, "42"), (3, "18446744073709551615"), (4, "1")] {
+            view.begin_cell_edit(0, column, cx);
+            view.cell_editor.set_text(text);
+            view.finish_cell_edit(cx);
+        }
+        let edits = view.collect_batch_edits();
+        assert_eq!(edits.len(), 1);
+        assert_eq!(edits[0].changes.len(), 3);
+    });
+    cx.simulate_keystrokes("secondary-s");
+    settle_column(&view, cx, 2, &["42"]);
+
+    view.update(cx, |view, cx| {
+        assert_eq!(grid_rows(view)[0][2], "42", "{}", describe(&view.status));
+        view.grid_pointer_down(0, None, gpui::Modifiers::default(), cx);
+    });
+    cx.simulate_keystrokes("secondary-d");
+    view.update(cx, |view, _| assert_eq!(view.staged_insert_count(), 1));
+    cx.simulate_keystrokes("secondary-s");
+    settle(&view, cx, |view| {
+        view.staged_insert_count() == 0 || matches!(view.status, Status::Error(_))
+    });
+
+    // Numeric expressions make this independent of the client's BIT decoder.
+    let stored = live_exec(
+        driver,
+        &format!(
+            "SELECT flags+0, wide+0, nullable_bits+0, active+0, label, amount
+             FROM {table} ORDER BY id"
+        ),
+    );
+    live_exec(driver, &format!("DROP TABLE {table}"));
+    assert_eq!(stored.len(), 2);
+    for row in stored {
+        assert_eq!(
+            row,
+            ["1", "42", "18446744073709551615", "1", "001", "42.05"]
+        );
+    }
 }
 
 #[gpui::test]
