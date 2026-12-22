@@ -12123,6 +12123,55 @@ fn redis_live_create_scan_edit_persist_and_delete_require_explicit_clicks(cx: &m
     view.update(cx, |u, _| assert!(!u.redis_views.contains_key(&id)));
 }
 
+#[test]
+fn about_is_first_in_the_application_menu_with_or_without_sparkle() {
+    let menus = crate::menus();
+    let app = &menus[0];
+    assert_eq!(app.name.as_str(), "AmberBeak");
+    assert!(matches!(
+        &app.items[0],
+        gpui::MenuItem::Action { name, action, .. }
+            if name.as_str() == "About AmberBeak" && action.as_any().is::<crate::AboutAmberBeak>()
+    ));
+    #[cfg(amberbeak_sparkle)]
+    assert!(matches!(
+        &app.items[1],
+        gpui::MenuItem::Action { action, .. } if action.as_any().is::<crate::CheckForUpdates>()
+    ));
+}
+
+#[gpui::test]
+fn about_from_the_sliders_menu_shows_the_build_version_and_preserves_sql(cx: &mut TestAppContext) {
+    let _layout = layout_lock();
+    // Exercise the desktop prompt in GPUI's test window, without opening AppKit.
+    cx.update(|cx| cx.on_action(crate::about::show_prompt));
+    let (view, cx) = open(cx);
+    cx.update(|window, _| window.activate_window());
+    view.update(cx, |view, cx| {
+        open_sql_editor(view, cx);
+        set_sql_editor_text(view, "SELECT 42");
+        view.toggle_settings_menu(cx);
+    });
+    cx.run_until_parked();
+    let action = cx.debug_bounds("settings-about").unwrap();
+    cx.simulate_click(action.center(), gpui::Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(
+        cx.pending_prompt(),
+        Some((
+            "About AmberBeak".into(),
+            format!("Version {}", env!("CARGO_PKG_VERSION")),
+        ))
+    );
+    cx.simulate_prompt_answer("OK");
+    assert!(!cx.has_pending_prompt());
+    view.update(cx, |view, _| {
+        assert!(!view.settings_menu_open);
+        assert!(view.settings.is_none());
+        assert_eq!(sql_editor_text(view), "SELECT 42");
+    });
+}
+
 #[gpui::test]
 fn settings_shortcuts_work_over_startup_and_own_the_keyboard(cx: &mut TestAppContext) {
     let _layout = layout_lock();

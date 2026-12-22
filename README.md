@@ -51,6 +51,8 @@ On macOS install the Xcode command line tools and Python 3.9+, then run `make bu
 
 ## Settings and upgrades
 
+The top-right sliders menu shows the running version next to **About AmberBeak**. On a Mac, you can also choose **AmberBeak → About AmberBeak**. Viewing the version works offline.
+
 Open **Settings…** from the top-right sliders menu, the Mac app menu or the command palette. Use **⌘,** or **⌘;** on Mac and **Ctrl+,** or **Ctrl+;** elsewhere. Settings work before connecting. **Save** applies both sections, **Esc** cancels and **Reset** restores only the current section until you save. See also the [Korean guide](docs/SETTINGS.ko.md).
 
 | General setting | Default | Scope |

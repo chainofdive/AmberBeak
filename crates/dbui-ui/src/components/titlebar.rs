@@ -601,11 +601,7 @@ impl DbUi {
         .into_any_element()
     }
 
-    /// The gear menu: the app's own settings, as opposed to the data's.
-    ///
-    /// Everything here is also an action with a shortcut. The menu exists so
-    /// that none of them is *only* a shortcut -- the theme picker in
-    /// particular was previously reachable by ⌘⇧T and nothing else.
+    /// The sliders menu also shows the version on desktops without an app menu.
     fn render_settings_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.settings_menu_open {
             return None;
@@ -643,6 +639,19 @@ impl DbUi {
                         )
                         .debug_selector(|| "settings-open".into())
                         .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx))),
+                    )
+                    .child(
+                        menu_row(
+                            "settings-about",
+                            crate::about::TITLE,
+                            Some(crate::about::VERSION),
+                            theme,
+                        )
+                        .debug_selector(|| "settings-about".into())
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.close_settings_menu(cx);
+                            window.dispatch_action(Box::new(crate::AboutAmberBeak), cx);
+                        })),
                     )
                     .child(separator())
                     .child(

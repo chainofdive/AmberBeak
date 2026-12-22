@@ -16,6 +16,7 @@ macro_rules! shortcut {
     };
 }
 
+mod about;
 mod clock;
 mod components;
 mod er_layout;
@@ -123,6 +124,7 @@ pub fn run() {
             cx.activate(true);
         }
         // Bind before set_menus so the menu bar can show the key equivalents.
+        cx.on_action(about::show);
         cx.on_action(|_: &Quit, cx: &mut App| cx.quit());
         #[cfg(amberbeak_sparkle)]
         cx.on_action(|_: &CheckForUpdates, _| updater::check());
@@ -286,8 +288,10 @@ fn menus() -> Vec<Menu> {
         Menu {
             name: "AmberBeak".into(),
             items: vec![
+                MenuItem::action(about::TITLE, AboutAmberBeak),
                 #[cfg(amberbeak_sparkle)]
                 MenuItem::action("Check for Updates…", CheckForUpdates),
+                MenuItem::separator(),
                 MenuItem::action("Settings…", OpenSettings),
                 MenuItem::separator(),
                 MenuItem::action("Quit AmberBeak", Quit),
@@ -375,6 +379,7 @@ gpui::actions!(dbui, [CheckForUpdates]);
 gpui::actions!(
     dbui,
     [
+        AboutAmberBeak,
         Quit,
         OpenSettings,
         NewConnection,

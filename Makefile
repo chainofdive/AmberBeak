@@ -69,6 +69,9 @@ verify:
 	for key in CFBundleName CFBundleDisplayName CFBundleExecutable CFBundleIconFile; do \
 		test "$$(/usr/libexec/PlistBuddy -c "Print :$$key" "$(APP)/Contents/Info.plist")" = AmberBeak || exit 1; \
 	done
+	for key in CFBundleShortVersionString CFBundleVersion; do \
+		test "$$(/usr/libexec/PlistBuddy -c "Print :$$key" "$(APP)/Contents/Info.plist")" = "$(VERSION)" || exit 1; \
+	done
 	test -s "$(RES)/AmberBeak.icns"
 	test -s "$(RES)/LICENSE"
 	codesign --verify --strict --verbose=2 "$(CLI)"
