@@ -3,17 +3,35 @@
 //! Same contract as the Postgres decoder: dispatch on the reported type name,
 //! degrade to [`Value::Unsupported`] rather than failing the query.
 
-use dbui_domain::Value;
-use sqlx::mysql::MySqlRow;
+use dbui_domain::{ColumnInfo, Value};
+use sqlx::mysql::{MySqlColumn, MySqlRow};
 use sqlx::types::chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use sqlx::types::{BigDecimal, JsonValue};
-use sqlx::{Column, Row, TypeInfo};
+use sqlx::{Column, MySql, Row, Type, TypeInfo};
+
+fn type_name(column: &MySqlColumn) -> &str {
+    let info = column.type_info();
+    // MySQL also sets BINARY_FLAG on VARCHAR with a collation like ascii_bin.
+    // SQLx 0.9 names both cases VARBINARY, but its String compatibility check
+    // uses the wire collation and excludes actual binary strings.
+    match info.name() {
+        "VARBINARY" if <String as Type<MySql>>::compatible(info) => "VARCHAR",
+        name => name,
+    }
+}
+
+pub(super) fn column_info(column: &MySqlColumn) -> ColumnInfo {
+    ColumnInfo {
+        name: column.name().to_string(),
+        type_name: type_name(column).to_string(),
+    }
+}
 
 pub fn decode_row(row: &MySqlRow) -> Vec<Value> {
     (0..row.columns().len())
         .map(|index| {
-            let type_name = row.column(index).type_info().name().to_ascii_uppercase();
-            decode_cell(row, index, &type_name)
+            let name = type_name(row.column(index)).to_ascii_uppercase();
+            decode_cell(row, index, &name)
         })
         .collect()
 }
