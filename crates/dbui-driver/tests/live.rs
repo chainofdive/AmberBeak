@@ -796,6 +796,57 @@ both_engines!(
     }
 );
 
+#[tokio::test]
+async fn mysql_binary_collations_keep_varchar_distinct_from_varbinary() {
+    let Some(fx) = live(Driver::MySql, "varchar_binary_collations").await else {
+        return;
+    };
+    let table = fx.table("links");
+    let name = table.quoted(fx.driver());
+    fx.execute(&format!(
+        "CREATE TABLE {name} (
+            url VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin,
+            label VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin,
+            payload VARBINARY(255)
+        )"
+    ))
+    .await
+    .unwrap();
+
+    // Empty grids get their headers from a prepared statement, before any
+    // value is available to distinguish text from bytes.
+    let empty = fx.table_rows(&table, Page::first(), "", &[]).await.unwrap();
+    assert!(empty.rows.is_empty());
+    assert_eq!(
+        empty
+            .columns
+            .iter()
+            .map(|c| c.type_name.as_str())
+            .collect::<Vec<_>>(),
+        ["VARCHAR", "VARCHAR", "VARBINARY"]
+    );
+
+    // Identical, valid ASCII still has to stay binary in the third column.
+    fx.execute(&format!(
+        "INSERT INTO {name} VALUES ('https://example.org', '한글 🦆', 'https://example.org')"
+    ))
+    .await
+    .unwrap();
+    let result = fx.execute(&format!("SELECT * FROM {name}")).await.unwrap();
+    let QueryOutcome::Rows(set) = result.outcome else {
+        panic!("expected rows");
+    };
+    assert_eq!(set.columns, empty.columns);
+    assert_eq!(
+        set.rows[0].0,
+        [
+            Value::Text("https://example.org".into()),
+            Value::Text("한글 🦆".into()),
+            Value::Bytes(b"https://example.org".to_vec()),
+        ]
+    );
+}
+
 both_engines!(
     a_hostile_table_name_survives_quoting,
     |fx: Fixture| async move {

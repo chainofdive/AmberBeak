@@ -11424,39 +11424,17 @@ fn live_exec(driver: Driver, sql: &str) -> Vec<Vec<String>> {
     })
 }
 
-/// The whole reported flow: filter the rows, edit one of what is left, ⌘S --
-/// then ask the server, on a connection of its own, whether it landed.
-fn filtered_edit_commits_live(cx: &mut TestAppContext, driver: Driver) {
-    const TABLE: &str = "dbui_ui_filter_commit";
-
-    // The schema a table is addressed by: Postgres has `public`, MySQL calls
-    // the database itself the schema.
+fn open_live_table<'a>(
+    cx: &'a mut TestAppContext,
+    driver: Driver,
+    table: &str,
+) -> (Entity<DbUi>, &'a mut VisualTestContext) {
+    let config = live_config(driver, "live");
     let schema = match driver {
         Driver::Postgres => "public".to_string(),
-        _ => live_config(driver, "probe").database.clone(),
+        _ => config.database.clone(),
     };
-    let key = match driver {
-        Driver::Postgres => "id bigserial PRIMARY KEY",
-        _ => "id BIGINT AUTO_INCREMENT PRIMARY KEY",
-    };
-
-    live_exec(driver, &format!("DROP TABLE IF EXISTS {TABLE}"));
-    live_exec(
-        driver,
-        &format!("CREATE TABLE {TABLE} ({key}, name varchar(64) NOT NULL, team varchar(64))"),
-    );
-    live_exec(
-        driver,
-        &format!(
-            "INSERT INTO {TABLE} (name, team)
-             VALUES ('Ada','core'), ('Grace','ops'), ('Linus','core')"
-        ),
-    );
-
-    let (view, cx) = open_with(
-        cx,
-        Workspace::from_configs(vec![live_config(driver, "live")]),
-    );
+    let (view, cx) = open_with(cx, Workspace::from_configs(vec![config]));
     view.update(cx, |view, cx| {
         let id = view.workspace.entries()[0].id();
         view.connect(id, cx);
@@ -11476,9 +11454,36 @@ fn filtered_edit_commits_live(cx: &mut TestAppContext, driver: Driver) {
     });
 
     view.update(cx, |view, cx| {
-        view.open_table_tab(TableRef::new(&schema, TABLE), cx);
+        view.open_table_tab(TableRef::new(schema, table), cx);
     });
     settle_rows(&view, cx);
+    (view, cx)
+}
+
+/// The whole reported flow: filter the rows, edit one of what is left, ⌘S --
+/// then ask the server, on a connection of its own, whether it landed.
+fn filtered_edit_commits_live(cx: &mut TestAppContext, driver: Driver) {
+    const TABLE: &str = "dbui_ui_filter_commit";
+
+    let key = match driver {
+        Driver::Postgres => "id bigserial PRIMARY KEY",
+        _ => "id BIGINT AUTO_INCREMENT PRIMARY KEY",
+    };
+
+    live_exec(driver, &format!("DROP TABLE IF EXISTS {TABLE}"));
+    live_exec(
+        driver,
+        &format!("CREATE TABLE {TABLE} ({key}, name varchar(64) NOT NULL, team varchar(64))"),
+    );
+    live_exec(
+        driver,
+        &format!(
+            "INSERT INTO {TABLE} (name, team)
+             VALUES ('Ada','core'), ('Grace','ops'), ('Linus','core')"
+        ),
+    );
+
+    let (view, cx) = open_live_table(cx, driver, TABLE);
 
     // ⌘F, a WHERE, Enter -- the filter the report arrived with.
     cx.simulate_keystrokes("secondary-f");
@@ -11580,6 +11585,56 @@ fn an_edit_under_a_filter_commits_against_mysql(cx: &mut TestAppContext) {
         return;
     }
     filtered_edit_commits_live(cx, Driver::MySql);
+}
+
+#[gpui::test]
+fn mysql_binary_collation_varchars_save_without_changing_binary_data(cx: &mut TestAppContext) {
+    if !live_tests_requested() {
+        return;
+    }
+    let driver = Driver::MySql;
+    let table = format!("dbui_ui_varchar_bin_{}", std::process::id());
+    live_exec(
+        driver,
+        &format!(
+            "CREATE TABLE {table} (
+                id INT PRIMARY KEY,
+                url VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin,
+                label VARCHAR(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin,
+                payload VARBINARY(32)
+            ) ENGINE=InnoDB"
+        ),
+    );
+    live_exec(
+        driver,
+        &format!("INSERT INTO {table} VALUES (1, 'https://example.org/a', '한글', X'FF0041')"),
+    );
+
+    let (view, cx) = open_live_table(cx, driver, &table);
+    view.update(cx, |view, cx| {
+        for (column, text) in [(1, "https://example.org/b"), (2, "수정 완료 🦆")] {
+            view.begin_cell_edit(0, column, cx);
+            view.cell_editor.set_text(text);
+            view.finish_cell_edit(cx);
+        }
+        let edits = view.collect_batch_edits();
+        assert_eq!(edits.len(), 1, "{}", describe(&view.status));
+        assert_eq!(edits[0].changes.len(), 2);
+    });
+    cx.simulate_keystrokes("secondary-s");
+    settle(&view, cx, |view| {
+        view.collect_batch_edits().is_empty() || matches!(view.status, Status::Error(_))
+    });
+
+    let stored = live_exec(
+        driver,
+        &format!("SELECT url, label, HEX(payload) FROM {table}"),
+    );
+    live_exec(driver, &format!("DROP TABLE {table}"));
+    assert_eq!(
+        stored[0],
+        ["https://example.org/b", "수정 완료 🦆", "FF0041"]
+    );
 }
 
 #[gpui::test]
