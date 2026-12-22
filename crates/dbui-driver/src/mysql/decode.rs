@@ -50,10 +50,7 @@ fn decode_cell(row: &MySqlRow, index: usize, type_name: &str) -> Value {
         // A `BIGINT UNSIGNED` above 2^63 has no `i64` to land in. Keeping it
         // as an exact decimal string beats wrapping it into a negative number.
         "BIGINT UNSIGNED" => {
-            attempt!(row, index, u64, |v: u64| match i64::try_from(v) {
-                Ok(fits) => Value::Int(fits),
-                Err(_) => Value::Decimal(v.to_string()),
-            })
+            attempt!(row, index, u64, unsigned_value)
         }
         "FLOAT" => attempt!(row, index, f32, |v| Value::Float(f64::from(v))),
         "DOUBLE" => attempt!(row, index, f64, Value::Float),
@@ -70,7 +67,17 @@ fn decode_cell(row: &MySqlRow, index: usize, type_name: &str) -> Value {
                 v.to_string()
             ))
         }
-        "BINARY" | "VARBINARY" | "BLOB" | "TINYBLOB" | "MEDIUMBLOB" | "LONGBLOB" | "BIT" => {
+        "BIT" => {
+            // SQLx 0.9's u64 decoder handles BIT's big-endian bytes in both
+            // wire formats. Its type check also requires UNSIGNED, so bypass
+            // that check only for this known BIT column (at most 64 bits).
+            match row.try_get_unchecked::<Option<u64>, _>(index) {
+                Ok(None) => return Value::Null,
+                Ok(Some(value)) => return unsigned_value(value),
+                Err(_) => return Value::Unsupported("bit".into()),
+            }
+        }
+        "BINARY" | "VARBINARY" | "BLOB" | "TINYBLOB" | "MEDIUMBLOB" | "LONGBLOB" => {
             attempt!(row, index, Vec<u8>, Value::Bytes)
         }
         "DATE" => {
@@ -110,4 +117,11 @@ fn decode_cell(row: &MySqlRow, index: usize, type_name: &str) -> Value {
     }
 
     Value::Unsupported(type_name.to_ascii_lowercase())
+}
+
+fn unsigned_value(value: u64) -> Value {
+    match i64::try_from(value) {
+        Ok(fits) => Value::Int(fits),
+        Err(_) => Value::Decimal(value.to_string()),
+    }
 }

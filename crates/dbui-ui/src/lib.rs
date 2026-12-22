@@ -36,6 +36,7 @@ mod tabs;
 mod text_diff;
 mod text_input;
 mod theme;
+mod value_display;
 
 #[cfg(target_os = "macos")]
 mod mac_window;

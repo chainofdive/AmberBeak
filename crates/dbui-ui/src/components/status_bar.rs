@@ -49,7 +49,7 @@ impl DbUi {
         let detail = self.selected_cell.and_then(|(row, column)| {
             let view = self.tabs.active()?.result()?;
             let value = view.set.rows.get(row)?.get(column)?;
-            let name = view.set.columns.get(column)?.name.clone();
+            let info = view.set.columns.get(column)?;
             // An underlined value is not much of an affordance on its own, so
             // the bar says how to open it.
             let opens = if self.foreign_key_at(row, column).is_some() {
@@ -61,8 +61,9 @@ impl DbUi {
                 ""
             };
             Some(SharedString::from(format!(
-                "{name} = {}{opens}",
-                value.to_cell(180)
+                "{} = {}{opens}",
+                info.name,
+                crate::value_display::cell_text(value, info, 180)
             )))
         });
 

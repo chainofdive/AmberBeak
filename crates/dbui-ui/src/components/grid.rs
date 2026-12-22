@@ -173,7 +173,7 @@ impl DbUi {
 
                         let cells: Vec<AnyElement> = visible
                             .iter()
-                            .map(|(column, _)| {
+                            .map(|(column, info)| {
                                 let column = *column;
                                 let width = view
                                     .widths
@@ -188,17 +188,13 @@ impl DbUi {
                                 // value still there reads as the edit having
                                 // been dropped.
                                 let pending = staged_edit.and_then(|edit| {
-                                    view.set.columns.get(column).and_then(|info| {
-                                        edit.changes
-                                            .iter()
-                                            .find(|change| change.column == info.name)
-                                    })
+                                    edit.changes.iter().find(|change| change.column == info.name)
                                 });
                                 let text: SharedString = match pending {
                                     Some(change) => one_line_cell(&change.new_text).into(),
                                     None if is_null => "NULL".into(),
                                     None => value
-                                        .map(|v| v.to_cell(CELL_CHARS))
+                                        .map(|v| crate::value_display::cell_text(v, info, CELL_CHARS))
                                         .unwrap_or_default()
                                         .into(),
                                 };

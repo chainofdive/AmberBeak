@@ -513,7 +513,7 @@ impl RowDraft {
                     .structure
                     .iter()
                     .any(|meta| meta.name == column.name && meta.is_primary_key);
-                let text = agreed_text(&resolved, index, &column.name);
+                let text = agreed_text(&resolved, index, column);
                 (
                     column.name.clone(),
                     // Non-PK cells are always multiline editors so JSON / long
@@ -601,7 +601,9 @@ impl RowDraft {
                 // text but does not parse back, and reporting that as an error
                 // every time a row is selected would be a message about
                 // nothing the user did.
-                if input.text() == value_editor_text(original) {
+                if input.text()
+                    == value_editor_text_for_column(original, view.set.columns.get(index))
+                {
                     continue;
                 }
                 let parsed = parse_draft_value(input.text(), original)?;
@@ -640,9 +642,11 @@ impl RowDraft {
     /// was typed and anything staged.
     pub fn reset(&mut self, view: &ResultView) {
         let resolved = resolve_staged(&self.rows, view, &[]);
-        for (index, (name, input, _)) in self.fields.iter_mut().enumerate() {
+        for (index, ((_, input, _), column)) in
+            self.fields.iter_mut().zip(&view.set.columns).enumerate()
+        {
             let multiline = input.is_multiline();
-            *input = TextInput::with_text(agreed_text(&resolved, index, name), multiline);
+            *input = TextInput::with_text(agreed_text(&resolved, index, column), multiline);
         }
         self.message = None;
     }
@@ -678,16 +682,22 @@ fn resolve_staged<'a>(
 ///
 /// Returns on the first disagreement, which is what keeps selecting a few
 /// hundred rows from rendering every cell of every one of them.
-fn agreed_text(staged: &[StagedRow<'_>], index: usize, name: &str) -> String {
+fn agreed_text(staged: &[StagedRow<'_>], index: usize, column: &ColumnInfo) -> String {
     let mut shared: Option<String> = None;
     for (values, edit) in staged {
-        let text =
-            match edit.and_then(|edit| edit.changes.iter().find(|change| change.column == name)) {
-                // The buffer verbatim, not the value re-rendered: coming back to a
-                // row must not hand back a reformatted copy of what was typed.
-                Some(change) => change.edited_text.clone(),
-                None => values.get(index).map(value_editor_text).unwrap_or_default(),
-            };
+        let text = match edit.and_then(|edit| {
+            edit.changes
+                .iter()
+                .find(|change| change.column == column.name)
+        }) {
+            // The buffer verbatim, not the value re-rendered: coming back to a
+            // row must not hand back a reformatted copy of what was typed.
+            Some(change) => change.edited_text.clone(),
+            None => values
+                .get(index)
+                .map(|value| value_editor_text_for_column(value, Some(column)))
+                .unwrap_or_default(),
+        };
         match &shared {
             None => shared = Some(text),
             Some(seen) if *seen == text => {}
@@ -695,6 +705,20 @@ fn agreed_text(staged: &[StagedRow<'_>], index: usize, name: &str) -> String {
         }
     }
     shared.unwrap_or_default()
+}
+
+/// Keep the display seed and untouched-field comparison identical.
+fn value_editor_text_for_column(value: &Value, column: Option<&ColumnInfo>) -> String {
+    if let Some(text) =
+        column.and_then(|column| crate::value_display::readable_varbinary(value, column))
+    {
+        return if is_special_token(text) {
+            quote_draft_literal(text)
+        } else {
+            text.to_string()
+        };
+    }
+    value_editor_text(value)
 }
 
 /// Text shown / edited in a detail field (pretty JSON when applicable).

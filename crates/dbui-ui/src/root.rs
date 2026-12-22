@@ -309,7 +309,11 @@ fn column_widths(set: &ResultSet) -> Vec<f32> {
             let mut widest = column.name.chars().count();
             for row in set.rows.iter().take(SAMPLE) {
                 if let Some(value) = row.get(index) {
-                    widest = widest.max(value.to_cell(64).chars().count());
+                    widest = widest.max(
+                        crate::value_display::cell_text(value, column, 64)
+                            .chars()
+                            .count(),
+                    );
                 }
             }
             (widest as f32 * metrics::char_width() + metrics::cell_padding())
@@ -5189,16 +5193,25 @@ impl DbUi {
         let staged = self.collect_batch_edits();
         let copied = self.tabs.active().and_then(|tab| {
             let view = tab.result()?;
-            let name = view.set.columns.get(column)?.name.clone();
+            let info = view.set.columns.get(column)?;
             let pending = tab
                 .staged_edit_for_row(row, &staged)
-                .and_then(|edit| edit.changes.iter().find(|change| change.column == name))
+                .and_then(|edit| {
+                    edit.changes
+                        .iter()
+                        .find(|change| change.column == info.name)
+                })
                 .map(|change| change.new_text.clone());
             let text = match pending {
                 Some(text) => text,
-                None => crate::row_export::cell_text(view.set.rows.get(row)?.get(column)?),
+                None => {
+                    let value = view.set.rows.get(row)?.get(column)?;
+                    crate::value_display::readable_varbinary(value, info)
+                        .map(str::to_string)
+                        .unwrap_or_else(|| crate::row_export::cell_text(value))
+                }
             };
-            Some((name, text))
+            Some((info.name.clone(), text))
         });
         let Some((name, text)) = copied else {
             return false;
