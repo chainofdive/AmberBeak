@@ -11,12 +11,12 @@ use crate::sql_build;
 use async_trait::async_trait;
 use dbui_domain::CreateStatements;
 use dbui_domain::{
-    query, Catalog, Column, ColumnInfo, ConnectionConfig, DbObject, Driver, ForeignKey, Index,
-    ObjectKind, Page, QueryOutcome, QueryResult, QueryStats, ResultSet, Row as DomainRow, Schema,
+    query, Catalog, Column, ConnectionConfig, DbObject, Driver, ForeignKey, Index, ObjectKind,
+    Page, QueryOutcome, QueryResult, QueryStats, ResultSet, Row as DomainRow, Schema,
     ServerSession, SortKey, Table, TableRef, TlsMode, TransactionState, Value,
 };
 use sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions, MySqlSslMode};
-use sqlx::{AssertSqlSafe, Column as _, Row as _, SqlSafeStr as _, TypeInfo as _};
+use sqlx::{AssertSqlSafe, Row as _, SqlSafeStr as _};
 use std::time::{Duration, Instant};
 
 pub struct MySqlDriver {
@@ -117,10 +117,7 @@ impl MySqlDriver {
             set.columns = statement
                 .columns()
                 .iter()
-                .map(|column| ColumnInfo {
-                    name: column.name().to_string(),
-                    type_name: column.type_info().name().to_string(),
-                })
+                .map(decode::column_info)
                 .collect();
         }
     }
@@ -814,15 +811,7 @@ impl MySqlDriver {
 fn build_result_set(rows: Vec<sqlx::mysql::MySqlRow>, keep: usize) -> ResultSet {
     let columns = rows
         .first()
-        .map(|row| {
-            row.columns()
-                .iter()
-                .map(|column| ColumnInfo {
-                    name: column.name().to_string(),
-                    type_name: column.type_info().name().to_string(),
-                })
-                .collect()
-        })
+        .map(|row| row.columns().iter().map(decode::column_info).collect())
         .unwrap_or_default();
 
     let truncated = rows.len() > keep;
