@@ -12,49 +12,6 @@ use gpui::{
     SharedString,
 };
 
-/// Use the native minimal scroll on activation. GPUI measures the new
-/// viewport *after* consuming a scroll request, so recheck once on resize.
-/// Ordinary wheel scrolling must stay put while the selection is unchanged.
-pub(super) fn tab_scroller(
-    handle: &gpui::ScrollHandle,
-    active: Option<usize>,
-    changed: bool,
-) -> gpui::Div {
-    let Some(index) = active else {
-        return div();
-    };
-    if changed {
-        handle.scroll_to_item(index);
-    }
-    let before = handle.bounds();
-    let handle = handle.clone();
-    div().on_children_prepainted(move |_, window, _| {
-        let viewport = handle.bounds();
-        if viewport == before {
-            return;
-        }
-        let Some(item) = handle.bounds_for_item(index) else {
-            return;
-        };
-        let offset = handle.offset();
-        let max = handle.max_offset();
-        let x = offset
-            .x
-            .max(viewport.right() - item.right())
-            .min(viewport.left() - item.left())
-            .clamp(-max.width, px(0.));
-        let y = offset
-            .y
-            .max(viewport.bottom() - item.bottom())
-            .min(viewport.top() - item.top())
-            .clamp(-max.height, px(0.));
-        if offset != gpui::point(x, y) {
-            handle.set_offset(gpui::point(x, y));
-            window.request_animation_frame();
-        }
-    })
-}
-
 impl DbUi {
     pub(crate) fn render_tab_bar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let active = self.tabs.active;
@@ -286,7 +243,7 @@ impl DbUi {
                 .child(caption("No tabs open", theme))
                 .into_any_element()
         } else {
-            tab_scroller(&self.tab_strip_scroll, Some(active), reveal)
+            super::scrollbar::selection_scroller(&self.tab_strip_scroll, Some(active), reveal)
                 .id("workspace-tab-bar")
                 .track_scroll(&self.tab_strip_scroll)
                 .relative()

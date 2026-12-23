@@ -5080,6 +5080,64 @@ fn each_palette_draws(cx: &mut TestAppContext) {
     }
 }
 
+/// DB, Table and the other pickers share the same scrolling list. The first
+/// row stays selected while browsing with the mouse, even off screen.
+#[gpui::test]
+fn a_picker_allows_manual_scrolling_until_navigation_or_a_new_filter(cx: &mut TestAppContext) {
+    use gpui::{point, px, size, Modifiers, MouseButton, ScrollDelta, ScrollWheelEvent};
+
+    let _layout = layout_lock();
+    let names: Vec<_> = (0..40).map(|i| format!("item_{i:02}")).collect();
+    let tables: Vec<_> = names.iter().map(|name| (name.as_str(), &[][..])).collect();
+    let (view, cx) = with_catalog(cx, &tables);
+    cx.simulate_resize(size(px(1200.), px(780.)));
+    cx.simulate_keystrokes("secondary-p");
+    let scroll = view.read_with(cx, |ui, _| ui.palette.as_ref().unwrap().list_scroll.clone());
+    let bounds = scroll.bounds();
+    assert!(scroll.max_offset().height > bounds.size.height);
+    assert_eq!(scroll.offset().y, px(0.), "the heading is visible on open");
+    let wheel = |cx: &mut VisualTestContext, delta| {
+        cx.simulate_mouse_move(bounds.center(), None, Modifiers::none());
+        cx.simulate_event(ScrollWheelEvent {
+            position: bounds.center(),
+            delta,
+            ..Default::default()
+        });
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    };
+    wheel(cx, ScrollDelta::Pixels(point(px(0.), px(-180.))));
+    assert_eq!(scroll.offset().y, px(-180.));
+    wheel(cx, ScrollDelta::Lines(point(0., -5.)));
+    assert!(scroll.offset().y < px(-180.));
+
+    // The first match stays the same index even though the filter changed.
+    cx.simulate_keystrokes(&typing("i"));
+    assert_eq!(scroll.offset().y, px(0.));
+    let x = bounds.right() - px(5.);
+    let start = point(x, bounds.top() + px(8.));
+    let end = point(x, bounds.bottom() - px(8.));
+    cx.simulate_mouse_move(start, None, Modifiers::none());
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::none());
+    cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+    assert_eq!(scroll.offset().y, -scroll.max_offset().height);
+    cx.simulate_keystrokes("left right");
+    assert_eq!(
+        scroll.offset().y,
+        -scroll.max_offset().height,
+        "moving the caret leaves the list alone"
+    );
+    for (keys, row) in [("down", "palette-row-1"), ("up up", "palette-row-39")] {
+        cx.simulate_keystrokes(keys);
+        let item = cx.debug_bounds(row).unwrap();
+        assert!(item.top() >= bounds.top() && item.bottom() <= bounds.bottom());
+    }
+    cx.simulate_input("t");
+    assert!(scroll.max_offset().height > bounds.size.height);
+    assert_eq!(scroll.offset().y, px(0.));
+}
+
 /// Every theme, drawn -- a colour that does not exist is a compile error, but a
 /// theme whose stripe or selection is missing only shows up when painted.
 #[gpui::test]

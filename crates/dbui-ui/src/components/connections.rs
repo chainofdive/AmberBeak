@@ -236,7 +236,7 @@ impl DbUi {
                     .flex_1()
                     .min_h(px(0.))
                     .child(
-                        super::tabs::tab_scroller(
+                        super::scrollbar::selection_scroller(
                             &self.connection_scroll,
                             self.workspace.active_index(),
                             reveal,

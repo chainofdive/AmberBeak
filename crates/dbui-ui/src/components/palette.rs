@@ -39,7 +39,9 @@ pub struct Palette {
     pub kind: PaletteKind,
     pub query: TextInput,
     pub selected: usize,
-    /// Keeps the selected row visible while arrowing through the list.
+    /// Reveal once on open or keyboard navigation. Repeating the request
+    /// on every paint would undo wheel movement and scrollbar drags.
+    reveal_selection: bool,
     pub list_scroll: ScrollHandle,
 }
 
@@ -50,8 +52,19 @@ impl Palette {
             databases: None,
             query: TextInput::new(false),
             selected: 0,
+            reveal_selection: true,
             list_scroll: ScrollHandle::new(),
         }
+    }
+
+    fn select(&mut self, index: usize) {
+        self.selected = index;
+        self.reveal_selection = true;
+    }
+
+    pub(crate) fn query_changed(&mut self) {
+        self.select(0);
+        self.list_scroll.set_offset(Default::default());
     }
 }
 
@@ -916,29 +929,18 @@ impl DbUi {
         let rows = self.palette_rows(kind);
         let len = rows.len();
 
-        if key == "up" {
+        if matches!(key, "up" | "down") {
             if let Some(palette) = self.palette.as_mut() {
-                if len == 0 {
-                    palette.selected = 0;
+                let next = if len == 0 {
+                    0
+                } else if key == "down" {
+                    (palette.selected + 1) % len
                 } else if palette.selected == 0 {
-                    palette.selected = len - 1;
+                    len - 1
                 } else {
-                    palette.selected -= 1;
-                }
-            }
-            if kind == PaletteKind::Themes {
-                self.preview_selected_theme();
-            }
-            cx.notify();
-            return true;
-        }
-        if key == "down" {
-            if let Some(palette) = self.palette.as_mut() {
-                if len == 0 {
-                    palette.selected = 0;
-                } else {
-                    palette.selected = (palette.selected + 1) % len;
-                }
+                    palette.selected - 1
+                };
+                palette.select(next);
             }
             if kind == PaletteKind::Themes {
                 self.preview_selected_theme();
@@ -953,7 +955,7 @@ impl DbUi {
                 let name = name.clone();
                 self.delete_saved_query(&name, cx);
                 if let Some(palette) = self.palette.as_mut() {
-                    palette.selected = palette.selected.min(len.saturating_sub(2));
+                    palette.select(palette.selected.min(len.saturating_sub(2)));
                 }
             }
             cx.notify();
@@ -977,12 +979,14 @@ impl DbUi {
             return true;
         }
 
-        let _ = shift;
         let mut preview_themes = false;
         if let Some(palette) = self.palette.as_mut() {
+            let before = palette.query.text().to_owned();
             if palette.query.handle_key(keystroke, cx) {
-                palette.selected = 0;
-                preview_themes = palette.kind == PaletteKind::Themes;
+                if palette.query.text() != before {
+                    palette.query_changed();
+                    preview_themes = palette.kind == PaletteKind::Themes;
+                }
                 cx.notify();
             } else {
                 return true;
@@ -1452,9 +1456,11 @@ impl DbUi {
 
     pub(crate) fn render_palette(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = &self.theme;
-        let palette = self.palette.as_ref()?;
-        let kind = palette.kind;
-        let selected = palette.selected;
+        let kind = self.palette.as_ref()?.kind;
+        let rows = self.palette_rows(kind);
+        let palette = self.palette.as_mut()?;
+        let reveal = std::mem::take(&mut palette.reveal_selection);
+        let selected = palette.selected.min(rows.len().saturating_sub(1));
         let query = &palette.query;
 
         let placeholder = match kind {
@@ -1468,13 +1474,8 @@ impl DbUi {
             PaletteKind::SavedQueries => "Search saved queries…",
         };
 
-        let rows = self.palette_rows(kind);
-        let selected = if rows.is_empty() {
-            0
-        } else {
-            selected.min(rows.len() - 1)
-        };
         let list_scroll = palette.list_scroll.clone();
+        let mut selected_child = None;
 
         let list: Vec<AnyElement> = if rows.is_empty() {
             let empty = match kind {
@@ -1514,7 +1515,6 @@ impl DbUi {
         } else {
             let mut list = Vec::new();
             let mut last_section: Option<&str> = None;
-            let mut selected_child: Option<usize> = None;
             for (index, row) in rows.iter().enumerate() {
                 let section = row.section();
                 if last_section != Some(section) {
@@ -1695,9 +1695,6 @@ impl DbUi {
                 };
                 list.push(row_el);
             }
-            if let Some(child_ix) = selected_child {
-                list_scroll.scroll_to_item(child_ix);
-            }
             list
         };
 
@@ -1776,14 +1773,18 @@ impl DbUi {
                                     .min_h(px(0.))
                                     .max_h(metrics::scaled(360.))
                                     .child(
-                                        div()
-                                            .id("palette-list")
-                                            .track_scroll(&list_scroll)
-                                            .size_full()
-                                            .min_h(px(0.))
-                                            .overflow_y_scroll()
-                                            .pb_1()
-                                            .children(list),
+                                        super::scrollbar::selection_scroller(
+                                            &list_scroll,
+                                            selected_child,
+                                            reveal,
+                                        )
+                                        .id("palette-list")
+                                        .track_scroll(&list_scroll)
+                                        .size_full()
+                                        .min_h(px(0.))
+                                        .overflow_y_scroll()
+                                        .pb_1()
+                                        .children(list),
                                     )
                                     .child(crate::components::scrollbar::vertical_scrollbar(
                                         "palette-scrollbar",

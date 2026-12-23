@@ -30,6 +30,54 @@ const MIN_THUMB: f32 = 28.;
 /// Breathing room between the thumb and the edges of its track.
 const THUMB_INSET: f32 = 2.;
 
+/// Use the native minimal scroll on activation. GPUI measures the new
+/// viewport *after* consuming a scroll request, so recheck once on resize.
+/// Ordinary wheel scrolling must stay put while the selection is unchanged.
+pub(super) fn selection_scroller(
+    handle: &ScrollHandle,
+    active: Option<usize>,
+    changed: bool,
+) -> Div {
+    let Some(index) = active else {
+        return div();
+    };
+    let before = handle.bounds();
+    // A new list has no viewport yet. Scrolling against its zero bounds
+    // hides the section heading above the first choice.
+    if changed && before.size.width > px(0.) && before.size.height > px(0.) {
+        handle.scroll_to_item(index);
+    }
+    let handle = handle.clone();
+    div().on_children_prepainted(move |_, window, _| {
+        let viewport = handle.bounds();
+        // The opening animation can move the whole dialog under the pointer.
+        if viewport == before || (!changed && viewport.size == before.size) {
+            return;
+        }
+        let Some(item) = handle.bounds_for_item(index) else {
+            return;
+        };
+        let offset = handle.offset();
+        let max = handle.max_offset();
+        // Leave an already visible item where it is. The leading edge
+        // gives the lower bound and the trailing edge the upper bound.
+        let x = offset
+            .x
+            .min(viewport.right() - item.right())
+            .max(viewport.left() - item.left())
+            .clamp(-max.width, px(0.));
+        let y = offset
+            .y
+            .min(viewport.bottom() - item.bottom())
+            .max(viewport.top() - item.top())
+            .clamp(-max.height, px(0.));
+        if offset != point(x, y) {
+            handle.set_offset(point(x, y));
+            window.request_animation_frame();
+        }
+    })
+}
+
 /// The bar down the right-hand edge of `parent`.
 ///
 /// The caller's container has to be `relative()`, and this belongs *beside*

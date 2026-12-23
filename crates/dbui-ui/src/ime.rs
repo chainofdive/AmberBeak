@@ -244,7 +244,7 @@ impl DbUi {
         } else if let Some(sheet) = self.settings.as_mut() {
             sheet.clear_error();
         } else if let Some(palette) = self.palette.as_mut() {
-            palette.selected = 0;
+            palette.query_changed();
             if palette.kind == PaletteKind::Themes {
                 self.preview_selected_theme();
             }
