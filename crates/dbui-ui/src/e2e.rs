@@ -4764,6 +4764,13 @@ fn the_transaction_bar_shows_an_open_transaction_and_ends_it(cx: &mut TestAppCon
     });
     draw_at_every_size(&view, cx);
 
+    view.update(cx, |view, cx| view.refresh_catalog(cx));
+    settle(&view, cx, idle);
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.editor_transaction(), TransactionState::Open);
+        assert!(describe(&view.status).contains("transaction may show older data"));
+    });
+
     view.update(cx, |view, cx| view.end_editor_transaction("ROLLBACK", cx));
     settle(&view, cx, idle);
     view.update(cx, |view, _| {
@@ -10586,6 +10593,52 @@ fn settle_loaded(view: &Entity<DbUi>, cx: &mut VisualTestContext) {
     settle(view, cx, |view| view.loads_in_flight == 0);
 }
 
+#[gpui::test]
+fn only_result_refresh_picks_up_external_writes_in_table_and_sql_tabs(cx: &mut TestAppContext) {
+    let _layout = layout_lock();
+    let (view, cx, db) = open_connected(cx, "external-refresh");
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(780.)));
+    view.update(cx, |ui, cx| {
+        ui.open_table_tab(TableRef::new("main", "members"), cx);
+    });
+    settle_rows(&view, cx);
+    let update = |name: &str| {
+        let sql = format!("UPDATE members SET name = '{name}' WHERE id = 1 RETURNING name");
+        assert_eq!(read_back(&db.path, &sql)[0], [name]);
+    };
+    let current_name = |cx: &mut VisualTestContext| {
+        settle_loaded(&view, cx);
+        view.read_with(cx, |ui, _| {
+            grid_rows(ui).into_iter().find(|row| row[0] == "1").unwrap()[1].clone()
+        })
+    };
+    let refresh_list = |cx: &mut VisualTestContext| {
+        click_workspace_control(cx, "refresh-catalog");
+        settle(&view, cx, |ui| !matches!(ui.status, Status::Busy(_)));
+        view.read_with(cx, |ui, _| {
+            assert!(describe(&ui.status).contains("Table list refreshed"))
+        });
+    };
+    assert_eq!(current_name(cx), "Ada");
+    update("Adele");
+    refresh_list(cx);
+    assert_eq!(current_name(cx), "Ada");
+    click_workspace_control(cx, "refresh-result");
+    assert_eq!(current_name(cx), "Adele");
+
+    click_workspace_control(cx, "titlebar-sql");
+    view.update(cx, |ui, _| {
+        set_sql_editor_text(ui, "SELECT id, name FROM members WHERE id = 1")
+    });
+    cx.simulate_keystrokes("secondary-enter");
+    assert_eq!(current_name(cx), "Adele");
+    update("Alice");
+    refresh_list(cx);
+    assert_eq!(current_name(cx), "Adele");
+    cx.simulate_keystrokes("secondary-r");
+    assert_eq!(current_name(cx), "Alice");
+}
+
 /// Type into the sidebar over a loaded `members`, run `reload`, and require
 /// what was typed to still be staged on the other side of it.
 fn a_reload_keeps_the_typed_draft(
@@ -12604,7 +12657,7 @@ fn connection_rail_keeps_the_selected_environment_beside_the_toolbar(cx: &mut Te
         assert!(ui.is_read_only());
         assert!(ui.tabs.items.is_empty());
     });
-    for width in [1200., 800., 650., 520., 1200.] {
+    for width in [1200., 800., 710., 709., 650., 560., 520., 1200.] {
         cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(780.)));
         cx.run_until_parked();
         let mut previous = gpui::px(76.);
@@ -12614,6 +12667,8 @@ fn connection_rail_keeps_the_selected_environment_beside_the_toolbar(cx: &mut Te
             "titlebar-table",
             "environment-badge",
             "read-only-badge",
+            "refresh-catalog",
+            "titlebar-settings",
         ] {
             let b = cx.debug_bounds(control).unwrap();
             assert!(

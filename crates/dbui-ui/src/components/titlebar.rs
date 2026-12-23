@@ -215,6 +215,18 @@ impl DbUi {
                     theme,
                     false,
                 )
+                .debug_selector(|| "refresh-catalog".into())
+                .when(!redis && !compact, |button| {
+                    button.w_auto().gap_1().px_2().child("Catalog")
+                })
+                .tooltip(hint(
+                    if redis {
+                        "Refresh the key list"
+                    } else {
+                        "Refresh the table and view list only"
+                    },
+                    &self.theme,
+                ))
                 .on_click(cx.listener(|this, _, _window, cx| this.refresh_catalog(cx))),
             )
             .child(
@@ -232,6 +244,7 @@ impl DbUi {
                             theme,
                             settings_open,
                         )
+                        .debug_selector(|| "titlebar-settings".into())
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _: &MouseDownEvent, _, cx| {

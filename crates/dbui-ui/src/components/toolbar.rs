@@ -11,7 +11,7 @@ use super::icons::{
 };
 use super::text_field::{text_field, InputTarget};
 use super::{
-    caption, icon_button, menu_row, menu_surface, motion, toolbar_button, toolbar_icon_color,
+    caption, hint, icon_button, menu_row, menu_surface, motion, toolbar_button, toolbar_icon_color,
 };
 use crate::root::{DbUi, Focus, ResultSource};
 use crate::tabs::{TablePane, WorkspaceTab};
@@ -251,6 +251,18 @@ impl DbUi {
                             theme,
                             false,
                         )
+                        .debug_selector(|| "refresh-result".into())
+                        .tooltip(hint(
+                            if is_table {
+                                shortcut!("Reload table rows  ⌘R", "Reload table rows  Ctrl+R")
+                            } else {
+                                shortcut!(
+                                    "Run selected SQL or the current statement  ⌘R",
+                                    "Run selected SQL or the current statement  Ctrl+R"
+                                )
+                            },
+                            theme,
+                        ))
                         .on_click(cx.listener(|this, _, _window, cx| this.refresh_result(cx)))
                     })
                     .when(paging, |bar| {

@@ -1989,12 +1989,30 @@ impl DbUi {
     /// Re-read the catalog because a statement changed it, without saying so.
     ///
     /// The DDL's own verdict -- "CREATE TABLE users · OK" -- is what the user
-    /// is reading, and "Catalog refreshed" landing on top of it a moment later
-    /// is how that feedback went missing. A refresh nobody asked for keeps
-    /// quiet, failure included: the tree simply stays as it was, and ⌘R is
-    /// still there to be told about it.
+    /// is reading. A background catalog refresh should leave it in place,
+    /// even on failure. Refresh Catalog reports the outcome on demand.
     pub(crate) fn refresh_catalog_quietly(&mut self, cx: &mut Context<Self>) {
         self.reload_catalog(false, cx);
+    }
+
+    fn catalog_refresh_message(&self) -> &'static str {
+        use dbui_app::domain::TransactionState;
+        match self.tabs.active() {
+            Some(WorkspaceTab::Table { .. }) => shortcut!(
+                "Table list refreshed. Press ⌘R to reload rows.",
+                "Table list refreshed. Press Ctrl+R to reload rows."
+            ),
+            Some(WorkspaceTab::Sql { .. }) => match self.editor_transaction() {
+                TransactionState::Idle => {
+                    "Table list refreshed. Rerun your SELECT to update results."
+                }
+                TransactionState::Open => {
+                    "Table list refreshed. This transaction may show older data."
+                }
+                TransactionState::Failed => "Table list refreshed. The SQL transaction has failed.",
+            },
+            None => "Table list refreshed.",
+        }
     }
 
     fn reload_catalog(&mut self, narrate: bool, cx: &mut Context<Self>) {
@@ -2006,7 +2024,7 @@ impl DbUi {
         };
 
         if narrate {
-            self.status = Status::busy("Refreshing…");
+            self.status = Status::busy("Refreshing table list…");
         }
         let task = commands::refresh_catalog(&self.runtime, driver);
         cx.spawn(async move |this, cx| {
@@ -2018,7 +2036,7 @@ impl DbUi {
                             entry.set_catalog(catalog);
                         }
                         if narrate {
-                            this.status = Status::info("Catalog refreshed");
+                            this.status = Status::info(this.catalog_refresh_message());
                         }
                     }
                     Some(Err(error)) if narrate => this.status = Status::error(error.to_string()),
