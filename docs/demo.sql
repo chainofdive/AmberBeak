@@ -9,7 +9,8 @@
 --   docker compose exec -T postgres psql -U postgres -d dbui_demo < docs/demo.sql
 --
 -- Then point a connection at 127.0.0.1:55432, user `postgres`, password `dbui`,
--- database `dbui_demo`. This is also what the README screenshots show.
+-- database `dbui_demo`. The README screenshots use a separate SQLite sample
+-- in docs/sample/lagoon.sqlite, which needs no PostgreSQL server or Docker.
 --
 -- Re-running it drops and rebuilds only the objects below.
 

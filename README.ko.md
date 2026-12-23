@@ -1,22 +1,72 @@
-<img src="packaging/icons/Lagoon.svg" alt="오리와 데이터베이스 아이콘" width="112">
+<img align="right" src="packaging/icons/Lagoon.svg" alt="오리와 데이터베이스 아이콘" width="88">
 
-# AmberBeak 데스크톱 클라이언트
+# AmberBeak
 
-PostgreSQL, MySQL, SQLite, 단일 서버 Redis를 다루는 무료 데스크톱 앱입니다. [dbui v0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e)을 기반으로 Rust와 GPUI를 사용합니다.
+[English](README.md) · **[Mac용 앱 받기](https://github.com/chainofdive/AmberBeak/releases/latest)** · [SQLite 체험](#sqlite-샘플로-체험하기) · [dbui와 비교](#원작-dbui와의-차이)
 
-**개발 미리보기** · [English](README.md) · [검증 결과](docs/VALIDATION.md) · [MIT 라이선스](LICENSE)
+**PostgreSQL, MySQL, SQLite, 단일 서버 Redis**를 지원하는 무료 데스크톱 앱입니다. 왼쪽에서 연결을 전환해도 DB별로 SQL과 테이블 탭이 유지됩니다. 쿼리를 실행하기 전에 상단에서 접속 환경을 확인하세요.
 
-별도 앱 계정이나 유료 등급이 없고 연결 수와 탭 수에 과금하지 않습니다. 처음에는 개발용 DB에서 접속과 저장을 확인하세요.
+**개발 미리보기** · [MIT](LICENSE) · Apple Silicon, macOS 12 이상 · 가입이나 결제가 필요 없고 연결·탭 수에 제한이 없습니다.
 
-**[새 Mac에 설치하고 DataGrip 연결 가져오기](docs/MAC-DATAGRIP.ko.md)**에서 Aurora MySQL 8, AWS IAM과 SSO 설정 순서, Codex와 Claude Code에 붙여 넣을 요청문을 확인할 수 있습니다.
+[![매장 10곳의 매출을 SQL로 집계하고 오른쪽에서 송도점의 상세 결과를 확인하는 화면](docs/screenshots/sales-query.png)](docs/screenshots/sales-query.png)
+
+<p align="center">
+<a href="docs/screenshots/read-only.png"><img src="docs/screenshots/read-only.png" alt="운영 및 읽기 전용 배지와 주문 501~720번째 행이 표시된 두 번째 페이지" width="32%"></a>
+<a href="docs/screenshots/products.png"><img src="docs/screenshots/products.png" alt="밝은 테마에서 한글과 영어로 된 상품명과 제주 말차 상세 정보를 확인하는 화면" width="32%"></a>
+<a href="docs/screenshots/staged-changes.png"><img src="docs/screenshots/staged-changes.png" alt="두 상품의 가격과 재고를 저장하기 전에 기존 값과 변경할 값을 비교하는 화면" width="32%"></a>
+</p>
+
+*macOS용 AmberBeak 0.5.3에서 촬영했습니다. 개발·스테이징·운영 연결은 모두 샘플 파일의 복사본입니다. 이미지를 누르면 확대됩니다.*
+
+## SQLite 샘플로 체험하기
+
+**[lagoon.sqlite 받기](docs/sample/lagoon.sqlite?raw=true)** · 가상의 커피 전문점 ‘라군 커피’의 매장 10곳, 상품 20개, 주문 720건이 들어 있습니다. 서버나 Docker를 설치할 필요 없이 파일 하나로 체험할 수 있습니다.
+
+1. 시작 화면에서 **SQLite**를 선택합니다. 앱을 사용 중이라면 **⌘N**으로 새 연결을 열고 **SQLite**를 선택합니다.
+2. **Browse…** 버튼으로 `lagoon.sqlite`를 고른 뒤 연결 이름을 `Lagoon Coffee`로 지정하고 **Save & Connect**를 누릅니다.
+3. 상단 **SQL**을 누르고 아래 쿼리를 붙여 넣은 뒤 **⌘Return**으로 실행합니다. Windows와 Linux에서는 Ctrl+Enter를 누릅니다.
+
+```sql
+SELECT store, city,
+       COUNT(*) AS orders,
+       COUNT(DISTINCT nickname) AS members,
+       SUM(units) AS units,
+       SUM(total_krw) AS revenue_krw,
+       ROUND(AVG(total_krw)) AS avg_krw
+FROM order_totals
+WHERE status = 'paid'
+GROUP BY store, city
+ORDER BY revenue_krw DESC;
+```
+
+환불과 취소를 제외한 매장별 매출이 10행으로 나옵니다. 첫 행에 **송도점(Songdo)** 매출 **1,869,200원**과 결제 완료 주문 **72건**이 표시됩니다.
+
+편집도 해보려면 **Table**에서 `products`를 연 뒤 **제주 말차**의 `stock` 셀을 더블클릭해 `18`을 `30`으로 바꿔 보세요. Return을 누르고 하단 **Staged changes**를 펼치면 변경 전후를 비교할 수 있습니다. **Discard**를 누르면 원래 값으로 돌아갑니다. 이미 저장했다면 샘플을 다시 받거나 [생성 SQL](docs/sample/lagoon.sql)로 새 파일을 만들 수 있습니다.
+
+## 원작 dbui와의 차이
+
+AmberBeak은 [JosueRhea의 dbui 0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e)을 포크한 프로젝트입니다. Rust와 GPUI로 만든 데스크톱 앱, SQL 편집기, 편집 가능한 그리드, SSH 터널과 환경 태그는 원작에서 이어받았습니다. 아래 표는 [포크 시점부터 AmberBeak 0.5.3까지의 변경 내역](https://github.com/chainofdive/AmberBeak/compare/878e60bef27403571b23301a9230be09a29e6d7e...v0.5.3)을 기준으로 작성했습니다.
+
+| dbui 0.6.0 | AmberBeak 0.5.3에서 달라진 점 |
+|---|---|
+| 상단 제목 표시줄에 연결 탭 배치 | 왼쪽에서 연결을 전환하고 상단에서 **SQL**, **DB**, **Table**을 선택합니다. |
+| PostgreSQL, MySQL, SQLite 지원 | [단일 서버 Redis](docs/REDIS.ko.md)의 키, 값과 만료 시간을 조회하고 편집할 수 있습니다. |
+| TablePlus 연결 가져오기 | DataGrip, DBeaver, Sequel Ace도 지원합니다. 저장 전에 미리 볼 수 있고 기본값은 읽기 전용입니다. |
+| 비밀번호, TLS, SSH 터널 지원 | [RDS·Aurora IAM](docs/AWS.md), AWS SSO 로그인, TLS 호스트 이름 검증을 추가했습니다. |
+| 그리드 변경 내용 검토 후 저장 | 행을 수정하거나 삭제할 때 다른 세션의 변경과 충돌하는지 확인합니다. |
+| 행 제한에 걸린 SQL 결과를 내보낼 때 쿼리 재실행 | **Export**는 화면에 불러온 행을 저장합니다. **Run to CSV**를 선택하면 쿼리를 다시 실행해 전체 결과를 저장합니다. |
+| 환경별 색상과 운영 DB 쓰기 전 확인 | Production 연결에서 SQL 자동 기록, 편집기 초안 복원, 외부 도우미도 끕니다. |
+| 자체 업데이트를 지원하는 유니버설 DMG | 서명과 Apple 공증을 마친 Apple Silicon용 ZIP을 배포하고 GitHub Releases와 Sparkle로 업데이트합니다. |
+
+[검증 결과](docs/VALIDATION.md) · [빌드 및 테스트](https://github.com/chainofdive/AmberBeak/actions/workflows/desktop.yml)
 
 ## Mac에 설치하기
 
 **[GitHub Releases에서 받기](https://github.com/chainofdive/AmberBeak/releases/latest)** · Apple Silicon, macOS 12 이상
 
-1. `AmberBeak-…-macos-arm64.zip`을 풀고 **AmberBeak.app**을 응용 프로그램 폴더로 옮깁니다. Rust 설치는 필요 없습니다.
+1. `AmberBeak-…-macos-arm64.zip`을 풀고 **AmberBeak.app**을 응용 프로그램 폴더로 옮깁니다. Rust 설치는 필요 없습니다. 처음에는 샘플이나 개발용 DB에서 접속과 저장을 확인하세요.
 2. 0.4.0 이하를 사용 중이면 작업을 저장하고 앱을 종료한 뒤 같은 위치의 앱을 한 번 교체합니다. 설치 스크립트를 썼다면 아래 `--release` 명령에 `--replace`를 추가하면 이전 앱을 백업하고 CLI 링크를 유지합니다.
-3. 0.5.0 배포판부터 하루에 한 번 GitHub에서 새 버전을 확인하고 설치 전에 묻습니다. **AmberBeak → Check for Updates…**에서 직접 확인할 수 있습니다. [설정에서 자동 확인을 끄는 방법](docs/SETTINGS.ko.md#다른-mac에서-업데이트)도 참고하세요.
+3. 0.5.0 배포판부터 하루에 한 번 GitHub에서 새 버전을 확인하고 설치 전에 묻습니다. **AmberBeak → Check for Updates…** 메뉴에서 직접 확인할 수 있습니다. [설정에서 자동 확인을 끄는 방법](docs/SETTINGS.ko.md#다른-mac에서-업데이트)도 참고하세요.
 
 ## 소스에서 실행하기
 
@@ -37,7 +87,9 @@ Windows에서는 MSVC 빌드 도구가 필요합니다. Linux 의존성은 [빌�
 
 ## 기존 연결 가져오기
 
-앱에서 **Import Connections…**를 열면 DataGrip, TablePlus, DBeaver, Sequel Ace의 연결 설정을 검토할 수 있습니다. 필요한 행만 직접 선택하세요. 새 연결은 읽기 전용으로 시작합니다. DataGrip 비밀번호, SQL 기록이나 DB 데이터는 옮기지 않습니다.
+[새 Mac에 설치하고 DataGrip 연결 가져오기](docs/MAC-DATAGRIP.ko.md)에서 Aurora MySQL 8, AWS IAM과 SSO 설정 순서, Codex와 Claude Code에 붙여 넣을 요청문을 확인할 수 있습니다.
+
+앱의 **Import Connections…** 메뉴에서 DataGrip, TablePlus, DBeaver, Sequel Ace의 연결 설정을 검토할 수 있습니다. 필요한 행만 직접 선택하세요. 가져온 연결은 기본적으로 읽기 전용입니다. DataGrip 비밀번호, SQL 기록이나 DB 데이터는 옮기지 않습니다.
 
 배포판과 설정용 CLI를 함께 설치하려면 해당 버전의 저장소에서 다음 명령을 실행하세요. AWS 인증서를 사용하지 않으면 `--with-rds-ca`를 생략할 수 있습니다.
 
@@ -56,7 +108,7 @@ Windows에서는 MSVC 빌드 도구가 필요합니다. Linux 의존성은 [빌�
 
 ## SQL 연결과 조회
 
-1. 시작 화면에서 DB 종류를 선택합니다. PostgreSQL과 MySQL은 호스트, 포트, 사용자, 비밀번호와 DB 이름을 입력합니다. SQLite는 **Browse…**로 파일을 고릅니다.
+1. 시작 화면에서 DB 종류를 선택합니다. PostgreSQL과 MySQL은 호스트, 포트, 사용자, 비밀번호와 DB 이름을 입력합니다. SQLite는 **Browse…** 버튼으로 파일을 고릅니다.
 2. **Test**로 접속을 확인하고 **Save & Connect**를 누릅니다. 서버 인증서와 호스트 이름을 확인하려면 **Verify host**를 선택하고 필요한 CA 파일을 지정합니다. **Preferred**는 암호화되지 않은 연결로 전환될 수 있습니다.
 3. 왼쪽에서 테이블을 선택하면 기본 500행을 먼저 읽습니다. 하단의 **Count rows**를 누르면 정확한 전체 건수를 조회합니다. 셀을 더블클릭해 수정한 뒤 하단의 **Staged changes**에서 변경 내역을 확인합니다.
 4. 다른 세션이 같은 셀을 수정했거나 삭제할 행이 바뀌면 일괄 저장을 중단합니다. 서버 값과 내 변경을 확인하고 최신 데이터를 기준으로 다시 편집하세요.

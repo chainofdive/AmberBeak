@@ -2,6 +2,21 @@
 
 The performance measurements below cover the desktop preview on one development Mac before the rename to AmberBeak. The commands use the current package name. The supported file database is SQLite. See [build instructions](../README.md), [AWS setup](AWS.md) and [Desktop CI](https://github.com/chainofdive/AmberBeak/actions/workflows/desktop.yml).
 
+## SQLite sample in the README
+
+The [walkthrough](../README.md#try-the-sqlite-sample) and [screenshots](screenshots/) use AmberBeak 0.5.3 on macOS with separate copies of [Lagoon Coffee](sample/lagoon.sqlite). The connection labels describe local files. The app displayed 10 stores, showed orders 501–720 on the second page and discarded staged edits to two products without changing the file.
+
+Run this from the repository root to rebuild the sample in memory. The integrity check should return `ok`, the foreign key check should return no rows, and the last query should return `630|15822800` (paid orders and total sales in KRW).
+
+```sh
+sqlite3 -bail :memory: <<'SQL'
+.read docs/sample/lagoon.sql
+PRAGMA integrity_check;
+PRAGMA foreign_key_check;
+SELECT count(*), sum(total_krw) FROM order_totals WHERE status = 'paid';
+SQL
+```
+
 ## macOS updates in 0.5.0
 
 The Apple Silicon archive was signed with Developer ID, accepted by Apple’s notary service, stapled, extracted and assessed by Gatekeeper on macOS 26.5.2. A temporary home with a 0.4.0 app exercised the installer’s release path using a local copy of the archive. The CLI link, settings, connection file and backup were checked. An ad hoc archive failed the signing requirement before replacement.

@@ -1,18 +1,70 @@
-<img src="packaging/icons/Lagoon.svg" alt="AmberBeak duck and database icon" width="112">
+<img align="right" src="packaging/icons/Lagoon.svg" alt="AmberBeak duck and database icon" width="88">
 
 # AmberBeak
 
-[한국어 안내](README.ko.md) · [Validation and benchmarks](docs/VALIDATION.md) · [Build checks](https://github.com/chainofdive/AmberBeak/actions/workflows/desktop.yml)
+[한국어](README.ko.md) · **[Mac download](https://github.com/chainofdive/AmberBeak/releases/latest)** · [SQLite demo](#try-the-sqlite-sample) · [dbui fork](#changes-from-dbui)
 
-A free, native desktop client for **PostgreSQL, MySQL, SQLite and standalone Redis**, built with Rust and GPUI. This is a community fork of [JosueRhea/dbui](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e).
+A free, native desktop client for **PostgreSQL, MySQL, SQLite and standalone Redis**. Switch connections on the left to return to each database’s SQL and table tabs. Check the environment at the top before running a query.
 
-**Development preview** · MIT · No paid tiers, accounts or limits on connections and tabs. Test against a disposable database before using this build for operational work.
+**Development preview** · [MIT](LICENSE) · Apple Silicon, macOS 12+ · No account, paid tiers or limits on connections and tabs.
 
-**Moving from DataGrip?** Follow the [new Mac and Aurora MySQL IAM guide](docs/MAC-DATAGRIP.md) or [한국어 설치 및 이전 안내](docs/MAC-DATAGRIP.ko.md). Both include instructions you can give to Codex or Claude Code. Import Redis separately with the [Redis walkthrough](docs/REDIS.md).
+[![AmberBeak running a sales query across ten sample stores, with the selected result in Row details](docs/screenshots/sales-query.png)](docs/screenshots/sales-query.png)
+
+<p align="center">
+<a href="docs/screenshots/read-only.png"><img src="docs/screenshots/read-only.png" alt="Orders 501–720 on a connection marked Production and Read Only" width="32%"></a>
+<a href="docs/screenshots/products.png"><img src="docs/screenshots/products.png" alt="Light theme with English and Korean product names and Jeju Matcha selected" width="32%"></a>
+<a href="docs/screenshots/staged-changes.png"><img src="docs/screenshots/staged-changes.png" alt="Original and proposed prices and stock levels for two products" width="32%"></a>
+</p>
+
+*AmberBeak 0.5.3 on macOS. All three connections use local copies of the sample database. Click a screenshot to enlarge it.*
+
+## Try the SQLite sample
+
+**[Download lagoon.sqlite](docs/sample/lagoon.sqlite?raw=true)** to explore Lagoon Coffee, a fictional coffee shop with 10 locations, 20 products and 720 orders. No server, credentials or Docker required.
+
+1. Choose **SQLite** on the welcome screen or press **⌘N** and select **SQLite**.
+2. Use **Browse…** to select `lagoon.sqlite`, name the connection `Lagoon Coffee` and click **Save & Connect**.
+3. Click **SQL**, paste the query below and press **⌘Return** (Ctrl+Enter on Windows and Linux).
+
+```sql
+SELECT store, city,
+       COUNT(*) AS orders,
+       COUNT(DISTINCT nickname) AS members,
+       SUM(units) AS units,
+       SUM(total_krw) AS revenue_krw,
+       ROUND(AVG(total_krw)) AS avg_krw
+FROM order_totals
+WHERE status = 'paid'
+GROUP BY store, city
+ORDER BY revenue_krw DESC;
+```
+
+You should see 10 rows. **Songdo** comes first with **72 paid orders** and **₩1,869,200** in sales. The query excludes refunds and cancellations.
+
+To try editing, open **Table** → `products`, double-click the `stock` cell for **Jeju Matcha** and change `18` to `30`. Press Return, expand **Staged changes** and choose **Discard** to keep the original value. If you commit an edit, download a fresh copy to start over. The [SQL source](docs/sample/lagoon.sql) also builds the sample from scratch.
+
+## Changes from dbui
+
+AmberBeak is a community fork of [JosueRhea/dbui 0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e). The original project provides the Rust and GPUI desktop app, SQL editor, editable grid, SSH tunnels and environment tags. This comparison covers the [changes from that revision through AmberBeak 0.5.3](https://github.com/chainofdive/AmberBeak/compare/878e60bef27403571b23301a9230be09a29e6d7e...v0.5.3).
+
+| dbui 0.6.0 | What changed in AmberBeak 0.5.3 |
+|---|---|
+| Connection tabs in the title bar | Connections move to the left. **SQL**, **DB** and **Table** stay at the top. |
+| PostgreSQL, MySQL and SQLite | Adds a [standalone Redis browser](docs/REDIS.md) for keys, values and expiry. |
+| TablePlus import | Adds DataGrip, DBeaver and Sequel Ace imports with a preview and read-only defaults. |
+| Passwords, TLS and SSH tunnels | Adds [RDS and Aurora IAM](docs/AWS.md), AWS SSO login and TLS hostname verification. |
+| Review edits before committing | Checks for conflicting changes before updating or deleting rows. |
+| Exporting a truncated SQL result reruns the query | **Export** saves the displayed rows. **Run to CSV** explicitly reruns the query for the full result. |
+| Production colors and write confirmations | Production connections also disable automatic SQL history, draft restoration and the external assistant. |
+| Universal DMG with a built-in updater | Signed and notarized Apple Silicon ZIP with Sparkle updates from GitHub Releases. |
+
+[Validation and benchmarks](docs/VALIDATION.md) · [Build checks](https://github.com/chainofdive/AmberBeak/actions/workflows/desktop.yml)
 
 ## Install on a Mac
 
-**[Download the latest signed Mac release](https://github.com/chainofdive/AmberBeak/releases/latest)** for Apple Silicon, macOS 12 or later. Unzip the macOS arm64 archive and move **AmberBeak.app** to Applications before opening it. For an existing installation, save work, quit, and replace the app in its original location. Versions through 0.4.0 need this one manual upgrade.
+**[Download the latest signed Mac release](https://github.com/chainofdive/AmberBeak/releases/latest)** for Apple Silicon, macOS 12 or later. Unzip the macOS arm64 archive and move **AmberBeak.app** to Applications before opening it. For an existing installation, save work, quit, and replace the app in its original location. Versions through 0.4.0 need this one manual upgrade. Try a disposable database before connecting to an operational system.
+
+**Moving from DataGrip?** Follow the [new Mac and Aurora MySQL IAM guide](docs/MAC-DATAGRIP.md) or [한국어 설치 및 이전 안내](docs/MAC-DATAGRIP.ko.md). Both include instructions you can give to Codex or Claude Code. Import Redis separately with the [Redis walkthrough](docs/REDIS.md).
 
 The release app checks GitHub daily while running and asks before installation. Choose **AmberBeak → Check for Updates…** to check now. To disable scheduled checks, open **Settings → General**, turn off **Check for updates automatically**, then save. The app will postpone a restart during a query, an open transaction or editing. Save your SQL and close non-empty SQL tabs across all connections before installing.
 
