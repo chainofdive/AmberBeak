@@ -12,6 +12,10 @@ Use Python 3.9 or newer for the notices generator. The build includes the projec
 2. Run `make verify` to check the property list, identity and signature. Launch with `open build/AmberBeak.app`.
 3. Run `make zip-app` for a local archive and SHA-256 checksum. The command never publishes or uploads anything.
 
+### Check window dragging on macOS
+
+GPUI tests cover which controls request a drag. To check AppKit tracking, drag the window quickly between displays with different scale factors in both directions. Try both the empty part of the title bar and the space to the right of the `+` button in the tab bar. The point you grabbed should stay under the pointer. Check that the content fills the window and responds to clicks on both displays. Reorder a tab and drag from the SQL button to verify that the window stays put.
+
 ### App icons
 
 | Grid | Lagoon (default) | Prompt |

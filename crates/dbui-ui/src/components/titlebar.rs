@@ -10,8 +10,31 @@ use crate::theme::{metrics, Theme};
 use dbui_app::domain::Driver;
 use gpui::{
     deferred, div, prelude::*, px, AnyElement, ClickEvent, Context, MouseButton, MouseDownEvent,
-    MouseUpEvent, SharedString, Window, WindowControlArea,
+    SharedString, Window, WindowControlArea,
 };
+
+/// Keep the drag target next to the controls, outside any reorderable tabs.
+/// AppKit needs the original press, so do not wait for a move or a redraw.
+pub(super) fn window_drag_area(name: &'static str) -> gpui::Div {
+    div()
+        .debug_selector(move || name.into())
+        .flex_1()
+        .min_w(px(0.))
+        .h_full()
+        .window_control_area(WindowControlArea::Drag)
+        .on_mouse_down(MouseButton::Left, |event, window, _cx| {
+            if event.click_count == 2 {
+                window.titlebar_double_click();
+                return;
+            }
+            #[cfg(all(target_os = "macos", not(test)))]
+            crate::mac_window::perform_window_drag();
+            #[cfg(all(not(target_os = "macos"), not(test)))]
+            window.start_window_move();
+            #[cfg(test)]
+            crate::e2e::record_window_drag(_cx);
+        })
+}
 
 impl DbUi {
     pub(crate) fn render_titlebar(
@@ -174,40 +197,7 @@ impl DbUi {
                     .debug_selector(|| "read-only-badge".into())
                     .child(if narrow { "RO" } else { "READ ONLY" })
             }))
-            // The leftover width, and the only part of the bar that moves the
-            // window. It was tried as a layer behind the whole titlebar, to
-            // win back the strips above and below the tabs -- but a layer is a
-            // sibling of the controls, not an ancestor, so it saw their
-            // presses too and a tab drag moved the window again. A gap that
-            // overlaps nothing cannot have that problem.
-            .child(
-                div()
-                    .id("titlebar-drag")
-                    .flex_1()
-                    .min_w(metrics::scaled(16.))
-                    .h_full()
-                    .window_control_area(WindowControlArea::Drag)
-                    // Press here; move and release on the root view. The
-                    // pointer leaves this strip on the first frame of a drag,
-                    // the same way every other handle in the window works.
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _: &MouseDownEvent, _window, _cx| {
-                            this.begin_titlebar_drag();
-                        }),
-                    )
-                    .on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(|this, _: &MouseUpEvent, _window, _cx| {
-                            this.end_titlebar_drag();
-                        }),
-                    )
-                    .on_click(move |event: &ClickEvent, window: &mut Window, _cx| {
-                        if event.click_count() == 2 {
-                            window.titlebar_double_click();
-                        }
-                    }),
-            )
+            .child(window_drag_area("titlebar-drag").min_w(metrics::scaled(16.)))
             .when(!redis, |bar| {
                 bar.child(
                     icon_button("titlebar-assistant", "✦", theme, self.assistant_open)

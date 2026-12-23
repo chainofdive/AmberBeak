@@ -475,15 +475,6 @@ pub struct DbUi {
     /// Schema tree width, in unzoomed pixels -- so a rail the user has
     /// resized still scales with ⌘+ like everything else.
     pub(crate) sidebar_width: f32,
-    /// A press is on the titlebar's drag strip and the window is following the
-    /// pointer.
-    ///
-    /// State here rather than a cell owned by the titlebar's own element:
-    /// `render_titlebar` runs every frame and would hand each one a fresh cell,
-    /// so a flag set on mouse-down was gone by the next repaint. That went
-    /// unnoticed while the move handler only had to fire once -- it used to
-    /// hand off to AppKit, which then ran the drag itself.
-    pub(crate) titlebar_drag: bool,
     /// Live drag for the left rail: `(pointer x, width)` at the grab.
     pub(crate) sidebar_drag: Option<(Pixels, f32)>,
     /// Row detail panel width, in unzoomed pixels.
@@ -803,7 +794,6 @@ impl DbUi {
             sidebar_cursor: None,
             theme_prev: None,
             sidebar_width: SIDEBAR_WIDTH_DEFAULT,
-            titlebar_drag: false,
             sidebar_drag: None,
             detail_width: DETAIL_WIDTH_DEFAULT,
             translucent: store::default_translucent(),
@@ -3978,45 +3968,6 @@ impl DbUi {
     }
 
     // -- dragging a tab along the strip -------------------------------------
-
-    /// Start moving the window from the titlebar's drag strip.
-    ///
-    /// macOS only in effect: everywhere else the platform still owns window
-    /// movement and there is nothing for us to track. See `mac_window`.
-    pub(crate) fn begin_titlebar_drag(&mut self) {
-        self.titlebar_drag = true;
-        #[cfg(target_os = "macos")]
-        crate::mac_window::begin_window_drag();
-    }
-
-    /// The pointer has moved with the titlebar in hand.
-    ///
-    /// No `notify`: the window moves at the window-server level, and nothing
-    /// this view draws has changed.
-    ///
-    /// The move itself waits for the next turn of the main loop. Made here,
-    /// inside the mouse event, a move that carries the window onto a screen
-    /// of another scale has AppKit report the new scale on the spot -- while
-    /// gpui still holds the window for the event -- and gpui drops the report.
-    /// The drawable went to 2x, the layout stayed at 1x, and the whole app was
-    /// drawn at half size in the top-left corner of the window. `cx.defer` is
-    /// not late enough: it still runs inside the event.
-    pub(crate) fn drag_titlebar(&mut self, cx: &mut Context<Self>) {
-        if !self.titlebar_drag {
-            return;
-        }
-        #[cfg(target_os = "macos")]
-        cx.spawn(async move |_, _| crate::mac_window::drag_window())
-            .detach();
-        #[cfg(not(target_os = "macos"))]
-        let _ = cx;
-    }
-
-    pub(crate) fn end_titlebar_drag(&mut self) {
-        self.titlebar_drag = false;
-        #[cfg(target_os = "macos")]
-        crate::mac_window::end_window_drag();
-    }
 
     pub(crate) fn begin_tab_drag(&mut self, id: crate::tabs::TabId, x: Pixels) {
         self.tab_drag = Some(TabDrag {
@@ -7460,8 +7411,7 @@ impl Render for DbUi {
             // The pointer leaves the 5px grab strip on the first frame of a
             // drag, so the tracking lives on the root instead.
             .when(
-                self.titlebar_drag
-                    || self.change_bubble_drag.is_some()
+                self.change_bubble_drag.is_some()
                     || self.editor_drag.is_some()
                     || self.row_drag.is_some()
                     || self.column_drag.is_some()
@@ -7471,7 +7421,6 @@ impl Render for DbUi {
                     || self.detail_drag.is_some(),
                 |root| {
                     root.on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                        this.drag_titlebar(cx);
                         // The carried copy follows every move, not just the
                         // ones that cross into a new slot.
                         let carrying = this.tab_drag.as_ref().is_some_and(|drag| drag.moved)
@@ -7501,7 +7450,6 @@ impl Render for DbUi {
                     .on_mouse_up(
                         MouseButton::Left,
                         cx.listener(|this, _: &MouseUpEvent, _window, cx| {
-                            this.end_titlebar_drag();
                             this.end_change_bubble_drag(cx);
                             this.end_editor_drag(cx);
                             this.end_row_drag(cx);
@@ -7518,7 +7466,6 @@ impl Render for DbUi {
                     .on_mouse_up_out(
                         MouseButton::Left,
                         cx.listener(|this, _: &MouseUpEvent, _window, cx| {
-                            this.end_titlebar_drag();
                             this.end_change_bubble_drag(cx);
                             this.end_editor_drag(cx);
                             this.end_row_drag(cx);

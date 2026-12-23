@@ -324,5 +324,6 @@ impl DbUi {
                         this.open_sql_tab(cx);
                     })),
             )
+            .child(super::titlebar::window_drag_area("work-tabs-drag"))
     }
 }

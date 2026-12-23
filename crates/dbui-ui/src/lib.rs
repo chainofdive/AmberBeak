@@ -136,6 +136,10 @@ pub fn run() {
         let bounds = Bounds::centered(None, size(px(1200.), px(780.)), cx);
         let options = WindowOptions {
             focus: activate,
+            // Stop AppKit dragging from buttons in the transparent titlebar.
+            // Our two empty drag areas explicitly hand off their mouse-down.
+            #[cfg(target_os = "macos")]
+            is_movable: false,
             app_id: Some("com.chainofdive.amberbeak".into()),
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
@@ -214,9 +218,6 @@ pub fn run() {
             })
             .expect("failed to open window");
 
-        // Only now: there is no window to set it on before this.
-        #[cfg(target_os = "macos")]
-        mac_window::disable_native_window_drag();
         #[cfg(amberbeak_sparkle)]
         updater::start(_window, cx.to_async());
     });

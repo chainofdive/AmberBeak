@@ -7430,6 +7430,65 @@ fn closing_a_connection_holding_changes_asks_first(cx: &mut TestAppContext) {
     });
 }
 
+// GPUI's test platform has no Window Server. Count handoffs in this app so
+// the test can distinguish a native drag request from an inert spacer.
+#[derive(Default)]
+struct WindowDrags(usize);
+impl gpui::Global for WindowDrags {}
+
+pub(crate) fn record_window_drag(cx: &mut gpui::App) {
+    cx.default_global::<WindowDrags>().0 += 1;
+}
+
+#[gpui::test]
+fn window_drag_starts_on_press_only_in_free_space(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton};
+    let _layout = layout_lock();
+    let (view, cx) = open_table_with_rows(cx, 2);
+    let ids = view.update(cx, open_three_tabs);
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(780.)));
+    cx.run_until_parked();
+
+    let title = cx.debug_bounds("titlebar-drag").unwrap();
+    let gap = cx.debug_bounds("work-tabs-drag").unwrap();
+    let plus = cx.debug_bounds("new-tab").unwrap();
+    let tab = view.read_with(cx, |ui, _| ui.tab_strip_scroll.bounds_for_item(0).unwrap());
+    assert!(title.left() >= cx.debug_bounds("active-connection").unwrap().right());
+    assert!(gap.left() >= plus.right() && gap.top() >= title.bottom());
+    let requests =
+        |cx: &mut VisualTestContext| cx.update(|_, app| app.default_global::<WindowDrags>().0);
+    for (index, area) in [title, gap].into_iter().enumerate() {
+        assert!(area.size.width > gpui::px(100.));
+        // No mouse move is needed. A native drag may swallow the mouse-up.
+        cx.simulate_mouse_down(area.center(), MouseButton::Left, Modifiers::default());
+        assert_eq!(requests(cx), index + 1);
+        cx.simulate_mouse_move(tab.center(), Some(MouseButton::Left), Modifiers::default());
+        cx.simulate_mouse_up(tab.center(), MouseButton::Left, Modifiers::default());
+    }
+    view.read_with(cx, |ui, _| {
+        assert_eq!(ui.tabs.active_id(), Some(ids[2]));
+        assert!(ui.tab_drag.is_none());
+    });
+    cx.simulate_event(gpui::MouseDownEvent {
+        position: title.center(),
+        button: MouseButton::Left,
+        click_count: 2,
+        ..Default::default()
+    });
+    cx.simulate_mouse_up(title.center(), MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_down(gap.center(), MouseButton::Right, Modifiers::default());
+    cx.simulate_mouse_up(gap.center(), MouseButton::Right, Modifiers::default());
+    cx.simulate_mouse_down(tab.center(), MouseButton::Left, Modifiers::default());
+    view.read_with(cx, |ui, _| {
+        assert_eq!(ui.tab_drag.as_ref().unwrap().id, ids[0])
+    });
+    cx.simulate_mouse_up(tab.center(), MouseButton::Left, Modifiers::default());
+    click_workspace_control(cx, "new-tab");
+    click_workspace_control(cx, "titlebar-sql");
+    assert_eq!(requests(cx), 2);
+    view.read_with(cx, |ui, _| assert_eq!(ui.tabs.items.len(), 5));
+}
+
 // -- dragging a tab along the strip -----------------------------------------
 
 /// Dragging a tab with the *pointer*, over the strip as it is actually drawn.
