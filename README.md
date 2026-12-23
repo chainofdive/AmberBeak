@@ -45,11 +45,11 @@ To try editing, open **Table** → `products`, double-click the `stock` cell for
 
 ## Changes from dbui
 
-AmberBeak is a community fork of [JosueRhea/dbui 0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e). The original project provides the Rust and GPUI desktop app, SQL editor, editable grid, SSH tunnels and environment tags. This comparison covers the [changes from that revision through AmberBeak 0.5.3](https://github.com/chainofdive/AmberBeak/compare/878e60bef27403571b23301a9230be09a29e6d7e...v0.5.3).
+AmberBeak is a community fork of [JosueRhea/dbui 0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e). The original project provides the Rust and GPUI desktop app, SQL editor, editable grid, SSH tunnels and environment tags. This comparison covers the [changes from that revision through AmberBeak 0.5.4](https://github.com/chainofdive/AmberBeak/compare/878e60bef27403571b23301a9230be09a29e6d7e...v0.5.4).
 
-| dbui 0.6.0 | What changed in AmberBeak 0.5.3 |
+| dbui 0.6.0 | What changed in AmberBeak 0.5.4 |
 |---|---|
-| Connection tabs in the title bar | Connections move to the left. **SQL**, **DB** and **Table** stay at the top. |
+| Connection tabs in the title bar | Connections move to the left. **SQL**, **DB** and **Table** stay at the top. On macOS, drag the empty title bar or the space after the tab bar’s **+** to move the window between displays. |
 | PostgreSQL, MySQL and SQLite | Adds a [standalone Redis browser](docs/REDIS.md) for keys, values and expiry. |
 | TablePlus import | Adds DataGrip, DBeaver and Sequel Ace imports with a preview and read-only defaults. |
 | Passwords, TLS and SSH tunnels | Adds [RDS and Aurora IAM](docs/AWS.md), AWS SSO login and TLS hostname verification. |

@@ -45,11 +45,11 @@ ORDER BY revenue_krw DESC;
 
 ## 원작 dbui와의 차이
 
-AmberBeak은 [JosueRhea의 dbui 0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e)을 포크한 프로젝트입니다. Rust와 GPUI로 만든 데스크톱 앱, SQL 편집기, 편집 가능한 그리드, SSH 터널과 환경 태그는 원작에서 이어받았습니다. 아래 표는 [포크 시점부터 AmberBeak 0.5.3까지의 변경 내역](https://github.com/chainofdive/AmberBeak/compare/878e60bef27403571b23301a9230be09a29e6d7e...v0.5.3)을 기준으로 작성했습니다.
+AmberBeak은 [JosueRhea의 dbui 0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e)을 포크한 프로젝트입니다. Rust와 GPUI로 만든 데스크톱 앱, SQL 편집기, 편집 가능한 그리드, SSH 터널과 환경 태그는 원작에서 이어받았습니다. 아래 표는 [포크 시점부터 AmberBeak 0.5.4까지의 변경 내역](https://github.com/chainofdive/AmberBeak/compare/878e60bef27403571b23301a9230be09a29e6d7e...v0.5.4)을 기준으로 작성했습니다.
 
-| dbui 0.6.0 | AmberBeak 0.5.3에서 달라진 점 |
+| dbui 0.6.0 | AmberBeak 0.5.4에서 달라진 점 |
 |---|---|
-| 상단 제목 표시줄에 연결 탭 배치 | 왼쪽에서 연결을 전환하고 상단에서 **SQL**, **DB**, **Table**을 선택합니다. |
+| 상단 제목 표시줄에 연결 탭 배치 | 왼쪽에서 연결을 전환하고 상단에서 **SQL**, **DB**, **Table**을 선택합니다. macOS에서는 제목 표시줄이나 작업 탭의 **+** 오른쪽 빈 곳을 끌어 창을 다른 화면으로 옮길 수 있습니다. |
 | PostgreSQL, MySQL, SQLite 지원 | [단일 서버 Redis](docs/REDIS.ko.md)의 키, 값과 만료 시간을 조회하고 편집할 수 있습니다. |
 | TablePlus 연결 가져오기 | DataGrip, DBeaver, Sequel Ace도 지원합니다. 저장 전에 미리 볼 수 있고 기본값은 읽기 전용입니다. |
 | 비밀번호, TLS, SSH 터널 지원 | [RDS·Aurora IAM](docs/AWS.md), AWS SSO 로그인, TLS 호스트 이름 검증을 추가했습니다. |
