@@ -45,9 +45,9 @@ To try editing, open **Table** → `products`, double-click the `stock` cell for
 
 ## Changes from dbui
 
-AmberBeak is a community fork of [JosueRhea/dbui 0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e). The original project provides the Rust and GPUI desktop app, SQL editor, editable grid, SSH tunnels and environment tags. This comparison covers the [changes from that revision through AmberBeak 0.5.4](https://github.com/chainofdive/AmberBeak/compare/878e60bef27403571b23301a9230be09a29e6d7e...v0.5.4).
+AmberBeak is a community fork of [JosueRhea/dbui 0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e). The original project provides the Rust and GPUI desktop app, SQL editor, editable grid, SSH tunnels and environment tags. This comparison covers the [changes from that revision through AmberBeak 0.5.5](https://github.com/chainofdive/AmberBeak/compare/878e60bef27403571b23301a9230be09a29e6d7e...v0.5.5).
 
-| dbui 0.6.0 | What changed in AmberBeak 0.5.4 |
+| dbui 0.6.0 | What changed in AmberBeak 0.5.5 |
 |---|---|
 | Connection tabs in the title bar | Connections move to the left. **SQL**, **DB** and **Table** stay at the top. On macOS, drag the empty title bar or the space after the tab bar’s **+** to move the window between displays. |
 | PostgreSQL, MySQL and SQLite | Adds a [standalone Redis browser](docs/REDIS.md) for keys, values and expiry. |
@@ -92,8 +92,10 @@ On macOS install the Xcode command line tools and Python 3.9+, then run `make bu
 ## Start here
 
 - Create a connection with **⌘N** or open a saved one from **Connections** on the left. Switch connections in the vertical list. Each has its own SQL and table tabs. Check the connection name and environment badge before running a query.
+- Hover over a toolbar button to see what it does and its keyboard shortcut, if available.
 - **SQL** opens a blank editor. **Table** (⌘P) finds a table by name or `schema.table`.
 - **DB** opens another database on the same MySQL or PostgreSQL server in its own connection tab. Choosing it again returns to the existing tab. The saved default database, environment and read-only settings stay intact. For SQLite, **DB** opens the saved connection list.
+  - On MySQL, the picker shows the last known databases for this connection while it refreshes the list. If the refresh fails, **Retry** keeps your search in place.
 - In **Redis**, use **⌘F** to find a key or pattern. Inspect type, value and expiry. Review edits, deletion and TTL changes before saving. The [Redis guide](docs/REDIS.md) covers password and ACL logins, verified TLS and cluster-mode-disabled ElastiCache. ElastiCache IAM, Cluster and Sentinel are currently unsupported.
 - See [RDS and Aurora IAM](docs/AWS.md) for AWS CLI v2 profiles, SSO login and verified TLS. Password profiles work without the AWS CLI.
 - Open a query with **⌘E**, run it with **⌘Return** and stop it with **⌘.**. Open the command palette with **⌘⇧P**.

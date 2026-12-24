@@ -45,9 +45,9 @@ ORDER BY revenue_krw DESC;
 
 ## 원작 dbui와의 차이
 
-AmberBeak은 [JosueRhea의 dbui 0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e)을 포크한 프로젝트입니다. Rust와 GPUI로 만든 데스크톱 앱, SQL 편집기, 편집 가능한 그리드, SSH 터널과 환경 태그는 원작에서 이어받았습니다. 아래 표는 [포크 시점부터 AmberBeak 0.5.4까지의 변경 내역](https://github.com/chainofdive/AmberBeak/compare/878e60bef27403571b23301a9230be09a29e6d7e...v0.5.4)을 기준으로 작성했습니다.
+AmberBeak은 [JosueRhea의 dbui 0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e)을 포크한 프로젝트입니다. Rust와 GPUI로 만든 데스크톱 앱, SQL 편집기, 편집 가능한 그리드, SSH 터널과 환경 태그는 원작에서 이어받았습니다. 아래 표는 [포크 시점부터 AmberBeak 0.5.5까지의 변경 내역](https://github.com/chainofdive/AmberBeak/compare/878e60bef27403571b23301a9230be09a29e6d7e...v0.5.5)을 기준으로 작성했습니다.
 
-| dbui 0.6.0 | AmberBeak 0.5.4에서 달라진 점 |
+| dbui 0.6.0 | AmberBeak 0.5.5에서 달라진 점 |
 |---|---|
 | 상단 제목 표시줄에 연결 탭 배치 | 왼쪽에서 연결을 전환하고 상단에서 **SQL**, **DB**, **Table**을 선택합니다. macOS에서는 제목 표시줄이나 작업 탭의 **+** 오른쪽 빈 곳을 끌어 창을 다른 화면으로 옮길 수 있습니다. |
 | PostgreSQL, MySQL, SQLite 지원 | [단일 서버 Redis](docs/REDIS.ko.md)의 키, 값과 만료 시간을 조회하고 편집할 수 있습니다. |
@@ -115,8 +115,10 @@ Windows에서는 MSVC 빌드 도구가 필요합니다. Linux 의존성은 [빌�
 
 왼쪽 **Connections**에서 저장한 연결을 열고 세로 목록에서 전환합니다. 각 연결의 SQL과 테이블 탭은 작업 영역 위에 따로 표시됩니다. 실행 전에 상단의 연결 이름과 환경 배지를 확인하세요.
 
+- 도구 모음 버튼에 마우스를 올리면 기능 설명과 사용할 수 있는 단축키가 표시됩니다.
 - **SQL**은 빈 편집기를 새 탭으로 엽니다.
 - **DB**는 같은 MySQL 또는 PostgreSQL 서버에서 다른 데이터베이스를 엽니다. DB마다 왼쪽에 별도 탭이 생기고, 다시 선택하면 이전 작업으로 돌아갑니다. 저장한 연결의 기본 DB와 읽기 전용 설정은 그대로 유지됩니다. SQLite에서는 저장한 연결 목록이 열립니다.
+  - MySQL에서는 현재 연결에서 확인한 DB 목록을 먼저 보여주고 뒤에서 갱신합니다. 갱신에 실패해도 기존 목록과 검색어가 유지됩니다. **Retry**를 눌러 다시 시도할 수 있습니다.
 - **Table**은 테이블 이름이나 `스키마.테이블`로 검색합니다. Enter를 누르면 선택한 테이블이 열립니다.
 - 설정 옆의 **↻**는 테이블과 뷰 목록만 갱신합니다. 테이블의 행을 다시 읽으려면 결과 도구 모음의 **↻** 또는 **⌘R**(Windows·Linux에서는 Ctrl+R)을 누르세요. SQL 탭에서는 선택한 SQL이나 커서가 있는 구문을 실행합니다. 데이터 변경문도 실행될 수 있으니 먼저 내용을 확인하세요.
 
