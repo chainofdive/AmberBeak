@@ -300,12 +300,18 @@ impl DbUi {
                     }))
                     .child(div().flex_1())
                     .child(
-                        icon_button("assistant-new", "+", theme, false)
+                        icon_button("assistant-new", "+", "Start a new chat", theme, false)
                             .on_click(cx.listener(|this, _, _, cx| this.new_assistant_chat(cx))),
                     )
                     .child(
-                        icon_button("assistant-close", "×", theme, false)
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_assistant(cx))),
+                        icon_button(
+                            "assistant-close",
+                            "×",
+                            shortcut!("Close the assistant  ⌘I", "Close the assistant  Ctrl+I"),
+                            theme,
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_assistant(cx))),
                     ),
             )
             .child(

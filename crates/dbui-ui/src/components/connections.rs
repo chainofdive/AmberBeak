@@ -117,6 +117,17 @@ impl DbUi {
                                 div()
                                     .id(("connection-close", key))
                                     .debug_selector(move || format!("connection-close-{index}"))
+                                    .tooltip(hint(
+                                        if current {
+                                            shortcut!(
+                                                "Close connection  ⌘⇧W",
+                                                "Close connection  Ctrl+Shift+W"
+                                            )
+                                        } else {
+                                            "Close connection"
+                                        },
+                                        &self.theme,
+                                    ))
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -201,6 +212,7 @@ impl DbUi {
                         div()
                             .id("connection-picker")
                             .debug_selector(|| "connection-picker".into())
+                            .tooltip(hint("Open a saved connection", &self.theme))
                             .flex()
                             .items_center()
                             .justify_between()

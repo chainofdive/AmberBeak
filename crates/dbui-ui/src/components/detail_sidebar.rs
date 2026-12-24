@@ -164,14 +164,20 @@ impl DbUi {
                             .relative()
                             .flex_shrink_0()
                             .child(
-                                icon_button("detail-menu-btn", "⋮", theme, menu_open)
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                                            cx.stop_propagation();
-                                            this.toggle_detail_menu(cx);
-                                        }),
-                                    ),
+                                icon_button(
+                                    "detail-menu-btn",
+                                    "⋮",
+                                    "Open row detail options",
+                                    theme,
+                                    menu_open,
+                                )
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                        cx.stop_propagation();
+                                        this.toggle_detail_menu(cx);
+                                    }),
+                                ),
                             )
                             .children(detail_menu),
                     ),

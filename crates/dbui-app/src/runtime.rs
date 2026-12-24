@@ -52,6 +52,26 @@ impl DbRuntime {
         });
         Task { receiver: rx }
     }
+
+    /// For disposable reads only. If the UI stops waiting, drop the future
+    /// on Tokio so it also gives up its place in the connection pool.
+    pub(crate) fn spawn_cancellable<T>(
+        &self,
+        future: impl Future<Output = T> + Send + 'static,
+    ) -> Task<T>
+    where
+        T: Send + 'static,
+    {
+        let (mut tx, receiver) = oneshot::channel();
+        self.inner.spawn(async move {
+            tokio::select! {
+                biased;
+                _ = tx.closed() => {}
+                output = future => { let _ = tx.send(output); }
+            }
+        });
+        Task { receiver }
+    }
 }
 
 /// A unit of database work in flight.
@@ -83,6 +103,24 @@ mod tests {
         // executor, from `cx.spawn`.
         let answer = runtime.inner.block_on(task);
         assert_eq!(answer, Some(4));
+    }
+
+    #[test]
+    fn dropping_a_disposable_read_releases_its_resources() {
+        let runtime = DbRuntime::new().unwrap();
+        let (started, running) = oneshot::channel();
+        let (guard, released) = std::sync::mpsc::channel::<()>();
+        let task = runtime.spawn_cancellable(async move {
+            let _guard = guard;
+            started.send(()).unwrap();
+            std::future::pending::<()>().await
+        });
+        runtime.inner.block_on(running).unwrap();
+        drop(task);
+        assert_eq!(
+            released.recv_timeout(std::time::Duration::from_secs(2)),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        );
     }
 
     #[test]

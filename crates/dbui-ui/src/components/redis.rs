@@ -724,7 +724,7 @@ impl RedisView {
 
 fn control(
     id: &'static str,
-    label: &'static str,
+    (label, help): (&'static str, &'static str),
     t: &Theme,
     enabled: bool,
     primary: bool,
@@ -733,11 +733,14 @@ fn control(
 ) -> AnyElement {
     if enabled {
         button(id, label, t, primary)
+            .tooltip(super::hint(help, t))
             .debug_selector(move || id.into())
             .on_click(cx.listener(move |this, _, _, cx| f(this, cx)))
             .into_any_element()
     } else {
         div()
+            .id(id)
+            .tooltip(super::hint(help, t))
             .px_3()
             .h(metrics::control_height())
             .flex()
@@ -762,7 +765,7 @@ fn badge(text: impl Into<gpui::SharedString>, color: gpui::Rgba) -> gpui::Div {
 }
 fn action(
     id: &'static str,
-    label: &'static str,
+    label: (&'static str, &'static str),
     t: &Theme,
     primary: bool,
     cb: impl Fn(&mut RedisView) + 'static,
@@ -945,7 +948,7 @@ impl DbUi {
                             .when(!read_only, |d| {
                                 d.child(control(
                                     "redis-new",
-                                    "+ String",
+                                    ("+ String", "Create a string key"),
                                     t,
                                     enabled,
                                     false,
@@ -972,7 +975,13 @@ impl DbUi {
                             )))
                             .child(control(
                                 "redis-scan",
-                                "Scan",
+                                (
+                                    "Scan",
+                                    shortcut!(
+                                        "Scan for matching keys  ⌘R",
+                                        "Scan for matching keys  Ctrl+R"
+                                    ),
+                                ),
                                 t,
                                 enabled,
                                 true,
@@ -998,7 +1007,7 @@ impl DbUi {
                             .gap_1()
                             .child(control(
                                 "redis-prev",
-                                "Previous",
+                                ("Previous", "Previous page of keys"),
                                 t,
                                 enabled && view.pages.len() > 1,
                                 false,
@@ -1007,7 +1016,7 @@ impl DbUi {
                             ))
                             .child(control(
                                 "redis-next",
-                                "Next",
+                                ("Next", "Next page of keys"),
                                 t,
                                 enabled && next,
                                 false,
@@ -1130,7 +1139,7 @@ impl DbUi {
                         .gap_2()
                         .child(action(
                             "redis-back",
-                            "Cancel",
+                            ("Cancel", "Return to the editor  Esc"),
                             t,
                             false,
                             |v| {
@@ -1238,7 +1247,7 @@ impl RedisView {
                     .gap_2()
                     .child(action(
                         "redis-cancel",
-                        "Cancel",
+                        ("Cancel", "Cancel this edit  Esc"),
                         t,
                         false,
                         RedisView::reset_edit,
@@ -1246,7 +1255,7 @@ impl RedisView {
                     ))
                     .when(create || self.can_edit(), |r| r.child(action(
                         "redis-preview",
-                        "Review change",
+                        ("Review change", "Review the change before applying it"),
                         t,
                         true,
                         |v| v.ask(v.prepare()),
@@ -1290,7 +1299,7 @@ impl RedisView {
                     )
                     .child(control(
                         "redis-copy-key",
-                        "Copy key",
+                        ("Copy key", "Copy this key name"),
                         t,
                         true,
                         false,
@@ -1305,7 +1314,7 @@ impl RedisView {
                     ))
                     .child(control(
                         "redis-refresh",
-                        "Refresh",
+                        ("Refresh", "Reload this key and its value"),
                         t,
                         !self.working,
                         false,
@@ -1347,7 +1356,7 @@ impl RedisView {
                     )))
                     .child(action(
                         "redis-expire",
-                        "Set TTL",
+                        ("Set TTL", "Set an expiration time for this key"),
                         t,
                         false,
                         |v| {
@@ -1362,7 +1371,7 @@ impl RedisView {
                     .when(d.key.ttl_ms >= 0, |r| {
                         r.child(action(
                             "redis-persist",
-                            "Remove TTL",
+                            ("Remove TTL", "Remove the expiration time from this key"),
                             t,
                             false,
                             |v| {
@@ -1421,7 +1430,7 @@ impl RedisView {
         if let Some(label) = add.filter(|_| write) {
             head = head.child(action(
                 "redis-add-item",
-                label,
+                (label, "Add an item to this key"),
                 t,
                 false,
                 |v| v.start_edit(Editor::Add),
@@ -1432,7 +1441,7 @@ impl RedisView {
             head = head
                 .child(control(
                     "redis-items-back",
-                    "Previous",
+                    ("Previous", "Previous page of values"),
                     t,
                     self.positions.len() > 1 && !self.working,
                     false,
@@ -1441,7 +1450,7 @@ impl RedisView {
                 ))
                 .child(control(
                     "redis-items-more",
-                    "Next",
+                    ("Next", "Next page of values"),
                     t,
                     d.next.is_some() && !self.working,
                     false,

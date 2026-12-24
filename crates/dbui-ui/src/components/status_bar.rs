@@ -7,7 +7,7 @@
 //! move it: the same pair as the toolbar, at the other end of a window that is
 //! often tall enough for the toolbar to be nowhere near the last row you read.
 
-use super::{icon_button, motion};
+use super::{hint, motion, toolbar::page_button};
 use crate::root::{DbUi, ResultSource, Status};
 use crate::theme::metrics;
 use gpui::{div, prelude::*, AnyElement, Context, Rgba, SharedString};
@@ -120,6 +120,14 @@ impl DbUi {
                 bar.child(
                     div()
                         .id("exact-count")
+                        .tooltip(hint(
+                            if counting {
+                                shortcut!("Stop counting rows  ⌘.", "Stop counting rows  Ctrl+.")
+                            } else {
+                                "Count all rows matching the current filter"
+                            },
+                            theme,
+                        ))
                         .cursor_pointer()
                         .text_color(theme.accent)
                         .hover(|item| item.bg(theme.hover))
@@ -154,29 +162,17 @@ impl DbUi {
     ) -> AnyElement {
         let chrome = self.chrome_theme();
         let theme = &chrome;
-        let arrow = |id: &'static str, glyph: &'static str, disabled: bool| {
-            icon_button(id, glyph, theme, false)
+        let arrow = |id, forward, disabled, cx: &mut Context<DbUi>| {
+            page_button(id, forward, theme, disabled, cx)
                 .h(metrics::status_height())
                 .w(metrics::status_height())
-                .when(disabled, |button| {
-                    button.text_color(theme.text_faint).cursor_default()
-                })
         };
-
         div()
             .flex()
             .items_center()
             .flex_shrink_0()
-            .child(
-                arrow("status-page-prev", "‹", at_start).when(!at_start, |button| {
-                    button.on_click(cx.listener(|this, _, _window, cx| this.page(false, cx)))
-                }),
-            )
-            .child(
-                arrow("status-page-next", "›", at_end).when(!at_end, |button| {
-                    button.on_click(cx.listener(|this, _, _window, cx| this.page(true, cx)))
-                }),
-            )
+            .child(arrow("status-page-prev", false, at_start, cx))
+            .child(arrow("status-page-next", true, at_end, cx))
             .into_any_element()
     }
 

@@ -47,7 +47,13 @@ pub fn databases(
     runtime: &DbRuntime,
     driver: Arc<dyn DatabaseDriver>,
 ) -> Task<Outcome<Vec<String>>> {
-    runtime.spawn(async move { driver.databases().await })
+    // Bound the whole lookup, including a server that stops responding
+    // after a connection has already been acquired.
+    runtime.spawn_cancellable(async move {
+        tokio::time::timeout(Duration::from_secs(15), driver.databases())
+            .await
+            .map_err(|_| DriverError::Catalog("Database list timed out after 15 s".into()))?
+    })
 }
 
 /// Re-read the tree for an already-open connection.

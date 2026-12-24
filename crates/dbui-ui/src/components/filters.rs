@@ -57,22 +57,22 @@ impl DbUi {
                 cx,
             )))
             .child(
-                button_with_focus("apply-filters", "Apply", theme, true, apply_focused).on_click(
-                    cx.listener(|this, _, _window, cx| {
+                button_with_focus("apply-filters", "Apply", theme, true, apply_focused)
+                    .tooltip(super::hint("Reload rows matching this filter", theme))
+                    .on_click(cx.listener(|this, _, _window, cx| {
                         this.filter_focus = Some(FilterFocus::Apply);
                         this.focus = Focus::Filter;
                         this.apply_filters(cx);
-                    }),
-                ),
+                    })),
             )
             .child(
-                button_with_focus("clear-filters", "Clear", theme, false, clear_focused).on_click(
-                    cx.listener(|this, _, _window, cx| {
+                button_with_focus("clear-filters", "Clear", theme, false, clear_focused)
+                    .tooltip(super::hint("Clear the filter and reload all rows", theme))
+                    .on_click(cx.listener(|this, _, _window, cx| {
                         this.filter_focus = Some(FilterFocus::Clear);
                         this.focus = Focus::Filter;
                         this.clear_filters(cx);
-                    }),
-                ),
+                    })),
             )
     }
 }

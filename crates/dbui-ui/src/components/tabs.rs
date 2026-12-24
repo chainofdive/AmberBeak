@@ -146,6 +146,14 @@ impl DbUi {
                     .child(
                         div()
                             .id(("workspace-tab-close", id as usize))
+                            .tooltip(super::hint(
+                                if is_active {
+                                    shortcut!("Close tab  ⌘W", "Close tab  Ctrl+W")
+                                } else {
+                                    "Close tab"
+                                },
+                                theme,
+                            ))
                             .px_1()
                             .text_color(theme.text_faint)
                             .cursor_pointer()
@@ -275,11 +283,16 @@ impl DbUi {
             })
             .child(strip)
             .child(
-                super::icon_button("new-tab", plus_icon(theme.text_muted), theme, false)
-                    .debug_selector(|| "new-tab".into())
-                    .on_click(cx.listener(|this, _, _window, cx| {
-                        this.open_sql_tab(cx);
-                    })),
+                super::icon_button(
+                    "new-tab",
+                    plus_icon(theme.text_muted),
+                    shortcut!("New SQL tab  ⌘E", "New SQL tab  Ctrl+E"),
+                    theme,
+                    false,
+                )
+                .on_click(cx.listener(|this, _, _window, cx| {
+                    this.open_sql_tab(cx);
+                })),
             )
             .child(super::titlebar::window_drag_area("work-tabs-drag"))
     }

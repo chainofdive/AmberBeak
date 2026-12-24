@@ -1590,6 +1590,14 @@ impl DbUi {
     }
 
     pub(crate) fn disconnect(&mut self, id: ConnectionId, cx: &mut Context<Self>) {
+        if self.workspace.active_id() == Some(id)
+            && self
+                .palette
+                .as_ref()
+                .is_some_and(|p| p.kind == PaletteKind::Databases)
+        {
+            self.close_palette(cx);
+        }
         self.redis_views.remove(&id);
         self.connecting.remove(&id);
         let Some(entry) = self.workspace.get_mut(id) else {
@@ -1656,6 +1664,13 @@ impl DbUi {
     /// until a real fetch lands. Same-named tables across two connections is
     /// the ordinary case -- staging and production -- not an exotic one.
     fn swap_front_tabs(&mut self, previous: Option<ConnectionId>, cx: &mut Context<Self>) {
+        if self
+            .palette
+            .as_ref()
+            .is_some_and(|p| p.kind == PaletteKind::Databases)
+        {
+            self.close_palette(cx);
+        }
         self.activity = None;
         self.production_guard = None;
         // Fold any half-finished row edit -- the open cell included -- into
@@ -2026,20 +2041,32 @@ impl DbUi {
         if narrate {
             self.status = Status::busy("Refreshing table list…");
         }
-        let task = commands::refresh_catalog(&self.runtime, driver);
+        let task = commands::refresh_catalog(&self.runtime, driver.clone());
         cx.spawn(async move |this, cx| {
             let landed = task.await;
             this.update(cx, |this, cx| {
+                // A previous session must not repopulate a disconnected or
+                // reconnected tab with its catalog and database names.
+                if !this
+                    .workspace
+                    .get(id)
+                    .and_then(|entry| entry.status.driver())
+                    .is_some_and(|d| std::sync::Arc::ptr_eq(d, &driver))
+                {
+                    return;
+                }
                 match landed {
                     Some(Ok(catalog)) => {
-                        if let Some(entry) = this.workspace.get_mut(id) {
-                            entry.set_catalog(catalog);
-                        }
-                        if narrate {
+                        this.update_catalog_preserving_selection(id, |entry| {
+                            entry.set_catalog(catalog)
+                        });
+                        if narrate && this.workspace.active_id() == Some(id) {
                             this.status = Status::info(this.catalog_refresh_message());
                         }
                     }
-                    Some(Err(error)) if narrate => this.status = Status::error(error.to_string()),
+                    Some(Err(error)) if narrate && this.workspace.active_id() == Some(id) => {
+                        this.status = Status::error(error.to_string());
+                    }
                     _ => {}
                 }
                 cx.notify();

@@ -10594,6 +10594,66 @@ fn settle_loaded(view: &Entity<DbUi>, cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
+fn hovering_toolbar_buttons_explains_the_action_without_running_it(cx: &mut TestAppContext) {
+    let _layout = layout_lock();
+    let (view, cx, _db) = open_connected(cx, "toolbar-help");
+    cx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(800.)));
+    view.update(cx, |ui, cx| {
+        ui.open_table_tab(TableRef::new("main", "members"), cx)
+    });
+    settle_rows(&view, cx);
+    let hover = |cx: &mut VisualTestContext, id, help| {
+        cx.run_until_parked();
+        let rect = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("missing {id}"));
+        cx.simulate_mouse_move(rect.center(), None, gpui::Modifiers::default());
+        cx.run_until_parked();
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(600));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds(help).is_some(), "missing {help} on {id}");
+    };
+    hover(
+        cx,
+        "titlebar-sql",
+        shortcut!("hint-New SQL tab  ⌘E", "hint-New SQL tab  Ctrl+E"),
+    );
+    hover(
+        cx,
+        "refresh-catalog",
+        "hint-Refresh the table and view list only",
+    );
+    hover(cx, "toggle-filters", "hint-Filter table rows");
+    hover(
+        cx,
+        "refresh-result",
+        shortcut!(
+            "hint-Reload table rows  ⌘R",
+            "hint-Reload table rows  Ctrl+R"
+        ),
+    );
+    hover(
+        cx,
+        "toolbar-page-next",
+        shortcut!("hint-Next page  ⌘]", "hint-Next page  Ctrl+]"),
+    );
+    click_workspace_control(cx, "titlebar-sql");
+    hover(
+        cx,
+        "refresh-result",
+        shortcut!(
+            "hint-Run selected SQL or the current statement  ⌘R",
+            "hint-Run selected SQL or the current statement  Ctrl+R"
+        ),
+    );
+    view.read_with(cx, |ui, _| {
+        assert_eq!((ui.catalog_refreshes, ui.result_refreshes), (0, 0));
+        assert_eq!(ui.tabs.items.len(), 2);
+    });
+}
+
+#[gpui::test]
 fn only_result_refresh_picks_up_external_writes_in_table_and_sql_tabs(cx: &mut TestAppContext) {
     let _layout = layout_lock();
     let (view, cx, db) = open_connected(cx, "external-refresh");
@@ -12878,6 +12938,89 @@ fn connection_rail_restores_each_database_and_redacts_production(cx: &mut TestAp
         assert!(ui.is_read_only() && ui.tabs.items.is_empty());
         ui.select_connection(dev.id, cx);
         assert_eq!(sql_editor_text(ui), "select 'base'");
+    });
+}
+
+/// An unavailable pool must leave the previously read list usable. Restore
+/// the healthy driver before clicking Retry, without replacing the picker.
+#[gpui::test]
+fn mysql_picker_retains_cached_names_and_search_across_failure_and_retry(cx: &mut TestAppContext) {
+    if !live_tests_requested() {
+        return;
+    }
+    let _layout = layout_lock();
+    let config = live_config(Driver::MySql, "Retry DB lookup");
+    let id = config.id;
+    let target = config.database.clone();
+    let (view, cx) = open_with(cx, Workspace::from_configs([config.clone()]));
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(780.)));
+    view.update(cx, |ui, cx| ui.connect(id, cx));
+    settle(&view, cx, |ui| ui.workspace.active_driver().is_some());
+    let closed = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let driver = dbui_app::connect_driver(&config).await.unwrap();
+            driver.close().await;
+            driver
+        });
+    let stale = format!("{target}_old_entry");
+    let healthy = view.update(cx, |ui, _| {
+        let entry = ui.workspace.active_mut().unwrap();
+        assert!(entry.database_names.contains(&target));
+        entry.database_names = vec![stale.clone(), target.clone()];
+        std::mem::replace(
+            &mut entry.status,
+            dbui_app::ConnectionStatus::Connected(closed),
+        )
+    });
+    click_workspace_control(cx, "titlebar-db");
+    for _ in 0..200 {
+        cx.run_until_parked();
+        if cx.debug_bounds("retry-databases").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let retry = cx
+        .debug_bounds("retry-databases")
+        .expect("retry a failed lookup");
+    assert!(cx.debug_bounds("database-list-error").unwrap().bottom() >= retry.bottom());
+
+    // A catalog read that was already running finishes while the picker is open.
+    cx.simulate_keystrokes("down");
+    view.update(cx, |ui, _| {
+        assert_eq!(ui.palette.as_ref().unwrap().selected, 1);
+        ui.update_catalog_preserving_selection(id, |entry| {
+            entry.database_names.insert(0, "another_database".into());
+        });
+        assert_eq!(ui.palette.as_ref().unwrap().selected, 2);
+    });
+    cx.simulate_keystrokes(&typing(&target));
+    assert!(cx.debug_bounds("palette-row-0").unwrap().bottom() <= retry.top());
+    view.update(cx, |ui, _| {
+        let entry = ui.workspace.active_mut().unwrap();
+        assert!(entry.database_names.contains(&stale));
+        entry.status = healthy;
+    });
+    click_workspace_control(cx, "retry-databases");
+    settle(&view, cx, |ui| {
+        !ui.workspace
+            .active()
+            .unwrap()
+            .database_names
+            .contains(&stale)
+    });
+    view.read_with(cx, |ui, _| {
+        let names = &ui.workspace.active().unwrap().database_names;
+        assert!(names.contains(&target) && !names.contains(&stale));
+        assert_eq!(ui.palette.as_ref().unwrap().query.text(), target);
+    });
+    cx.simulate_keystrokes("enter");
+    view.read_with(cx, |ui, _| {
+        assert!(ui.palette.is_none());
+        assert_eq!(ui.workspace.active_id(), Some(id));
     });
 }
 

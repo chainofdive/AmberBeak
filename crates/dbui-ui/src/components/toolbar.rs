@@ -138,6 +138,7 @@ impl DbUi {
                         "pane-data",
                         table_icon(toolbar_icon_color(theme, data_active)),
                         "Data",
+                        "Show table rows",
                         theme,
                         data_active,
                     )
@@ -150,6 +151,7 @@ impl DbUi {
                         "pane-structure",
                         view_icon(toolbar_icon_color(theme, structure_active)),
                         "Structure",
+                        "Inspect columns and indexes",
                         theme,
                         structure_active,
                     )
@@ -162,6 +164,11 @@ impl DbUi {
                         "toggle-filters",
                         funnel_icon(toolbar_icon_color(theme, filters_open)),
                         "Filters",
+                        if filters_open {
+                            "Hide row filters"
+                        } else {
+                            "Filter table rows"
+                        },
                         theme,
                         filters_open,
                     )
@@ -172,6 +179,11 @@ impl DbUi {
                         "toggle-columns",
                         columns_icon(toolbar_icon_color(theme, columns_open)),
                         "Columns",
+                        if columns_open {
+                            "Hide the column chooser"
+                        } else {
+                            "Choose visible columns"
+                        },
                         theme,
                         columns_open,
                     )
@@ -182,6 +194,7 @@ impl DbUi {
                         "add-row",
                         plus_icon(toolbar_icon_color(theme, false)),
                         "Row",
+                        "Stage a new row for insertion",
                         theme,
                         false,
                     )
@@ -193,6 +206,13 @@ impl DbUi {
                     div()
                         .id("query-row-limit")
                         .debug_selector(|| "query-row-limit".into())
+                        .tooltip(hint(
+                            shortcut!(
+                                "Change the SQL row limit in Settings  ⌘,",
+                                "Change the SQL row limit in Settings  Ctrl+,"
+                            ),
+                            theme,
+                        ))
                         .flex()
                         .items_center()
                         .gap_2()
@@ -238,8 +258,17 @@ impl DbUi {
                     .gap_1()
                     .flex_shrink_0()
                     .child(if stoppable {
-                        icon_button("stop-query", stop_icon(theme.danger), theme, false)
-                            .on_click(cx.listener(|this, _, _window, cx| this.stop_query(cx)))
+                        icon_button(
+                            "stop-query",
+                            stop_icon(theme.danger),
+                            shortcut!(
+                                "Stop the current operation  ⌘.",
+                                "Stop the current operation  Ctrl+."
+                            ),
+                            theme,
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _, _window, cx| this.stop_query(cx)))
                     } else {
                         icon_button(
                             "refresh-result",
@@ -248,11 +277,6 @@ impl DbUi {
                                 RefreshIcon::new(theme.text_muted),
                                 self.result_refreshes,
                             ),
-                            theme,
-                            false,
-                        )
-                        .debug_selector(|| "refresh-result".into())
-                        .tooltip(hint(
                             if is_table {
                                 shortcut!("Reload table rows  ⌘R", "Reload table rows  Ctrl+R")
                             } else {
@@ -262,31 +286,15 @@ impl DbUi {
                                 )
                             },
                             theme,
-                        ))
+                            false,
+                        )
                         .on_click(cx.listener(|this, _, _window, cx| this.refresh_result(cx)))
                     })
                     .when(paging, |bar| {
                         let draft = page_size_draft.expect("table tab has page size draft");
-                        bar.child(page_button(
-                            "toolbar-page-prev",
-                            "‹",
-                            theme,
-                            at_start,
-                            cx.listener(|this, _, _window, cx| this.page(false, cx)),
-                        ))
-                        .child(page_button(
-                            "toolbar-page-next",
-                            "›",
-                            theme,
-                            at_end,
-                            cx.listener(|this, _, _window, cx| this.page(true, cx)),
-                        ))
-                        .child(self.render_page_size(
-                            draft,
-                            page_size_focused,
-                            page_limit,
-                            cx,
-                        ))
+                        bar.child(page_button("toolbar-page-prev", false, theme, at_start, cx))
+                            .child(page_button("toolbar-page-next", true, theme, at_end, cx))
+                            .child(self.render_page_size(draft, page_size_focused, page_limit, cx))
                     }),
             )
     }
@@ -345,7 +353,14 @@ impl DbUi {
                     )),
             )
             .child(
-                icon_button("page-size-menu-btn", "⌄", theme, open).on_mouse_down(
+                icon_button(
+                    "page-size-menu-btn",
+                    "⌄",
+                    "Choose rows per page",
+                    theme,
+                    open,
+                )
+                .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
@@ -380,17 +395,23 @@ impl DbUi {
     }
 }
 
-fn page_button(
+/// Both sets of page controls use the same direction, hint and action.
+pub(super) fn page_button(
     id: &'static str,
-    label: &'static str,
+    forward: bool,
     theme: &crate::theme::Theme,
     disabled: bool,
-    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
-) -> impl IntoElement {
-    let base = icon_button(id, label, theme, false);
+    cx: &mut Context<DbUi>,
+) -> gpui::Stateful<gpui::Div> {
+    let (label, help) = if forward {
+        ("›", shortcut!("Next page  ⌘]", "Next page  Ctrl+]"))
+    } else {
+        ("‹", shortcut!("Previous page  ⌘[", "Previous page  Ctrl+["))
+    };
+    let base = icon_button(id, label, help, theme, false);
     if disabled {
         base.text_color(theme.text_faint).cursor_default()
     } else {
-        base.on_click(on_click)
+        base.on_click(cx.listener(move |this, _, _, cx| this.page(forward, cx)))
     }
 }

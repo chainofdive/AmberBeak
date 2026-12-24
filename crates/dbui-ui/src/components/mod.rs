@@ -52,6 +52,7 @@ struct Hint(SharedString, Theme);
 impl Render for Hint {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
+            .debug_selector(|| format!("hint-{}", self.0))
             .rounded_md()
             .px_2()
             .py_1()
@@ -173,13 +174,16 @@ pub(crate) fn dot(color: gpui::Rgba) -> Div {
 /// stays lit while its menu is open, or pressing it reads as having done
 /// nothing.
 pub(crate) fn icon_button(
-    id: impl Into<ElementId>,
+    id: &'static str,
     icon: impl IntoElement,
+    help: &'static str,
     theme: &Theme,
     active: bool,
 ) -> Stateful<Div> {
     div()
         .id(id)
+        .debug_selector(|| id.into())
+        .tooltip(hint(help, theme))
         .flex()
         .items_center()
         .justify_center()
@@ -200,14 +204,17 @@ pub(crate) fn icon_button(
 /// latching toggles beside it use the same treatment, so "this is the mode you
 /// are in" and "this panel is open" read the same way.
 pub(crate) fn toolbar_button(
-    id: impl Into<ElementId>,
+    id: &'static str,
     icon: impl IntoElement,
     label: impl Into<SharedString>,
+    help: &'static str,
     theme: &Theme,
     active: bool,
 ) -> Stateful<Div> {
     let base = div()
         .id(id)
+        .debug_selector(|| id.into())
+        .tooltip(hint(help, theme))
         .flex()
         .items_center()
         .gap_1p5()

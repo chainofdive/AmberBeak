@@ -346,6 +346,7 @@ impl DbUi {
                 strip.child(
                     div()
                         .id("sidebar-filter-clear")
+                        .tooltip(super::hint("Clear table search", theme))
                         .w(metrics::scaled(20.))
                         .h(metrics::scaled(20.))
                         .flex()

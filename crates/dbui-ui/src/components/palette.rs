@@ -9,7 +9,6 @@ use crate::text_input::TextInput;
 use crate::theme::{metrics, Theme};
 use dbui_app::domain::{ConnectionId, Driver, TableRef};
 use gpui::{div, prelude::*, px, AnyElement, Context, ScrollHandle, SharedString};
-use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaletteKind {
@@ -29,9 +28,10 @@ pub enum PaletteKind {
 
 struct DatabaseList {
     source: ConnectionId,
-    request: Rc<()>,
-    names: Vec<String>,
-    empty: String,
+    // The dialog owns the task. Dismissing or replacing it also cancels
+    // the underlying database read, including a pending pool acquisition.
+    request: Option<gpui::Task<()>>,
+    error: Option<String>,
 }
 
 pub struct Palette {
@@ -715,8 +715,8 @@ fn legend_item(key: &str, caption: &str, theme: &Theme) -> AnyElement {
 }
 
 impl DbUi {
-    /// A SQLite database is a file in the saved connection list. On a
-    /// server, ask the existing pool for the databases visible to this login.
+    /// Display the connection's last known names immediately. A refresh
+    /// never takes the list away, even when the server is unreachable.
     pub(crate) fn open_databases(&mut self, cx: &mut Context<Self>) {
         let Some(source) = self.workspace.active_id() else {
             self.toggle_connection_picker(cx);
@@ -730,25 +730,28 @@ impl DbUi {
             self.toggle_connection_picker(cx);
             return;
         };
-        self.open_palette(PaletteKind::Databases, cx);
-        let request = Rc::new(());
-        if let Some(palette) = self.palette.as_mut() {
-            palette.databases = Some(DatabaseList {
-                source,
-                request: request.clone(),
-                names: Vec::new(),
-                empty: "Loading databases…".into(),
-            });
+
+        let current = self
+            .palette
+            .as_ref()
+            .and_then(|p| p.databases.as_ref())
+            .filter(|list| list.source == source);
+        if current.is_some_and(|list| list.request.is_some()) {
+            return;
+        }
+        // Retry in place so the filter and selection survive a failure.
+        if current.is_none() {
+            self.open_palette(PaletteKind::Databases, cx);
         }
         let task = dbui_app::commands::databases(&self.runtime, driver.clone());
-        cx.spawn(async move |this, cx| {
+        let request = cx.spawn(async move |this, cx| {
             let landed = task.await;
             this.update(cx, |this, cx| {
                 let Some(list) = this
                     .palette
                     .as_mut()
                     .and_then(|p| p.databases.as_mut())
-                    .filter(|list| Rc::ptr_eq(&list.request, &request))
+                    .filter(|list| list.source == source)
                 else {
                     return;
                 };
@@ -761,24 +764,62 @@ impl DbUi {
                     this.close_palette(cx);
                     return;
                 }
-                match landed {
-                    Some(Ok(names)) => {
-                        list.empty = if names.is_empty() {
-                            "No accessible databases"
-                        } else {
-                            "No matching databases"
-                        }
-                        .into();
-                        list.names = names;
-                    }
-                    Some(Err(error)) => list.empty = error.to_string(),
-                    None => list.empty = "Database listing cancelled".into(),
+                list.request = None;
+                match landed.unwrap_or(Err(dbui_app::DriverError::Closed)) {
+                    Ok(names) => this.update_catalog_preserving_selection(source, |entry| {
+                        entry.database_names = names;
+                    }),
+                    Err(error) => list.error = Some(error.to_string()),
                 }
                 cx.notify();
             })
             .ok();
-        })
-        .detach();
+        });
+        if let Some(palette) = self.palette.as_mut() {
+            palette.databases = Some(DatabaseList {
+                source,
+                request: Some(request),
+                error: None,
+            });
+        }
+        cx.notify();
+    }
+
+    /// Both the DB lookup and a concurrent table catalog refresh can insert
+    /// names before the highlighted row. Enter must keep targeting the same DB.
+    pub(crate) fn update_catalog_preserving_selection(
+        &mut self,
+        source: ConnectionId,
+        update: impl FnOnce(&mut dbui_app::ConnectionEntry),
+    ) {
+        let selected = self.palette.as_ref().and_then(|palette| {
+            let list = palette.databases.as_ref()?;
+            if list.source != source {
+                return None;
+            }
+            self.palette_rows(PaletteKind::Databases)
+                .into_iter()
+                .nth(palette.selected)
+        });
+        let Some(entry) = self.workspace.get_mut(source) else {
+            return;
+        };
+        update(entry);
+
+        let Some(PaletteRow::Database { name, .. }) = selected else {
+            return;
+        };
+        let index = self
+            .palette_rows(PaletteKind::Databases)
+            .iter()
+            .position(|row| {
+                matches!(row, PaletteRow::Database { name: candidate, .. } if *candidate == name)
+            })
+            .unwrap_or(0);
+        if let Some(palette) = self.palette.as_mut() {
+            // Background work must not scroll a manually scrolled list.
+            palette.selected = index;
+        }
     }
 
     fn select_database(&mut self, source: ConnectionId, name: &str, cx: &mut Context<Self>) {
@@ -1061,8 +1102,8 @@ impl DbUi {
                 else {
                     return Vec::new();
                 };
-                let mut matches: Vec<_> = list
-                    .names
+                let mut matches: Vec<_> = entry
+                    .database_names
                     .iter()
                     .filter(|name| query.is_empty() || name.to_lowercase().contains(&query))
                     .collect();
@@ -1458,6 +1499,10 @@ impl DbUi {
         let theme = &self.theme;
         let kind = self.palette.as_ref()?.kind;
         let rows = self.palette_rows(kind);
+        let has_databases = self
+            .workspace
+            .active()
+            .is_some_and(|e| !e.database_names.is_empty());
         let palette = self.palette.as_mut()?;
         let reveal = std::mem::take(&mut palette.reveal_selection);
         let selected = palette.selected.min(rows.len().saturating_sub(1));
@@ -1479,10 +1524,12 @@ impl DbUi {
 
         let list: Vec<AnyElement> = if rows.is_empty() {
             let empty = match kind {
-                PaletteKind::Databases => palette
-                    .databases
-                    .as_ref()
-                    .map_or("No databases", |list| list.empty.as_str()),
+                PaletteKind::Databases => match &palette.databases {
+                    _ if has_databases => "No matching databases",
+                    Some(list) if list.request.is_some() => "Loading databases…",
+                    Some(list) if list.error.is_some() => "Database list unavailable",
+                    _ => "No accessible databases",
+                },
                 PaletteKind::GoToTable => {
                     if self.workspace.active_driver().is_none() {
                         "Connect to a database first"
@@ -1698,6 +1745,57 @@ impl DbUi {
             list
         };
 
+        let database_status = palette.databases.as_ref().and_then(|list| {
+            let bar = div()
+                .flex()
+                .items_center()
+                .flex_shrink_0()
+                .gap_2()
+                .px_3()
+                .py_1()
+                .text_size(metrics::text_size_small());
+            if let Some(error) = &list.error {
+                let message = if has_databases {
+                    "Refresh failed. Showing the last known list."
+                } else {
+                    "Could not load databases."
+                };
+                Some(
+                    bar.debug_selector(|| "database-list-error".into())
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .text_color(theme.warning)
+                                .child(message)
+                                .child(
+                                    div()
+                                        .id("database-error-detail")
+                                        .truncate()
+                                        .text_color(theme.text_muted)
+                                        .tooltip(super::hint(error.clone(), theme))
+                                        .child(error.clone()),
+                                ),
+                        )
+                        .child(
+                            super::button("retry-databases", "Retry", theme, false)
+                                .debug_selector(|| "retry-databases".into())
+                                .on_click(cx.listener(|this, _, _, cx| this.open_databases(cx))),
+                        )
+                        .into_any_element(),
+                )
+            } else if list.request.is_some() && has_databases {
+                Some(
+                    bar.debug_selector(|| "database-list-loading".into())
+                        .text_color(theme.text_muted)
+                        .child("Refreshing databases…")
+                        .into_any_element(),
+                )
+            } else {
+                None
+            }
+        });
+
         let scrim = if theme.is_light {
             gpui::rgba(0x00000033)
         } else {
@@ -1750,6 +1848,7 @@ impl DbUi {
                                     .child(
                                         div()
                                             .id("palette-close")
+                                            .tooltip(super::hint("Close  Esc", theme))
                                             .w(metrics::scaled(28.))
                                             .h(metrics::scaled(28.))
                                             .flex()
@@ -1792,6 +1891,7 @@ impl DbUi {
                                         theme,
                                     )),
                             )
+                            .children(database_status)
                             .child(div().h(px(1.)).w_full().bg(theme.divider))
                             .child(
                                 div()

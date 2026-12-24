@@ -46,6 +46,8 @@ pub struct ConnectionEntry {
     pub config: ConnectionConfig,
     pub status: ConnectionStatus,
     pub catalog: Option<Catalog>,
+    /// Last known databases for this live connection only. Never persisted.
+    pub database_names: Vec<String>,
     /// Schemas the user has opened in the tree.
     ///
     /// Outlives the connection and is written to the session: which folders
@@ -61,6 +63,7 @@ impl ConnectionEntry {
             config,
             status: ConnectionStatus::Disconnected,
             catalog: None,
+            database_names: Vec::new(),
             expanded: Vec::new(),
         }
     }
@@ -76,6 +79,11 @@ impl ConnectionEntry {
     /// MySQL exposes all accessible databases as schemas. Put the actual
     /// default first in both the tree and table search, including on refresh.
     pub fn set_catalog(&mut self, mut catalog: Catalog) {
+        // MySQL's schemas are its databases. PostgreSQL schemas belong to
+        // a single database and cannot seed the database picker.
+        if self.config.driver == Driver::MySql {
+            self.database_names = catalog.schemas.iter().map(|s| s.name.clone()).collect();
+        }
         if self.config.driver == Driver::MySql && !self.config.database.is_empty() {
             if let Some(index) = catalog
                 .schemas
@@ -111,6 +119,7 @@ impl ConnectionEntry {
     pub fn disconnect(&mut self) {
         self.status = ConnectionStatus::Disconnected;
         self.catalog = None;
+        self.database_names.clear();
     }
 }
 
@@ -608,14 +617,39 @@ mod tests {
     }
 
     #[test]
+    fn only_mysql_schemas_are_database_names() {
+        let catalog = Catalog {
+            schemas: ["alpha", "shop"]
+                .map(|name| dbui_domain::Schema {
+                    name: name.into(),
+                    tables: Vec::new(),
+                })
+                .to_vec(),
+            ..Default::default()
+        };
+        let mut mysql = ConnectionEntry::new(ConnectionConfig::new(Driver::MySql));
+        mysql.config.database = "shop".into();
+        mysql.set_catalog(catalog.clone());
+        assert_eq!(mysql.catalog.as_ref().unwrap().schemas[0].name, "shop");
+        assert_eq!(mysql.database_names, ["alpha", "shop"]);
+        mysql.set_catalog(Catalog::default());
+        assert!(mysql.database_names.is_empty());
+        let mut pg = ConnectionEntry::new(ConnectionConfig::new(Driver::Postgres));
+        pg.set_catalog(catalog);
+        assert!(pg.database_names.is_empty());
+    }
+
+    #[test]
     fn disconnecting_drops_the_stale_catalog() {
         let mut workspace = workspace_with(1);
         let entry = workspace.active_mut().unwrap();
         entry.catalog = Some(Catalog::default());
+        entry.database_names.push("shop".into());
         entry.expanded.push("public".into());
 
         entry.disconnect();
         assert!(entry.catalog.is_none());
+        assert!(entry.database_names.is_empty());
         assert!(!entry.status.is_connected());
         assert_eq!(
             entry.expanded,

@@ -349,27 +349,48 @@ impl DbUi {
                     .child(count),
             )
             .child(
-                icon_button("find-prev", "↑", theme, false)
-                    .on_click(cx.listener(|this, _, _, cx| this.find_step(false, cx))),
+                icon_button(
+                    "find-prev",
+                    "↑",
+                    shortcut!("Previous match  ⌘⇧G", "Previous match  Ctrl+Shift+G"),
+                    theme,
+                    false,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.find_step(false, cx))),
             )
             .child(
-                icon_button("find-next", "↓", theme, false)
-                    .on_click(cx.listener(|this, _, _, cx| this.find_step(true, cx))),
+                icon_button(
+                    "find-next",
+                    "↓",
+                    shortcut!("Next match  ⌘G", "Next match  Ctrl+G"),
+                    theme,
+                    false,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.find_step(true, cx))),
             )
             .child(
-                icon_button("find-toggle-replace", "⇄", theme, replacing).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        if let Some(find) = this.editor_find.as_mut() {
-                            find.replacing = !find.replacing;
-                            find.field = FindField::Query;
-                        }
-                        cx.notify();
+                icon_button(
+                    "find-toggle-replace",
+                    "⇄",
+                    if replacing {
+                        "Hide replacement field"
+                    } else {
+                        shortcut!("Find and replace  ⌘⌥F", "Find and replace  Ctrl+Alt+F")
                     },
-                )),
+                    theme,
+                    replacing,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(find) = this.editor_find.as_mut() {
+                        find.replacing = !find.replacing;
+                        find.field = FindField::Query;
+                    }
+                    cx.notify();
+                })),
             )
             .child(div().flex_1())
             .child(
-                icon_button("find-close", "×", theme, false)
+                icon_button("find-close", "×", "Close search  Esc", theme, false)
                     .on_click(cx.listener(|this, _, _, cx| this.close_editor_find(cx))),
             );
 
@@ -388,10 +409,15 @@ impl DbUi {
                 ))
                 .child(
                     button("replace-one", "Replace", theme, false)
+                        .tooltip(super::hint(
+                            "Replace the current match  Enter in Replace",
+                            theme,
+                        ))
                         .on_click(cx.listener(|this, _, _, cx| this.replace_one(cx))),
                 )
                 .child(
                     button("replace-all", "All", theme, false)
+                        .tooltip(super::hint("Replace every match in this SQL tab", theme))
                         .on_click(cx.listener(|this, _, _, cx| this.replace_all(cx))),
                 )
         });

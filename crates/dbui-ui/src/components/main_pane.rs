@@ -216,6 +216,7 @@ impl DbUi {
 
         let dismiss = div()
             .id("error-dismiss")
+            .tooltip(super::hint("Dismiss the query error", theme))
             .flex()
             .items_center()
             .justify_center()
@@ -231,6 +232,7 @@ impl DbUi {
 
         let copy = div()
             .id("error-copy")
+            .tooltip(super::hint("Copy the query error", theme))
             .flex()
             .items_center()
             .px_2()
@@ -455,9 +457,11 @@ impl DbUi {
                 .child(action)
         };
         let add_column = button("structure-add-column", "+ Column", theme, false)
+            .tooltip(super::hint("Add a column to this table", theme))
             .on_click(cx.listener(|this, _, _, cx| this.add_column_sheet(cx)))
             .into_any_element();
         let add_index = button("structure-add-index", "+ Index", theme, false)
+            .tooltip(super::hint("Create an index on this table", theme))
             .on_click(cx.listener(|this, _, _, cx| this.add_index_sheet(cx)))
             .into_any_element();
 
@@ -798,6 +802,21 @@ impl DbUi {
                                     theme,
                                     true,
                                 )
+                                .debug_selector(|| "run-query".into())
+                                .tooltip(super::hint(
+                                    if input_has_selection {
+                                        shortcut!(
+                                            "Run selected SQL  ⌘↵",
+                                            "Run selected SQL  Ctrl+Enter"
+                                        )
+                                    } else {
+                                        shortcut!(
+                                            "Run the statement at the cursor  ⌘↵",
+                                            "Run the statement at the cursor  Ctrl+Enter"
+                                        )
+                                    },
+                                    theme,
+                                ))
                                 .on_click(cx.listener(|this, _, _window, cx| this.run_query(cx))),
                             )
                             .child(
@@ -807,15 +826,40 @@ impl DbUi {
                                     theme,
                                     false,
                                 )
+                                .debug_selector(|| "run-all".into())
+                                .tooltip(super::hint(
+                                    if input_has_selection {
+                                        shortcut!(
+                                            "Run all selected statements  ⌘⇧↵",
+                                            "Run all selected statements  Ctrl+Shift+Enter"
+                                        )
+                                    } else {
+                                        shortcut!(
+                                            "Run all statements in this tab  ⌘⇧↵",
+                                            "Run all statements in this tab  Ctrl+Shift+Enter"
+                                        )
+                                    },
+                                    theme,
+                                ))
                                 .on_click(
                                     cx.listener(|this, _, _window, cx| this.run_all_queries(cx)),
                                 ),
                             )
                             // Keep this result to compare the next run against.
                             .when(has_result, |row| {
-                                row.child(button("pin-result", "Pin", theme, false).on_click(
-                                    cx.listener(|this, _, _window, cx| this.pin_result(cx)),
-                                ))
+                                row.child(
+                                    button("pin-result", "Pin", theme, false)
+                                        .tooltip(super::hint(
+                                            shortcut!(
+                                                "Keep this result in a new tab  ⌘⌥P",
+                                                "Keep this result in a new tab  Ctrl+Alt+P"
+                                            ),
+                                            theme,
+                                        ))
+                                        .on_click(
+                                            cx.listener(|this, _, _window, cx| this.pin_result(cx)),
+                                        ),
+                                )
                             }),
                     ),
             )
@@ -1027,15 +1071,22 @@ fn transaction_bar(
             .child(div().text_color(color).child(label))
             .when(state == TransactionState::Open, |bar| {
                 bar.child(
-                    button("transaction-commit", "Commit", theme, false).on_click(cx.listener(
-                        |this, _, _window, cx| this.end_editor_transaction("COMMIT", cx),
-                    )),
+                    button("transaction-commit", "Commit", theme, false)
+                        .tooltip(super::hint("Save the changes in this transaction", theme))
+                        .on_click(cx.listener(|this, _, _window, cx| {
+                            this.end_editor_transaction("COMMIT", cx)
+                        })),
                 )
             })
             .child(
-                button("transaction-rollback", "Roll back", theme, false).on_click(
-                    cx.listener(|this, _, _window, cx| this.end_editor_transaction("ROLLBACK", cx)),
-                ),
+                button("transaction-rollback", "Roll back", theme, false)
+                    .tooltip(super::hint(
+                        "Discard the changes in this transaction",
+                        theme,
+                    ))
+                    .on_click(cx.listener(|this, _, _window, cx| {
+                        this.end_editor_transaction("ROLLBACK", cx)
+                    })),
             )
             .into_any_element(),
     )

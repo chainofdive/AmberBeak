@@ -62,13 +62,12 @@ impl DbUi {
                         icon
                     },
                     label,
+                    help,
                     theme,
                     false,
                 )
-                .debug_selector(move || id.into())
                 .when(compact, |button| button.gap_1().px_1p5())
                 .when(narrow, |button| button.gap_0().px_1())
-                .tooltip(hint(help, &self.theme))
             };
         let active = self.workspace.active();
 
@@ -200,8 +199,17 @@ impl DbUi {
             .child(window_drag_area("titlebar-drag").min_w(metrics::scaled(16.)))
             .when(!redis, |bar| {
                 bar.child(
-                    icon_button("titlebar-assistant", "✦", theme, self.assistant_open)
-                        .on_click(cx.listener(|this, _, _window, cx| this.toggle_assistant(cx))),
+                    icon_button(
+                        "titlebar-assistant",
+                        "✦",
+                        shortcut!(
+                            "Toggle the SQL assistant  ⌘I",
+                            "Toggle the SQL assistant  Ctrl+I"
+                        ),
+                        theme,
+                        self.assistant_open,
+                    )
+                    .on_click(cx.listener(|this, _, _window, cx| this.toggle_assistant(cx))),
                 )
             })
             .child(
@@ -212,21 +220,17 @@ impl DbUi {
                         RefreshIcon::new(theme.text_muted),
                         self.catalog_refreshes,
                     ),
-                    theme,
-                    false,
-                )
-                .debug_selector(|| "refresh-catalog".into())
-                .when(!redis && !compact, |button| {
-                    button.w_auto().gap_1().px_2().child("Catalog")
-                })
-                .tooltip(hint(
                     if redis {
-                        "Refresh the key list"
+                        shortcut!("Refresh the key list  ⌘R", "Refresh the key list  Ctrl+R")
                     } else {
                         "Refresh the table and view list only"
                     },
-                    &self.theme,
-                ))
+                    theme,
+                    false,
+                )
+                .when(!redis && !compact, |button| {
+                    button.w_auto().gap_1().px_2().child("Catalog")
+                })
                 .on_click(cx.listener(|this, _, _window, cx| this.refresh_catalog(cx))),
             )
             .child(
@@ -241,10 +245,10 @@ impl DbUi {
                             } else {
                                 theme.text_muted
                             }),
+                            "Open the app menu and settings",
                             theme,
                             settings_open,
                         )
-                        .debug_selector(|| "titlebar-settings".into())
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _: &MouseDownEvent, _, cx| {
@@ -262,6 +266,10 @@ impl DbUi {
         let theme = &chrome;
         div()
             .id("titlebar-search")
+            .tooltip(hint(
+                shortcut!("Find Redis keys  ⌘P", "Find Redis keys  Ctrl+P"),
+                &self.theme,
+            ))
             .flex()
             .items_center()
             .gap_2()
