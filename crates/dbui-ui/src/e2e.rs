@@ -13687,3 +13687,60 @@ fn mongodb_profile_browses_filters_and_runs_a_private_find(cx: &mut TestAppConte
             .all(|conn| conn.tabs.is_empty()));
     });
 }
+
+#[gpui::test]
+fn lagoon_demo_compares_stock_without_writing_either_database(cx: &mut TestAppContext) {
+    let _layout = layout_lock();
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = ConnectionConfig::new(Driver::Sqlite);
+    let sample = dir.path().join("Lagoon.sqlite");
+    std::fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/sample/lagoon.sqlite"),
+        &sample,
+    )
+    .unwrap();
+    cfg.database = sample.to_string_lossy().into_owned();
+    cfg.name = "Lagoon Dev".into();
+    cfg.read_only = true;
+    cfg.environment = dbui_app::domain::Environment::Development;
+    let id = cfg.id;
+    let (view, cx) = open_with(cx, Workspace::from_configs(vec![cfg]));
+    cx.simulate_resize(gpui::size(gpui::px(1250.), gpui::px(780.)));
+    view.update(cx, |ui, cx| ui.connect(id, cx));
+    settle(&view, cx, |ui| {
+        ui.workspace.active().is_some_and(|e| e.catalog.is_some())
+    });
+    view.update(cx, |ui, cx| {
+        ui.open_sql_tab(cx);
+        set_sql_editor_text(
+            ui,
+            "SELECT id, name_ko, stock + 0 AS stock FROM products ORDER BY id;",
+        );
+        ui.run_query(cx);
+    });
+    settle_rows(&view, cx);
+    click_workspace_control(cx, "compare-result");
+    click_workspace_control(cx, "compare-set");
+    view.update(cx,|ui,cx| {
+        assert_eq!(grid_column(ui,2)[2],"18");
+        set_sql_editor_text(ui,"SELECT id, name_ko, stock + CASE WHEN id=3 THEN 12 ELSE 0 END AS stock FROM products ORDER BY id;");
+        ui.run_query(cx);
+    });
+    settle_loaded(&view, cx);
+    view.read_with(cx, |ui, _| {
+        let tab = ui.tabs.active().unwrap();
+        assert_eq!(grid_column(ui, 2)[2], "30");
+        assert_eq!(
+            tab.comparison().difference.as_ref().unwrap().changes,
+            [dbui_app::comparison::Change::Cell {
+                before: 2,
+                after: 2,
+                column: 2
+            }]
+        );
+    });
+    assert_eq!(
+        read_back(&sample, "SELECT stock FROM products WHERE id=3")[0],
+        ["18"]
+    );
+}
