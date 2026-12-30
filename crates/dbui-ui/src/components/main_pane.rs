@@ -1127,6 +1127,7 @@ fn render_completion_popup(
             let kind = SharedString::from(item.kind.label());
             div()
                 .id(("completion-row", index))
+                .tooltip(super::hint(label.clone(), theme))
                 .flex()
                 .items_center()
                 .justify_between()
@@ -1146,7 +1147,13 @@ fn render_completion_popup(
                         this.accept_completion(cx);
                     }),
                 )
-                .child(div().text_color(theme.text).child(label))
+                .child(
+                    div()
+                        .min_w(px(0.))
+                        .truncate()
+                        .text_color(theme.text)
+                        .child(label),
+                )
                 .child(
                     div()
                         .text_color(theme.text_faint)
@@ -1171,6 +1178,7 @@ fn render_completion_popup(
                 .max_h(room.min(px(180.)).max(px(60.))),
         })
         .min_w(px(220.))
+        .max_w(metrics::scaled(550.))
         .flex()
         .flex_col()
         .overflow_hidden()

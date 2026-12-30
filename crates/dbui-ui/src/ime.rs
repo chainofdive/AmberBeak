@@ -232,6 +232,9 @@ impl DbUi {
         if editor {
             if marking || text.chars().any(char::is_whitespace) {
                 self.completion = None;
+                if plain && text == " " {
+                    self.complete_after_on(cx);
+                }
             } else if self.completion.is_some() {
                 self.refresh_completion(cx);
             } else if plain

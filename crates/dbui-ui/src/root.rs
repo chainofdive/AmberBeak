@@ -519,6 +519,7 @@ pub struct DbUi {
     /// ⌃Space. An automatic one keeps out of the way: it closes when nothing
     /// is left worth offering, where one asked for shows what there is.
     pub(crate) completion_auto: bool,
+    completion_epoch: u64,
     /// Cached `driver.columns` results keyed by `(schema, table)`.
     pub(crate) column_cache: HashMap<(String, String), Vec<Column>>,
     /// Substring filter over the schema tree. Empty means show everything.
@@ -813,6 +814,7 @@ impl DbUi {
             editor_drag: None,
             completion: None,
             completion_auto: false,
+            completion_epoch: 0,
             column_cache: HashMap::new(),
             sidebar_filter: crate::text_input::TextInput::new(false),
             assistant_open: false,
@@ -1614,6 +1616,7 @@ impl DbUi {
         // The rows are stale, but the arrangement is not: what was open is
         // still what the user wants open when the connection comes back.
         if self.workspace.active_id() == Some(id) {
+            self.clear_column_cache();
             self.tabs.clear_results();
             self.selected_cell = None;
             self.detail_input = None;
@@ -1695,7 +1698,7 @@ impl DbUi {
         self.sidebar_cursor = None;
         self.sidebar_filter.clear();
         self.sidebar_scroll.set_offset(Default::default());
-        self.column_cache.clear();
+        self.clear_column_cache();
         self.workspace.open_table = self.tabs.active().and_then(|tab| tab.table_ref().cloned());
         self.focus = Focus::Sidebar;
     }
@@ -1852,7 +1855,7 @@ impl DbUi {
             self.sidebar_cursor = None;
             self.sidebar_filter.clear();
             self.sidebar_scroll.set_offset(Default::default());
-            self.column_cache.clear();
+            self.clear_column_cache();
             self.workspace.open_table = self.tabs.active().and_then(|tab| tab.table_ref().cloned());
             self.focus = Focus::Sidebar;
         }
@@ -2059,6 +2062,9 @@ impl DbUi {
                 }
                 match landed {
                     Some(Ok(catalog)) => {
+                        if this.workspace.active_id() == Some(id) {
+                            this.clear_column_cache();
+                        }
                         this.update_catalog_preserving_selection(id, |entry| {
                             entry.set_catalog(catalog)
                         });
@@ -2883,8 +2889,34 @@ impl DbUi {
         self.refresh_completion(cx);
     }
 
-    /// Rebuild the popup at the caret, in whichever mode it is in.
+    fn clear_column_cache(&mut self) {
+        self.column_cache.clear();
+        self.completion_epoch += 1;
+        self.completion = None;
+    }
+
+    pub(crate) fn complete_after_on(&mut self, cx: &mut Context<Self>) {
+        let Some(WorkspaceTab::Sql { editor, .. }) = self.tabs.active() else {
+            return;
+        };
+        let prefix = &editor.text()[..editor.cursor()];
+        if prefix
+            .split_whitespace()
+            .next_back()
+            .is_some_and(|s| s.eq_ignore_ascii_case("ON"))
+        {
+            self.completion_auto = true;
+            self.refresh_completion(cx);
+        }
+    }
+
     pub(crate) fn refresh_completion(&mut self, cx: &mut Context<Self>) {
+        self.rebuild_completion(true, cx);
+    }
+
+    fn rebuild_completion(&mut self, fetch: bool, cx: &mut Context<Self>) {
+        self.completion_epoch += 1;
+        let epoch = self.completion_epoch;
         let Some(WorkspaceTab::Sql { editor, .. }) = self.tabs.active() else {
             return;
         };
@@ -2895,29 +2927,28 @@ impl DbUi {
             .workspace
             .active()
             .and_then(|entry| entry.catalog.as_ref());
-
-        if let Some(table) = crate::sql_complete::pending_column_fetch(
-            &request,
-            catalog,
-            &self.column_cache,
-            &sql,
-            caret,
-        ) {
-            self.fetch_columns_for_completion(table, cx);
-        }
-
-        let catalog = self
-            .workspace
-            .active()
-            .and_then(|entry| entry.catalog.as_ref());
+        let driver_kind = self.sql_dialect();
+        let join = catalog.and_then(|c| {
+            crate::join_complete::Join::at(&sql, caret, driver_kind, c, !self.completion_auto)
+        });
+        let pending = match &join {
+            Some(join) => join.missing(&self.column_cache),
+            None => crate::sql_complete::pending_column_fetch(
+                &request,
+                catalog,
+                &self.column_cache,
+                &sql,
+                caret,
+            )
+            .into_iter()
+            .collect(),
+        };
         let mut popup =
             crate::sql_complete::build_popup(&request, catalog, &self.column_cache, &sql, caret);
         if self.completion_auto {
             let worth_it = request.qualifier.is_some()
                 || request.prefix.chars().count() >= Self::AUTO_COMPLETE_MIN
                     && !request.prefix.starts_with(|c: char| c.is_ascii_digit());
-            // A word typed out in full is not offered back: Enter after
-            // `FROM users` is a new line, not a request to write `users` again.
             if let Some(popup) = popup.as_mut() {
                 popup
                     .items
@@ -2928,32 +2959,39 @@ impl DbUi {
                 popup = None;
             }
         }
-        self.completion = popup;
+        self.completion = join
+            .as_ref()
+            .and_then(|j| j.popup(driver_kind, &self.column_cache))
+            .or(popup);
         cx.notify();
-    }
-
-    fn fetch_columns_for_completion(&mut self, table: TableRef, cx: &mut Context<Self>) {
+        if !fetch || pending.is_empty() {
+            return;
+        }
         let Some(driver) = self.workspace.active_driver() else {
             return;
         };
-        let task = commands::fetch_columns(&self.runtime, driver, table);
-        cx.spawn(async move |this, cx| {
-            let landed = task.await;
-            this.update(cx, |this, cx| {
-                if let Some(Ok((table, columns))) = landed {
-                    this.column_cache
-                        .insert((table.schema.clone(), table.name.clone()), columns);
-                    // Rebuild the popup now that columns are available.
-                    if this.focus == Focus::Editor {
-                        this.refresh_completion(cx);
-                    } else {
-                        cx.notify();
-                    }
+        let tab = self.tabs.active_id();
+        let tasks: Vec<_> = pending
+            .into_iter()
+            .map(|t| commands::fetch_columns(&self.runtime, driver.clone(), t))
+            .collect();
+        cx.spawn(async move |this,cx|{
+            let mut loaded=Vec::new();
+            for task in tasks {
+                if let Some(Ok(result))=task.await {loaded.push(result);}
+            }
+            this.update(cx,|this,cx|{
+                if this.completion_epoch!=epoch || !this.workspace.active_driver().is_some_and(|d|std::sync::Arc::ptr_eq(&d,&driver)) {return;}
+                for (table,columns) in loaded {
+                    this.column_cache.insert((table.schema,table.name),columns);
                 }
-            })
-            .ok();
-        })
-        .detach();
+                if this.focus==Focus::Editor && tab==this.tabs.active_id() && matches!(this.tabs.active(),Some(WorkspaceTab::Sql{editor,..}) if editor.text()==sql && editor.cursor()==caret) {
+                    // At most one round of catalog reads per request. A failed
+                    // metadata lookup must not put the editor in a retry loop.
+                    this.rebuild_completion(false,cx);
+                }
+            }).ok();
+        }).detach();
     }
 
     pub(crate) fn accept_completion(&mut self, cx: &mut Context<Self>) {
@@ -2972,6 +3010,7 @@ impl DbUi {
     }
 
     pub(crate) fn dismiss_completion(&mut self, cx: &mut Context<Self>) {
+        self.completion_epoch += 1;
         if self.completion.take().is_some() {
             cx.notify();
         }
@@ -6967,8 +7006,10 @@ impl DbUi {
                                 .chars()
                                 .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
                         });
-                    if self.completion.is_some() && !command && key == "space" {
+                    if !command && key == "space" {
                         self.dismiss_completion(cx);
+                        self.complete_after_on(cx);
+                        cx.notify();
                     } else if self.completion.is_some() && !command && edits_word {
                         self.refresh_completion(cx);
                     } else if self.completion.is_none() && types_name {

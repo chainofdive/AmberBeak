@@ -30,6 +30,7 @@ pub struct CompletionItem {
 /// lead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompletionKind {
+    Join,
     Column,
     Table,
     Schema,
@@ -39,6 +40,7 @@ pub enum CompletionKind {
 impl CompletionKind {
     pub fn label(self) -> &'static str {
         match self {
+            CompletionKind::Join => "foreign key",
             CompletionKind::Column => "column",
             CompletionKind::Table => "table",
             CompletionKind::Schema => "schema",

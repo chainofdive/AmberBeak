@@ -219,12 +219,10 @@ fn tokenize(text: &str, backslash: bool) -> Vec<(usize, usize, SqlStyle)> {
         }
 
         // Identifiers / keywords
-        if c.is_ascii_alphabetic() || c == b'_' {
+        if c.is_ascii_alphabetic() || c == b'_' || c >= 0x80 {
             let start = i;
             i += 1;
-            while i < bytes.len()
-                && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'$')
-            {
+            while i < bytes.len() && (is_word_byte(bytes[i]) || bytes[i] == b'$') {
                 i += 1;
             }
             let word = &text[start..i];

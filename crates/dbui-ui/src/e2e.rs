@@ -13329,3 +13329,39 @@ fn split_only_tab_creates_a_blank_neighbor_and_follows_tab_identity(cx: &mut Tes
         assert_eq!(grid_column(ui, 1)[0], "Ada");
     });
 }
+
+#[gpui::test]
+fn join_completion_reads_the_live_foreign_key_and_the_suggestion_runs(cx: &mut TestAppContext) {
+    let (view, cx, _db) = open_connected(cx, "join-completion");
+    let sql = "SELECT m.name, t.name FROM members AS m JOIN teams t ON";
+    view.update(cx, |ui, cx| {
+        ui.open_sql_tab(cx);
+        set_sql_editor_text(ui, sql);
+    });
+    cx.simulate_keystrokes("space");
+    settle(&view, cx, |ui| {
+        ui.completion
+            .as_ref()
+            .and_then(|c| c.current())
+            .is_some_and(|item| item.kind == crate::sql_complete::CompletionKind::Join)
+    });
+    cx.simulate_keystrokes("tab");
+    view.read_with(cx, |ui, _| {
+        assert_eq!(
+            sql_editor_text(ui),
+            format!(r#"{sql} m."team_slug" = t."slug""#)
+        )
+    });
+    cx.simulate_keystrokes("secondary-enter");
+    settle_rows(&view, cx);
+    view.update(cx, |ui, _| {
+        assert_eq!(grid_column(ui, 1), ["Core", "Operations"]);
+        ui.focus = Focus::Editor;
+        set_sql_editor_text(ui, "SELECT * FROM teams t JOIN members m ");
+    });
+    cx.simulate_keystrokes("ctrl-space");
+    cx.simulate_keystrokes("tab");
+    view.read_with(cx, |ui, _| {
+        assert!(sql_editor_text(ui).ends_with(r#"ON m."team_slug" = t."slug""#))
+    });
+}

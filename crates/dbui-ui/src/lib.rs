@@ -23,6 +23,7 @@ mod components;
 mod er_layout;
 mod highlight;
 mod ime;
+mod join_complete;
 mod json_format;
 mod markdown;
 #[cfg(feature = "startup-probe")]

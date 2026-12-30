@@ -543,11 +543,18 @@ impl DbUi {
             return;
         };
         self.status = Status::busy(format!("Reading {}…", table.qualified()));
-        let task = commands::fetch_columns(&self.runtime, driver, table.clone());
+        let task = commands::fetch_columns(&self.runtime, driver.clone(), table.clone());
         cx.spawn(async move |this, cx| {
             let landed = task.await;
             this.update(cx, |this, cx| match landed {
                 Some(Ok((table, columns))) => {
+                    if !this
+                        .workspace
+                        .active_driver()
+                        .is_some_and(|d| std::sync::Arc::ptr_eq(&d, &driver))
+                    {
+                        return;
+                    }
                     this.column_cache
                         .insert((table.schema.clone(), table.name.clone()), columns.clone());
                     let sql = render_scaffold(action, driver_kind, &table, &columns);
