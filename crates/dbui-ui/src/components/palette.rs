@@ -72,6 +72,7 @@ impl Palette {
 enum ActionId {
     OpenSettings,
     NewConnection,
+    OpenDataFiles,
     ImportTablePlus,
     ImportConnections,
     ImportDataGrip,
@@ -148,6 +149,7 @@ impl ActionId {
         matches!(
             self,
             NewConnection
+                | OpenDataFiles
                 | OpenSettings
                 | ImportTablePlus
                 | ImportConnections
@@ -240,6 +242,12 @@ const ACTIONS: &[ActionDef] = &[
         section: "Navigate",
     },
     // Connection
+    ActionDef {
+        id: ActionId::OpenDataFiles,
+        label: "Open CSV or Excel…",
+        shortcut: Some(shortcut!("⌘O", "Ctrl+O")),
+        section: "Connection",
+    },
     ActionDef {
         id: ActionId::NewConnection,
         label: "New Connection",
@@ -1222,6 +1230,7 @@ impl DbUi {
         match id {
             ActionId::OpenSettings
             | ActionId::NewConnection
+            | ActionId::OpenDataFiles
             | ActionId::ImportTablePlus
             | ActionId::ImportDataGrip
             | ActionId::ImportConnections
@@ -1387,6 +1396,7 @@ impl DbUi {
         match id {
             ActionId::OpenSettings => self.open_settings(cx),
             ActionId::NewConnection => self.open_new_connection(cx),
+            ActionId::OpenDataFiles => self.choose_data_files(cx),
             ActionId::ImportTablePlus => {
                 self.choose_import(dbui_app::profiles::Source::TablePlus, cx)
             }

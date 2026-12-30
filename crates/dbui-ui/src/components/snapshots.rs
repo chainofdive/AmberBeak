@@ -15,7 +15,7 @@ impl DbUi {
             && self
                 .workspace
                 .active()
-                .is_some_and(|e| !e.config.environment.confirms_writes())
+                .is_some_and(|e| !e.is_temporary() && !e.config.environment.confirms_writes())
             && matches!(self.tabs.active(),Some(WorkspaceTab::Sql{pinned:false,snapshot:None,result:Some(v),..}) if !v.set.columns.is_empty())
     }
 

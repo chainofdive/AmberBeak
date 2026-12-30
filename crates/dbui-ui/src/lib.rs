@@ -238,6 +238,7 @@ pub(crate) fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("secondary-;", OpenSettings, Some("DbUi")),
         KeyBinding::new("secondary-,", OpenSettings, Some("DbUi")),
         KeyBinding::new("secondary-n", NewConnection, Some("DbUi")),
+        KeyBinding::new("secondary-o", OpenDataFiles, Some("DbUi")),
         KeyBinding::new("secondary-p", GoToTable, Some("DbUi")),
         KeyBinding::new("secondary-shift-p", CommandPalette, Some("DbUi")),
         KeyBinding::new("secondary-shift-t", ChooseTheme, Some("DbUi")),
@@ -306,6 +307,7 @@ fn menus() -> Vec<Menu> {
             name: "Connection".into(),
             items: vec![
                 MenuItem::action("New Connection", NewConnection),
+                MenuItem::action("Open CSV or Excel…", OpenDataFiles),
                 MenuItem::action("Server Activity", ServerActivity),
                 MenuItem::action("Dump Database…", DumpDatabase),
                 MenuItem::action("Run SQL File…", RunSqlFile),
@@ -388,6 +390,7 @@ gpui::actions!(
         Quit,
         OpenSettings,
         NewConnection,
+        OpenDataFiles,
         GoToTable,
         CommandPalette,
         ChooseTheme,

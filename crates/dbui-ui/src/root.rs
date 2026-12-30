@@ -3162,7 +3162,10 @@ impl DbUi {
     /// errored is often the one most worth getting back, and one that never
     /// returns is worth seeing too. The outcome is folded in when it arrives.
     fn record_history(&mut self, statements: &[String]) {
-        if !self.workspace_prefs.save_query_history || self.active_is_production() {
+        if !self.workspace_prefs.save_query_history
+            || self.active_is_production()
+            || self.workspace.active().is_some_and(|e| e.is_temporary())
+        {
             return;
         }
         let connection = self.workspace.active_id();
@@ -3186,7 +3189,10 @@ impl DbUi {
 
     /// Mark the most recent history entry as having failed.
     fn record_history_failure(&mut self, sql: &str) {
-        if !self.workspace_prefs.save_query_history || self.active_is_production() {
+        if !self.workspace_prefs.save_query_history
+            || self.active_is_production()
+            || self.workspace.active().is_some_and(|e| e.is_temporary())
+        {
             return;
         }
         if let Some(entry) = self
@@ -6087,7 +6093,7 @@ impl DbUi {
         if let Some(entry) = self
             .workspace
             .get(id)
-            .filter(|entry| entry.database_override().is_none())
+            .filter(|entry| !entry.is_temporary() && entry.database_override().is_none())
         {
             self.modal = Some(ConnectionForm::editing(entry.config.clone()));
             cx.notify();
@@ -6337,6 +6343,7 @@ impl DbUi {
         let tabs = self
             .workspace
             .open_entries()
+            .filter(|entry| !entry.is_temporary())
             .map(|entry| {
                 let mut saved = SavedConnectionTab::new(entry.config.id);
                 saved.database = entry.database_override().map(str::to_owned);
@@ -6358,7 +6365,12 @@ impl DbUi {
 
         Session {
             tabs,
-            active: self.workspace.active_index().unwrap_or(0),
+            active: self
+                .workspace
+                .open_entries()
+                .filter(|e| !e.is_temporary())
+                .position(|e| Some(e.id()) == active_id)
+                .unwrap_or(0),
         }
     }
 
@@ -7569,6 +7581,16 @@ impl Render for DbUi {
             .track_focus(&self.focus_handle)
             .children(input)
             .on_key_down(cx.listener(Self::on_key))
+            .on_drop(cx.listener(|this, files: &gpui::ExternalPaths, _, cx| {
+                if !this.dialog_is_open() {
+                    this.open_data_files(files.paths().to_vec(), cx);
+                }
+            }))
+            .when(!self.dialog_is_open(), |root| {
+                root.on_action(
+                    cx.listener(|this, _: &crate::OpenDataFiles, _, cx| this.choose_data_files(cx)),
+                )
+            })
             // The pointer leaves the 5px grab strip on the first frame of a
             // drag, so the tracking lives on the root instead.
             .when(

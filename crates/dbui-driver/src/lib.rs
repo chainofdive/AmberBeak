@@ -9,6 +9,7 @@ mod auth;
 pub use auth::{aws_path, sso_login};
 mod conflict;
 mod error;
+pub mod files;
 pub mod keyspace;
 mod mysql;
 mod port;

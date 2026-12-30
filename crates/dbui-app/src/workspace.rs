@@ -44,6 +44,7 @@ pub struct ConnectionEntry {
     /// and requests. Only config.id identifies the saved profile / credentials.
     id: ConnectionId,
     pub config: ConnectionConfig,
+    temporary: Option<dbui_driver::files::LocalData>,
     pub status: ConnectionStatus,
     pub catalog: Option<Catalog>,
     /// Last known databases for this live connection only. Never persisted.
@@ -61,11 +62,16 @@ impl ConnectionEntry {
         Self {
             id: config.id,
             config,
+            temporary: None,
             status: ConnectionStatus::Disconnected,
             catalog: None,
             database_names: Vec::new(),
             expanded: Vec::new(),
         }
+    }
+
+    pub fn is_temporary(&self) -> bool {
+        self.temporary.is_some()
     }
 
     pub fn id(&self) -> ConnectionId {
@@ -205,8 +211,18 @@ impl Workspace {
         Some(id)
     }
 
+    /// Lives beside database overrides and is dropped with the connection
+    /// tab. It never enters the address book, backups or keychain.
+    pub fn temporary_database(&mut self, data: dbui_driver::files::LocalData) -> ConnectionId {
+        let mut entry = ConnectionEntry::new(data.config.clone());
+        entry.temporary = Some(data);
+        let id = entry.id;
+        self.databases.push(entry);
+        id
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.entries.is_empty() && self.databases.is_empty()
     }
 
     // -- open tabs ----------------------------------------------------------

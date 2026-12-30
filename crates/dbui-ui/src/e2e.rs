@@ -13444,3 +13444,51 @@ fn snapshot_round_trip_does_not_execute_the_editor_and_requires_consent(cx: &mut
     assert!(file.read(&config).is_none());
     reopened.read_with(cx, |ui, _| assert!(ui.snapshot_files.borrow().is_empty()));
 }
+
+#[gpui::test]
+fn local_files_use_an_ephemeral_read_only_connection_in_the_grid(cx: &mut TestAppContext) {
+    let (view, cx, _db) = open_connected(cx, "local-files");
+    let source = tempfile::Builder::new()
+        .prefix("items-")
+        .suffix(".csv")
+        .tempfile()
+        .unwrap();
+    std::fs::write(source.path(), "id,city\n0001,서울\n").unwrap();
+    let original = view.update(cx, |ui, cx| {
+        let original = ui.workspace.active_id().unwrap();
+        ui.open_data_files(vec![source.path().to_path_buf()], cx);
+        original
+    });
+    settle_rows(&view, cx);
+    view.update(cx, |ui, cx| {
+        let entry = ui.workspace.active().unwrap();
+        assert!(entry.is_temporary());
+        assert_eq!(grid_column(ui, 0), ["0001"]);
+        assert_eq!(grid_column(ui, 1), ["서울"]);
+        assert!(ui.is_read_only());
+        assert_eq!(ui.workspace.configs().len(), 1);
+        assert_eq!(ui.session_snapshot().tabs.len(), 1);
+        let table = ui
+            .tabs
+            .active()
+            .unwrap()
+            .table_ref()
+            .unwrap()
+            .quoted(Driver::Sqlite);
+        ui.open_sql_tab(cx);
+        set_sql_editor_text(ui, &format!("SELECT city FROM {table}"));
+        ui.run_query(cx);
+    });
+    settle_rows(&view, cx);
+    view.update(cx, |ui, cx| {
+        assert_eq!(grid_column(ui, 0), ["서울"]);
+        assert!(!ui.can_save_snapshot());
+        assert!(ui
+            .history
+            .entries
+            .iter()
+            .all(|e| !e.sql.contains("SELECT city")));
+        ui.close_active_connection_tab(cx);
+        assert_eq!(ui.workspace.active_id(), Some(original));
+    });
+}
