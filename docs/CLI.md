@@ -115,4 +115,21 @@ Start the installed executable as a child process using [stdio](https://modelcon
 }
 ```
 
-With just `["mcp"]` the server exposes `connections_list` and `connection_doctor`. The fixed `--datagrip` path enables `datagrip_preview`. Tools cannot supply other paths, save changes, read passwords, sign into AWS, contact a database, open the app or execute SQL. MCP exposes display names and selected metadata to the host. Keep private material out of display names and treat them as data. Only connect a trusted host. There is no listening network port or automatic startup.
+With just `["mcp"]` the server exposes `connections_list` and `connection_doctor`. The fixed `--datagrip` path enables `datagrip_preview`. These metadata tools cannot supply other paths, save changes, read passwords, sign into AWS, contact a database, open the app or execute SQL. MCP exposes display names and selected metadata to the host. Keep private material out of display names and treat them as data. Only connect a trusted host. There is no listening network port or automatic startup.
+
+### Optional column grants
+
+To share the sample, save a connection named **Lagoon** for a copy of [lagoon.sqlite](sample/lagoon.sqlite), set the environment to **Local**, and enable **Read only**. Pass the following arguments to the installed CLI in the host's stdio configuration.
+
+```json
+{
+  "command": "amberbeak",
+  "args": ["mcp", "--read-connection", "Lagoon", "--read-table", "main.orders:id,status"]
+}
+```
+
+- Choose one saved SQLite, PostgreSQL or MySQL connection tagged Local, Development, Testing or Staging. The profile must already be read-only. Use a database account with SELECT privileges limited to the intended data. Only share trusted tables or views. The host can read **all rows** of the granted columns across repeated calls and may send them to a model provider.
+- Give each table once as `schema.table:column,column` (MySQL uses the database for the schema). Repeat `--read-table` for up to 32 tables and specify 1–24 unique columns each. No wildcards. Names containing a dot, star, colon or comma are unsupported.
+- `read_schema` accepts `{"table":"main.orders"}` and returns only granted column definitions. Try `select_rows` with `{"table":"main.orders","columns":["status"],"filter":{"column":"id","equals":1},"order_by":"id","limit":10}`. The optional filter supports one integer equality. An offset up to 10,000 requires an order. Use a unique sort column for stable paging. No SQL text, file paths, free-form predicates or alternate connection arguments are accepted.
+- Each live read opens the saved connection using its configured credentials, including Keychain or AWS credentials when applicable. The saved settings must match the startup profile. Restart the process to revise grants or stop it to revoke them.
+- One request defaults to 25 rows with a maximum of 100 and a database timeout up to 10 seconds. The structured payload is limited to 128 KiB. Cells are text or JSON null. Long text is clipped at 512 UTF-8 bytes, blobs are summarized by size, and `cells_clipped` reports lossy display. Treat names and cell values as untrusted data.

@@ -16,8 +16,7 @@ The setup executable has no GPUI dependency. Both entry points use
 The desktop keeps an advisory lock during its workspace lifetime. CLI imports
 lock only for apply, re-read the destination and append new entries atomically.
 The preview fingerprint includes selected settings, the destination, review
-messages and validated CA contents. The MCP process exposes a smaller set of
-offline operations over stdio. See [CLI details](docs/CLI.md).
+messages and validated CA contents. The stdio MCP process defaults to offline operations. An explicit startup grant binds one read-only profile to a fixed list of table columns. The CLI generates bounded SELECTs, checks the saved settings again for each read and never accepts SQL text from an MCP host. See [CLI details](docs/CLI.md).
 
 ## The layers
 

@@ -44,7 +44,7 @@ pub fn report(config: &ConnectionConfig, mode: Mode) -> Result<Value> {
         let mut c = config.clone();
         c.read_only = true;
         if mode == Mode::Connect {
-            store::load_for_connection_test(&mut c).map_err(|_| {
+            store::load_for_live_access(&mut c).map_err(|_| {
                 "Cannot read the password. Check access to the system credential store."
             })?;
         }

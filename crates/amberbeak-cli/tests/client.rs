@@ -807,3 +807,106 @@ fn redis_live_doctor_uses_the_selected_database_and_no_keychain() {
     let ping = s.run(&["doctor", "Temporary", "--connect", "--no-keychain"], true);
     assert_eq!(ping["live_verified"], true);
 }
+
+#[test]
+fn mcp_read_grant_is_fixed_to_a_non_production_profile_and_named_fields() {
+    use dbui_app::domain::{ConnectionConfig, Driver, Environment};
+    let s = Sandbox::new();
+    let file = s.dir().join("lagoon.sqlite");
+    fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/sample/lagoon.sqlite"),
+        &file,
+    )
+    .unwrap();
+    let mut c = ConnectionConfig::new(Driver::Sqlite);
+    c.name = "Demo".into();
+    c.database = file.display().to_string();
+    fs::create_dir_all(s.json_file().parent().unwrap()).unwrap();
+    let args = [
+        "mcp",
+        "--read-connection",
+        "Demo",
+        "--read-table",
+        "main.orders:id,status",
+    ];
+    let save =
+        |c: &ConnectionConfig| fs::write(s.json_file(), serde_json::to_vec(&[c]).unwrap()).unwrap();
+    for (tag, read_only) in [
+        (Environment::Local, false),
+        (Environment::None, true),
+        (Environment::Production, true),
+    ] {
+        c.environment = tag;
+        c.read_only = read_only;
+        save(&c);
+        let output = s.command().args(args).output().unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+    }
+    c.environment = Environment::Local;
+    c.read_only = true;
+    save(&c);
+    let mut child = s
+        .command()
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut pipe = child.stdin.take().unwrap();
+    for message in [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}),
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"read_schema","arguments":{"table":"main.orders"}}}),
+    ] {
+        writeln!(pipe, "{message}").unwrap();
+    }
+    for (i, arguments) in [
+        json!({"table":"main.orders","order_by":"id","offset":1,"limit":1}),
+        json!({"table":"main.orders","columns":["status"],"filter":{"column":"id","equals":1}}),
+        json!({"table":"main.customers"}),
+        json!({"table":"main.orders","columns":["customer_id"]}),
+        json!({"table":"main.orders","sql":"DELETE FROM orders"}),
+        json!({"table":"main.orders","limit":101}),
+        json!({"table":"main.orders","filter":{"column":"id","equals":"1 OR 1=1"}}),
+        json!({"table":"main.orders","order_by":"id DESC"}),
+        json!({"table":"main.orders","connection":"Other"}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let message = json!({"jsonrpc":"2.0","id":i+4,"method":"tools/call","params":{"name":"select_rows","arguments":arguments}});
+        writeln!(pipe, "{message}").unwrap();
+    }
+    drop(pipe);
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{:?}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(!text.contains("customer_id") && !text.contains("lagoon.sqlite"));
+    let lines = text
+        .lines()
+        .map(|s| serde_json::from_str::<Value>(s).unwrap()["result"].clone())
+        .collect::<Vec<_>>();
+    assert_eq!(lines.len(), 12);
+    assert_eq!(lines[1]["tools"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        lines[2]["structuredContent"]["columns"][1]["name"], "status",
+        "{text}"
+    );
+    assert_eq!(
+        lines[3]["structuredContent"]["rows"],
+        json!([["2", "paid"]])
+    );
+    assert_eq!(lines[3]["structuredContent"]["has_more"], true);
+    assert_eq!(lines[4]["structuredContent"]["rows"], json!([["paid"]]));
+    assert_eq!(lines[4]["structuredContent"]["has_more"], false);
+    for v in &lines[5..] {
+        assert_eq!(v["isError"], true);
+    }
+}

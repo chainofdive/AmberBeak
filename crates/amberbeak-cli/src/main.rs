@@ -4,6 +4,7 @@ mod commands;
 mod doctor;
 mod mcp;
 mod project;
+mod reads;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use dbui_app::{
@@ -88,13 +89,23 @@ enum Action {
         #[arg(long, requires = "table")]
         schema: Option<String>,
     },
-    /// Local stdio MCP. Metadata and diagnostics only. Does not run SQL.
+    /// Local stdio MCP. Metadata only unless a connection and columns are explicitly shared.
     Mcp {
         /// Optional, fixed DataGrip source. No file paths can be passed by tools.
         #[arg(long)]
         datagrip: Option<PathBuf>,
         #[arg(long)]
         iam_profile: Option<String>,
+        /// Saved non-production connection marked read-only.
+        #[arg(long, requires = "read_table")]
+        read_connection: Option<String>,
+        /// Grant specific columns. Repeat once per table.
+        #[arg(
+            long = "read-table",
+            requires = "read_connection",
+            value_name = "SCHEMA.TABLE:COL,COL"
+        )]
+        read_table: Vec<String>,
     },
 }
 #[derive(Subcommand)]
@@ -326,9 +337,11 @@ fn main() -> ExitCode {
     if let Action::Mcp {
         datagrip,
         iam_profile,
+        read_connection,
+        read_table,
     } = cli.command
     {
-        return mcp::serve(datagrip, iam_profile);
+        return mcp::serve(datagrip, iam_profile, read_connection, read_table);
     }
     let (result, exit) = match run(cli.command) {
         Ok(val) => {

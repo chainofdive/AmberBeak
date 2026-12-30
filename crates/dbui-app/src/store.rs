@@ -378,9 +378,9 @@ pub fn load(path: &Path) -> Result<Vec<ConnectionConfig>, StoreError> {
     Ok(configs)
 }
 
-/// Read credentials for one explicitly requested live connection test.
-/// Metadata previews, exports and the external MCP never call this.
-pub fn load_for_connection_test(config: &mut ConnectionConfig) -> Result<(), StoreError> {
+/// Read credentials for an explicit live connection test or granted MCP read.
+/// Metadata previews, exports and default MCP tools never call this.
+pub fn load_for_live_access(config: &mut ConnectionConfig) -> Result<(), StoreError> {
     for secret in Secret::ALL {
         if (secret == Secret::Database && (config.iam.is_some() || config.driver.is_file_based()))
             || (secret != Secret::Database && !config.uses_ssh())

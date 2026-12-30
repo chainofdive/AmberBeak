@@ -75,7 +75,7 @@ To also set up the CLI from a matching release checkout, use the following comma
 ~/.local/bin/amberbeak sources datagrip --json
 ```
 
-This installs the signed release in `~/Applications` and links its setup tool. **Import Connections…** previews DataGrip, TablePlus, DBeaver and Sequel Ace settings before saving. Imported connections start read-only. The [CLI reference](docs/CLI.md) covers review fingerprints, backups, project files, diagnostics and the optional local metadata-only MCP server.
+This installs the signed release in `~/Applications` and links its setup tool. **Import Connections…** previews DataGrip, TablePlus, DBeaver and Sequel Ace settings before saving. Imported connections start read-only. The [CLI reference](docs/CLI.md) covers review fingerprints, backups, project files, diagnostics and the optional local MCP server. It starts with metadata tools only. Explicit startup grants can share selected columns of one read-only, non-production SQL connection.
 
 ## Build from source
 

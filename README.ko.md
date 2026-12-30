@@ -98,7 +98,7 @@ Windows에서는 MSVC 빌드 도구가 필요합니다. Linux 의존성은 [빌�
 ~/.local/bin/amberbeak sources datagrip --json
 ```
 
-[설정용 CLI와 선택형 MCP](docs/CLI.md)는 미리보기, 백업, 프로젝트 설정과 진단을 지원합니다. MCP는 로컬에서 설정 조회와 미리보기만 제공합니다. SQL을 실행하거나 연결을 저장할 수 없습니다.
+[설정용 CLI와 선택형 MCP](docs/CLI.md)는 미리보기, 백업, 프로젝트 설정과 진단을 지원합니다. 기본 MCP는 로컬에서 설정 조회와 미리보기만 제공합니다. 시작할 때 읽기 전용 비운영 연결과 공개할 열을 지정하면 해당 열만 조회할 수 있습니다. 임의 SQL과 설정 변경은 허용하지 않습니다.
 
 ## Redis와 ElastiCache
 
