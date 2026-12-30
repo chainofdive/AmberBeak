@@ -21,6 +21,7 @@ pub enum Field {
     Profile,
     Region,
     Database,
+    MongoAuthSource,
     CaPath,
     /// SQL timeout in seconds. Blank inherits the application setting.
     Timeout,
@@ -40,6 +41,9 @@ impl Field {
     /// SQLite has no host, port, user or password. Drawing them would be
     /// asking for values that are then ignored.
     pub fn applies_to(self, driver: Driver) -> bool {
+        if self == Field::MongoAuthSource {
+            return driver == Driver::MongoDb;
+        }
         if !driver.is_file_based() {
             return true;
         }
@@ -59,7 +63,7 @@ impl Field {
     }
 
     /// Tab order, which is also the order they are drawn in.
-    pub const ORDER: [Field; 16] = [
+    pub const ORDER: [Field; 17] = [
         Field::Name,
         Field::Host,
         Field::Port,
@@ -68,6 +72,7 @@ impl Field {
         Field::Profile,
         Field::Region,
         Field::Database,
+        Field::MongoAuthSource,
         Field::CaPath,
         Field::Timeout,
         Field::Group,
@@ -89,6 +94,7 @@ impl Field {
             Field::Region => "Region",
             Field::CaPath => "CA file",
             Field::Database => "Database",
+            Field::MongoAuthSource => "Auth DB",
             Field::Timeout => "Timeout",
             Field::Group => "Group",
             Field::SshHost => "SSH host",
@@ -245,6 +251,11 @@ impl ConnectionForm {
             String::new()
         };
         config.database = self.text(Field::Database).trim().to_string();
+        config.mongo_auth_source = if config.driver == Driver::MongoDb {
+            self.text(Field::MongoAuthSource).trim().to_string()
+        } else {
+            String::new()
+        };
         config.read_only = self.config.read_only || config.driver.requires_read_only();
         // Anything that is not a whole number of seconds is no limit, which
         // is what an empty field says too.
@@ -357,7 +368,11 @@ impl ConnectionForm {
     }
 
     fn can_switch_to(&self, driver: Driver) -> bool {
-        !self.editing || (self.driver() == Driver::Redis) == (driver == Driver::Redis)
+        !self.editing
+            || self.driver() == driver
+            || (![self.driver(), driver]
+                .iter()
+                .any(|d| matches!(d, Driver::Redis | Driver::MongoDb)))
     }
 
     /// Switching engines re-defaults the port and the user -- the old values
@@ -397,6 +412,7 @@ impl ConnectionForm {
             self.set_text(Field::Username, defaults.username.clone());
             self.set_text(Field::CaPath, String::new());
             self.set_text(Field::Database, defaults.database.clone());
+            self.set_text(Field::MongoAuthSource, defaults.mongo_auth_source.clone());
         }
         if self.text(Field::Username) == ConnectionConfig::new(previous).username {
             self.set_text(Field::Username, defaults.username);
@@ -536,6 +552,7 @@ fn field_value(config: &ConnectionConfig, field: Field) -> String {
             .unwrap_or_default(),
         Field::CaPath => config.ca_path.clone(),
         Field::Database => config.database.clone(),
+        Field::MongoAuthSource => config.mongo_auth_source.clone(),
         // Blank rather than "0": the placeholder says what no limit means.
         Field::Timeout => match config.query_timeout_secs {
             0 => String::new(),
@@ -880,6 +897,35 @@ impl DbUi {
             );
 
         let iam = form.iam_enabled();
+        let connection_hint = match engine {
+            Driver::MongoDb if form.tls() == TlsMode::Disable => {
+                "Read only · TLS is off. Use a trusted local server. Auth DB defaults to admin."
+            }
+            Driver::MongoDb => {
+                "Read only · Enter one host and the database to browse. Auth DB defaults to admin. \
+                 Leave both credentials empty for anonymous access."
+            }
+            Driver::SqlServer if form.tls() == TlsMode::Require => {
+                "Read only · Required encrypts traffic without checking the certificate. \
+                 Choose Verify host to check the server certificate."
+            }
+            Driver::SqlServer => {
+                "Read only · Direct TCP with SQL authentication. Use a login with SELECT permissions \
+                 only. Leave database blank for its default."
+            }
+            Driver::Redis => {
+                "Standalone Redis · DB 0 by default. Leave ACL user blank for password-only access. \
+                 Choose Verify host for TLS."
+            }
+            _ if iam => {
+                "Verified TLS · Use your RDS endpoint and AWS CLI v2 profile. \
+                 Choose the RDS CA bundle if needed."
+            }
+            _ if form.tls() == TlsMode::Require && !engine.is_file_based() => {
+                "Required encrypts traffic. Choose Verify host to check the server certificate."
+            }
+            _ => "Passwords are kept in the system keychain when available.",
+        };
         let auth_choice = labelled(
             "Auth",
             div()
@@ -939,7 +985,7 @@ impl DbUi {
                     TlsMode::ALL
                         .into_iter()
                         .filter(|mode| match engine {
-                            Driver::Redis => {
+                            Driver::Redis | Driver::MongoDb => {
                                 matches!(mode, TlsMode::Disable | TlsMode::VerifyIdentity)
                             }
                             Driver::SqlServer => {
@@ -1098,7 +1144,8 @@ impl DbUi {
                 .child(
                     div()
                         .id("modal-sheet")
-                        .w(metrics::scaled(616.)).max_w(gpui::relative(0.94))
+                        .w(metrics::scaled(616.))
+                        .max_w(gpui::relative(0.94))
                         // With the tunnel's fields open the sheet is taller than
                         // a small window. The fields scroll; the buttons stay.
                         .max_h(gpui::relative(0.92))
@@ -1125,33 +1172,19 @@ impl DbUi {
                                 .pb_3()
                                 .child(div().text_size(metrics::scaled(15.)).child(title))
                                 .child(driver_choice)
-                                .when(engine.supports_rds_iam(),|sheet| sheet.child(auth_choice))
+                                .when(engine.supports_rds_iam(), |sheet| sheet.child(auth_choice))
                                 .children(rows)
                                 .child(environment_choice)
                                 // A local file has no transport to encrypt, and no
                                 // server to tunnel to.
                                 .when(!engine.is_file_based() && !iam, |sheet| {
-                                    sheet.child(tls_choice).when(engine != Driver::Redis && !engine.requires_read_only(), |s|s.child(ssh_choice).children(ssh_rows))
+                                    sheet.child(tls_choice).when(
+                                        engine != Driver::Redis && !engine.requires_read_only(),
+                                        |s| s.child(ssh_choice).children(ssh_rows),
+                                    )
                                 })
-                                .when(!engine.requires_read_only(), |s|s.child(read_only_choice))
-                                .child(caption(
-                                    if engine==Driver::SqlServer {
-                                        if form.tls()==TlsMode::Require {
-                                            "Read only · Required encrypts traffic without checking the certificate. Use Verify host for trusted connections."
-                                        } else {
-                                            "Read only · Direct TCP with SQL authentication. Use a login with SELECT permissions only. Leave database blank for its default."
-                                        }
-                                    } else if engine == Driver::Redis {
-                                        "Standalone Redis · DB 0 by default. Leave ACL user blank for password-only access. Choose Verify host for TLS."
-                                    } else if iam {
-                                        "Verified TLS · Use your RDS endpoint and AWS CLI v2 profile. Choose the RDS CA bundle if needed."
-                                    } else if form.tls()==TlsMode::Require && !engine.is_file_based() {
-                                        "Required encrypts traffic. Choose Verify host to check the server certificate."
-                                    } else {
-                                        "Passwords are kept in the system keychain when available."
-                                    },
-                                    theme,
-                                )),
+                                .when(!engine.requires_read_only(), |s| s.child(read_only_choice))
+                                .child(caption(connection_hint, theme)),
                         )
                         .child(
                             div()

@@ -134,6 +134,7 @@ pub fn explain_sql(driver: Driver, sql: &str) -> Result<String, &'static str> {
         Driver::MySql | Driver::MariaDb => format!("EXPLAIN FORMAT=JSON {sql}"),
         Driver::Sqlite => format!("EXPLAIN QUERY PLAN {sql}"),
         Driver::Redis => return Err("Redis has no SQL execution plan."),
+        Driver::MongoDb => return Err("MongoDB Find does not provide an SQL execution plan."),
         Driver::SqlServer => return Err("SQL Server execution plans are not supported yet."),
     })
 }

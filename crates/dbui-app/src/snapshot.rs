@@ -2,7 +2,7 @@
 //! fingerprint only. The SQL sent to the driver can contain bound secrets,
 //! so we serialize the grid and nothing else from the executed statement.
 use crate::{comparison::retained_size, store};
-use dbui_domain::{ConnectionConfig, ResultSet, Value};
+use dbui_domain::{ConnectionConfig, Driver, ResultSet, Value};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -27,7 +27,7 @@ const LARGE: &str = "Result exceeds 4 MiB. Select fewer rows or columns.";
 const IO_ERROR: &str = "Could not write a private snapshot in this profile.";
 
 fn digest(config: &ConnectionConfig) -> Option<String> {
-    if config.environment.confirms_writes() {
+    if !Snapshot::supports(config) {
         return None;
     }
     // ConnectionConfig's serializer omits both database and SSH passwords.
@@ -53,6 +53,20 @@ fn directory(profile: &Path) -> Option<PathBuf> {
 }
 
 impl Snapshot {
+    /// Only SQL result sets may be saved. Keep the same boundary when
+    /// restoring a session, even if a profile's driver has changed.
+    pub fn supports(config: &ConnectionConfig) -> bool {
+        !config.environment.confirms_writes()
+            && matches!(
+                config.driver,
+                Driver::Postgres
+                    | Driver::MySql
+                    | Driver::Sqlite
+                    | Driver::MariaDb
+                    | Driver::SqlServer
+            )
+    }
+
     pub fn capture(config: &ConnectionConfig, set: &ResultSet) -> Result<Self, &'static str> {
         Self::save_in(&store::config_dir().map_err(|_| IO_ERROR)?, config, set)
     }
@@ -70,7 +84,8 @@ impl Snapshot {
         config: &ConnectionConfig,
         set: &ResultSet,
     ) -> Result<Self, &'static str> {
-        let destination = digest(config).ok_or("Snapshots are disabled for production.")?;
+        let destination =
+            digest(config).ok_or("Snapshots require a non-production SQL connection.")?;
         let size = retained_size(set);
         if size > MAX_BYTES || set.rows.len() > ResultSet::QUERY_ROW_CAP {
             return Err(LARGE);
@@ -173,7 +188,7 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dbui_domain::{ColumnInfo, Driver, Environment, Row};
+    use dbui_domain::{ColumnInfo, Environment, Row};
     fn example() -> ResultSet {
         ResultSet {
             columns: vec![ColumnInfo {
@@ -211,6 +226,17 @@ mod tests {
         cfg.environment = Environment::Production;
         assert!(Snapshot::save_in(dir.path(), &cfg, &set).is_err());
         assert!(s.read_in(dir.path(), &cfg).is_none());
+    }
+
+    #[test]
+    fn snapshot_excludes_document_and_key_browsers_at_the_storage_boundary() {
+        let dir = tempfile::tempdir().unwrap();
+        for driver in [Driver::MongoDb, Driver::Redis] {
+            let config = ConnectionConfig::new(driver);
+            assert!(!Snapshot::supports(&config));
+            assert!(Snapshot::save_in(dir.path(), &config, &example()).is_err());
+        }
+        assert!(!dir.path().join("query-snapshots").exists());
     }
 
     #[test]

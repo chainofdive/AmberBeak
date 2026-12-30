@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "The DatabaseDriver port and its PostgreSQL and MySQL adapters."
+description = "AmberBeak database adapters, document and key browsers, and temporary file tables."
 
 # sqlx stops here. No crate further out (`dbui-app`, `dbui-ui`) depends on it,
 # so a change of client library is confined to this crate.
@@ -25,10 +25,15 @@ serde_json = { workspace = true }
 tokio = { workspace = true, features = ["process"] }
 # SQL Server over TLS. Pin the default provider before opening any clients
 # since both ring (SQLx) and aws-lc (Tiberius' tokio-rustls) are linked.
-rustls = { version = "0.23", default-features = false, features = ["std","ring"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs"] }
 tiberius = { version = "0.13", default-features = false, features = ["rustls", "tds73", "chrono"] }
 tokio-util = { version = "0.7", features = ["compat"] }
 sqlparser = "0.64"
+# MongoDB 3.11 and its internal macros require Rust 1.94.1. Keep both
+# packages at 3.10.2 in the lockfile for the workspace's 1.94.0 minimum.
+# Only explicit direct TCP and verified TLS are used, no SRV resolution.
+mongodb = { version = "~3.10.2", default-features = false, features = ["compat-3-0-0", "rustls-tls-aws-lc", "redact-errors"] }
+serde.workspace = true
 # Standalone async Redis over plain TCP or verified TLS. No scripts, cluster or
 # background connection manager.
 redis = { version = "1.8.5", default-features = false, features = ["tokio-rustls-comp", "tls-rustls-webpki-roots"] }

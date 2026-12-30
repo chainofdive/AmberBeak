@@ -58,6 +58,13 @@ fn metadata(c: &ConnectionConfig) -> Value {
     report["host"] = json!(c.host);
     report["port"] = json!(c.port);
     report["database"] = json!(c.database);
+    if c.driver == Driver::MongoDb {
+        report["mongo_auth_source"] = json!(if c.mongo_auth_source.is_empty() {
+            "admin"
+        } else {
+            c.mongo_auth_source.as_str()
+        });
+    }
     report["user"] = json!(c.username);
     report["group"] = json!(c.group);
     report["profile"] = json!(c.iam.as_ref().map(|v| &v.profile));
@@ -83,7 +90,7 @@ fn summary(c: &ConnectionConfig) -> Value {
         "name": display_name(c), "driver": c.driver, "environment": c.environment,
         "read_only": c.read_only, "tls": c.tls, "ca_configured": !c.ca_path.is_empty(),
         "ssh": c.uses_ssh(), "user_configured": !c.username.is_empty(),
-        "auth": if c.iam.is_some() { "aws-iam" } else if c.driver.is_file_based() { "file" } else if c.driver==Driver::Redis { "redis" } else { "password" },
+        "auth": if c.iam.is_some() { "aws-iam" } else if c.driver.is_file_based() { "file" } else if c.driver==Driver::Redis { "redis" } else if c.driver==Driver::MongoDb && c.username.is_empty() {"anonymous"} else { "password" },
         "region": c.iam.as_ref().map(|v| &v.region),
         "endpoint": aurora_role(&c.host)
     });
@@ -125,6 +132,9 @@ pub fn edit(change: super::Edit) -> Result<Value> {
     let mut config = before.clone();
     if let Some(tag) = change.environment {
         config.environment = tag.into();
+    }
+    if change.writable && config.driver.requires_read_only() {
+        return Err("This driver supports read-only connections.");
     }
     if change.writable && aurora_role(&config.host) == Some("reader") {
         return Err("Aurora reader endpoints must stay read-only.");
@@ -323,7 +333,7 @@ pub fn open(name: &str, table: Option<&str>, schema: Option<&str>) -> Result<Val
         let schema = schema.unwrap_or(match c.driver {
             Driver::Postgres => "public",
             Driver::SqlServer => "dbo",
-            Driver::MySql | Driver::MariaDb => &c.database,
+            Driver::MySql | Driver::MariaDb | Driver::MongoDb => &c.database,
             Driver::Sqlite => "main",
             Driver::Redis => return Err("Redis has a key browser. Omit --table and --schema."),
         });

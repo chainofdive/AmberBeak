@@ -246,6 +246,7 @@ fn read_metadata(path: &Path) -> Result<Scan, TablePlusError> {
             username,
             password: String::new(),
             database,
+            mongo_auth_source: String::new(),
             tls,
             iam: None,
             ca_path: String::new(),

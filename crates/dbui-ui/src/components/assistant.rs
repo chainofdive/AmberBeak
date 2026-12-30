@@ -27,6 +27,11 @@ pub(crate) struct AssistantChat {
 
 impl DbUi {
     pub(crate) fn toggle_assistant(&mut self, cx: &mut Context<Self>) {
+        if self.mongo_active() && !self.assistant_open {
+            self.status = Status::info("The SQL assistant is unavailable for MongoDB.");
+            cx.notify();
+            return;
+        }
         self.assistant_open = !self.assistant_open;
         if self.assistant_open {
             self.focus_input(InputTarget::AssistantPrompt, cx);
@@ -47,6 +52,11 @@ impl DbUi {
     }
 
     pub(crate) fn send_assistant_message(&mut self, cx: &mut Context<Self>) {
+        if self.mongo_active() {
+            self.status = Status::info("The SQL assistant is unavailable for MongoDB.");
+            cx.notify();
+            return;
+        }
         let text = self.assistant_input.text().trim().to_string();
         if text.is_empty() {
             return;

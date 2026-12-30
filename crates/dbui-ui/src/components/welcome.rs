@@ -32,6 +32,7 @@ impl DbUi {
                 Driver::Sqlite => "Local file",
                 Driver::Redis => "Key browser · 6379",
                 Driver::SqlServer => "Read only · 1433",
+                Driver::MongoDb => "Read only · 27017",
             };
             div()
                 .id(("start-profile", driver as usize))

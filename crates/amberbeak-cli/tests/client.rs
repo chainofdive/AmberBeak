@@ -910,3 +910,66 @@ fn mcp_read_grant_is_fixed_to_a_non_production_profile_and_named_fields() {
         assert_eq!(v["isError"], true);
     }
 }
+
+#[test]
+fn new_database_profiles_preserve_engine_and_permissions_across_import_and_edit() {
+    let s = Sandbox::new();
+    for (driver, uri) in [
+        (
+            "mongodb",
+            "mongodb://reader:secret-never-store@db.local/sales?authSource=staff&tls=true",
+        ),
+        (
+            "sqlserver",
+            "jdbc:sqlserver://db.local;databaseName=sales;user=reader;password=secret-never-store",
+        ),
+        (
+            "mariadb",
+            "jdbc:mariadb://reader:secret-never-store@db.local/sales",
+        ),
+    ] {
+        fs::write(s.dir().join("import.txt"), uri).unwrap();
+        let import = s.run(
+            &[
+                "import",
+                "url",
+                "--from",
+                "import.txt",
+                "--name",
+                driver,
+                "--apply",
+            ],
+            true,
+        );
+        assert_eq!(import["added"], 1);
+        let row = &import["connections"][0];
+        assert_eq!(row["driver"], driver);
+        assert_eq!(row["database"], "sales");
+        assert_eq!(row["read_only"], true);
+        if driver == "mongodb" {
+            assert_eq!(row["mongo_auth_source"], "staff");
+            let redacted = s.run(
+                &["connections", "edit", driver, "--read-only", "--redact"],
+                true,
+            );
+            assert!(!redacted.to_string().contains("staff"));
+        }
+        let edit = ["connections", "edit", driver, "--writable"];
+        let plan = s.run(&edit, driver == "mariadb");
+        if driver == "mariadb" {
+            let fp = plan["fingerprint"].as_str().unwrap();
+            s.run(&[&edit[..], &["--apply", "--expect", fp]].concat(), true);
+        }
+        let list = s.run(&["connections"], true);
+        let saved = list["connections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["name"] == driver)
+            .unwrap();
+        assert_eq!(saved["read_only"], driver != "mariadb");
+        assert!(!fs::read_to_string(s.json_file())
+            .unwrap()
+            .contains("secret-never-store"));
+    }
+}

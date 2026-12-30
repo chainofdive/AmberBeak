@@ -14,7 +14,7 @@ use crate::tabs::TabId;
 use crate::text_input::TextInput;
 use crate::theme::metrics;
 use dbui_app::commands;
-use dbui_app::domain::{ConnectionId, TableKind, TableRef};
+use dbui_app::domain::{ConnectionId, Driver, TableKind, TableRef};
 use gpui::{
     div, prelude::*, px, AnyElement, Context, MouseButton, MouseDownEvent, Pixels, Point,
     SharedString, Window,
@@ -304,8 +304,57 @@ fn rows_for(target: &ContextTarget) -> Vec<MenuRow> {
     }
 }
 
-fn actions_of(target: &ContextTarget) -> Vec<MenuAction> {
-    rows_for(target)
+/// Keep keyboard selection and pointer hit testing on the same filtered list.
+fn available_rows(target: &ContextTarget, engine: Driver) -> Vec<MenuRow> {
+    let rows = rows_for(target);
+    if !engine.requires_read_only() {
+        return rows;
+    }
+    let mut items = Vec::new();
+    for row in rows {
+        match row {
+            MenuRow::Separator if matches!(items.last(), Some(MenuRow::Item { .. })) => {
+                items.push(MenuRow::Separator)
+            }
+            MenuRow::Separator => (),
+            MenuRow::Item { action, mut label } => {
+                use MenuAction::*;
+                if matches!(
+                    action,
+                    Truncate
+                        | Drop
+                        | DeleteRows
+                        | AddRow
+                        | DuplicateRows
+                        | PasteRows
+                        | NewTable
+                        | DumpSchema
+                        | CopyCreate
+                        | CopyInsert
+                ) {
+                    continue;
+                }
+                if engine == Driver::MongoDb {
+                    match action {
+                        FollowForeignKey | ShowDiagram | CopyRowsInsert | CopyQualifiedName => {
+                            continue
+                        }
+                        SelectInSqlTab => label = "Open in New Find Tab".into(),
+                        _ => (),
+                    }
+                }
+                items.push(MenuRow::Item { action, label });
+            }
+        }
+    }
+    if matches!(items.last(), Some(MenuRow::Separator)) {
+        items.pop();
+    }
+    items
+}
+
+fn actions_of(target: &ContextTarget, engine: Driver) -> Vec<MenuAction> {
+    available_rows(target, engine)
         .iter()
         .filter_map(|row| match row {
             MenuRow::Item { action, .. } => Some(*action),
@@ -357,7 +406,7 @@ impl DbUi {
         let Some(menu) = self.context_menu.as_ref() else {
             return;
         };
-        let actions = actions_of(&menu.target);
+        let actions = actions_of(&menu.target, self.sql_dialect());
         if actions.is_empty() {
             return;
         }
@@ -722,7 +771,7 @@ impl DbUi {
     ) -> Option<AnyElement> {
         let theme = &self.theme;
         let menu = self.context_menu.as_ref()?;
-        let rows = rows_for(&menu.target);
+        let rows = available_rows(&menu.target, self.sql_dialect());
         let selected = menu.selected;
 
         // Guessed rather than measured: the menu has to be placed before it is
@@ -973,11 +1022,11 @@ mod tests {
     /// Both engines reject `TRUNCATE` on a view, so the menu must not offer it.
     #[test]
     fn a_view_is_not_offered_truncate() {
-        let actions = actions_of(&table_target(TableKind::View));
+        let actions = actions_of(&table_target(TableKind::View), Driver::Postgres);
         assert!(!actions.contains(&MenuAction::Truncate));
         assert!(actions.contains(&MenuAction::Drop));
 
-        let actions = actions_of(&table_target(TableKind::Table));
+        let actions = actions_of(&table_target(TableKind::Table), Driver::MySql);
         assert!(actions.contains(&MenuAction::Truncate));
     }
 
@@ -992,7 +1041,10 @@ mod tests {
             .filter(|row| matches!(row, MenuRow::Separator))
             .count();
         assert!(separators > 0, "the menu is grouped");
-        assert_eq!(actions_of(&target).len(), rows.len() - separators);
+        assert_eq!(
+            actions_of(&target, Driver::Sqlite).len(),
+            rows.len() - separators
+        );
     }
 
     #[test]
@@ -1019,11 +1071,31 @@ mod tests {
     /// Table" from a right-click on a row is how the wrong thing gets clicked.
     #[test]
     fn the_row_menu_offers_rows_and_nothing_destructive_to_the_table() {
-        let actions = actions_of(&ContextTarget::Rows);
+        let actions = actions_of(&ContextTarget::Rows, Driver::Postgres);
         assert!(actions.contains(&MenuAction::CopyRowsTsv));
         assert!(actions.contains(&MenuAction::DeleteRows));
         assert!(!actions.iter().any(|action| action.is_destructive()));
         assert!(!actions.contains(&MenuAction::Drop));
+    }
+
+    #[test]
+    fn read_only_adapters_only_offer_supported_actions() {
+        for driver in [Driver::MongoDb, Driver::SqlServer] {
+            let target = table_target(TableKind::Table);
+            let actions = actions_of(&target, driver);
+            assert!(actions.contains(&MenuAction::SelectInSqlTab));
+            assert!(!actions.contains(&MenuAction::Drop));
+            assert!(!actions.contains(&MenuAction::CopyCreate));
+            let items = available_rows(&target, driver);
+            assert!(!matches!(items.last(), Some(MenuRow::Separator)));
+            let actions = actions_of(&ContextTarget::Rows, driver);
+            assert!(!actions.contains(&MenuAction::AddRow));
+            assert!(actions.contains(&MenuAction::CopyRowsJson));
+            assert_eq!(
+                actions.contains(&MenuAction::FollowForeignKey),
+                driver == Driver::SqlServer
+            );
+        }
     }
 
     #[test]
@@ -1032,7 +1104,7 @@ mod tests {
             connection: ConnectionId::next(),
             name: "public".into(),
         };
-        assert!(!actions_of(&target)
+        assert!(!actions_of(&target, Driver::Sqlite)
             .iter()
             .any(|action| action.is_destructive()));
     }

@@ -161,7 +161,7 @@ pub fn alter_column(
             "ALTER TABLE {target} MODIFY COLUMN {}",
             after.definition(driver)
         )),
-        Driver::Redis => return Err("Redis has no SQL columns.".into()),
+        Driver::Redis | Driver::MongoDb => return Err("This engine has no SQL columns.".into()),
         Driver::SqlServer => return Err("SQL Server is read-only.".into()),
         Driver::Sqlite => {
             return Err(

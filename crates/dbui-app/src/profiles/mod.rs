@@ -219,6 +219,7 @@ pub(crate) fn same_route(a: &ConnectionConfig, b: &ConnectionConfig) -> bool {
         && a.host.eq_ignore_ascii_case(&b.host)
         && a.port == b.port
         && a.database == b.database
+        && a.mongo_auth_source == b.mongo_auth_source
         && a.username == b.username
         && a.uses_ssh() == b.uses_ssh()
         && (!a.uses_ssh()
@@ -309,6 +310,7 @@ fn safe_metadata(c: &ConnectionConfig) -> bool {
         &c.host,
         &c.group,
         &c.database,
+        &c.mongo_auth_source,
         &c.username,
         &c.ca_path,
         &c.ssh.host,
@@ -357,13 +359,14 @@ pub fn review(scan: &Scan, existing: &[ConnectionConfig], options: &Options) -> 
         }
         let reader = aurora_role(&c.host) == Some("reader");
         if options.writable.contains(&index) {
-            if reader || options.read_only {
+            if reader || options.read_only || c.driver.requires_read_only() {
                 c.read_only = true;
                 errors.push("Cannot enable writes on a reader or a read-only selection.");
             } else {
                 c.read_only = false;
             }
-        } else if options.read_only
+        } else if c.driver.requires_read_only()
+            || options.read_only
             || !options.writable.is_empty()
             || c.environment.confirms_writes()
             || reader

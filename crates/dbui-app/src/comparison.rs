@@ -49,7 +49,11 @@ enum Part<'a> {
     Bytes(&'a [u8]),
 }
 
-fn key<'a>(row: &'a Row, columns: &[usize]) -> Result<Vec<Part<'a>>, &'static str> {
+fn key<'a>(
+    set: &ResultSet,
+    row: &'a Row,
+    columns: &[usize],
+) -> Result<Vec<Part<'a>>, &'static str> {
     columns
         .iter()
         .map(|&i| {
@@ -62,6 +66,16 @@ fn key<'a>(row: &'a Row, columns: &[usize]) -> Result<Vec<Part<'a>>, &'static st
                     Part::Float(if *n == 0.0 { 0 } else { n.to_bits() })
                 }
                 Value::Temporal(s) | Value::Decimal(s) | Value::Text(s) | Value::Uuid(s) => {
+                    Part::String(discriminant(v), s)
+                }
+                // Only the driver-produced BSON key is an identifier. Keep
+                // Extended JSON type tags distinct from identical text IDs.
+                Value::Json(s)
+                    if set
+                        .columns
+                        .get(i)
+                        .is_some_and(|c| c.name == "_id" && c.type_name == "BSON") =>
+                {
                     Part::String(discriminant(v), s)
                 }
                 Value::Bytes(b) => Part::Bytes(b),
@@ -97,7 +111,7 @@ fn index<'a>(
         if row.len() != set.columns.len() || row.0.iter().any(unsupported) {
             return Err("Some cells could not be decoded. Select supported columns.");
         }
-        if map.insert(key(row, columns)?, i).is_some() {
+        if map.insert(key(set, row, columns)?, i).is_some() {
             return Err("Duplicate keys. Add a key column or choose a unique key.");
         }
     }
@@ -166,7 +180,7 @@ impl Baseline {
         let after = index(current, &self.keys)?;
         let mut diff = Difference::default();
         for (j, row) in current.rows.iter().enumerate() {
-            let old = before.get(&key(row, &self.keys)?).copied();
+            let old = before.get(&key(current, row, &self.keys)?).copied();
             diff.original.push(old);
             if let Some(i) = old {
                 let start = diff.changes.len();
@@ -186,7 +200,7 @@ impl Baseline {
             }
         }
         for (i, row) in self.set.rows.iter().enumerate() {
-            if !after.contains_key(&key(row, &self.keys)?) {
+            if !after.contains_key(&key(&self.set, row, &self.keys)?) {
                 diff.missing += 1;
                 diff.changes.push(Change::Missing(i));
             }
@@ -215,6 +229,29 @@ mod tests {
     use super::*;
     use dbui_domain::ColumnInfo;
     use Value::*;
+
+    #[test]
+    fn bson_identifiers_are_distinct_from_ordinary_text() {
+        let oid = r#"{"$oid":"645000000000000000000001"}"#;
+        let mut set = page(&[(Json(oid.into()), Int(3)), (Text(oid.into()), Int(4))]);
+        assert!(Baseline::capture(&set, &[0]).is_err());
+        set.columns[0] = ColumnInfo {
+            name: "_id".into(),
+            type_name: "BSON".into(),
+        };
+        let baseline = Baseline::capture(&set, &[0]).unwrap();
+        set.rows.reverse();
+        set.rows[1].0[1] = Int(9);
+        let diff = baseline.compare(&set).unwrap();
+        assert_eq!(
+            diff.changes,
+            [Change::Cell {
+                before: 0,
+                after: 1,
+                column: 1
+            }]
+        );
+    }
 
     fn page(rows: &[(Value, Value)]) -> ResultSet {
         ResultSet {

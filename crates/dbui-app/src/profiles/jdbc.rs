@@ -191,6 +191,10 @@ pub fn connection_url(text: &str) -> Result<Candidate> {
         "postgresql" | "postgres" | "aws-wrapper:postgresql" => Driver::Postgres,
         "mariadb" => Driver::MariaDb,
         "sqlserver" | "mssql" => Driver::SqlServer,
+        "mongodb" => Driver::MongoDb,
+        "mongodb+srv" => {
+            return Err("MongoDB SRV discovery needs manual setup. Use one direct TCP endpoint.")
+        }
         "redis" | "rediss" => Driver::Redis,
         s if s.starts_with("redis:") || s.starts_with("redis+") => {
             return Err("Use a standalone Redis endpoint. Cluster, socket and Sentinel routing are unavailable.");
@@ -287,6 +291,36 @@ pub fn connection_url(text: &str) -> Result<Candidate> {
     }
     if driver == Driver::Redis && normalized.ends_with("rediss") {
         c.config.tls = TlsMode::VerifyIdentity;
+    }
+    if driver == Driver::MongoDb {
+        // https://www.mongodb.com/docs/manual/reference/connection-string-options/
+        // An explicit authSource overrides the URI database. Fix that choice
+        // at import time, even if another DB is opened later.
+        if !c.config.database.is_empty() {
+            c.config.mongo_auth_source.clone_from(&c.config.database);
+        }
+        let mut has_auth_source = false;
+        let mut verified = false;
+        for (key, value) in url.query_pairs() {
+            match key.to_ascii_lowercase().as_str() {
+                "authsource" if !has_auth_source && !value.is_empty() => {
+                    has_auth_source = true;
+                    c.config.mongo_auth_source = value.into_owned();
+                }
+                "tls" | "ssl" if value.eq_ignore_ascii_case("true") => verified = true,
+                "directconnection" if value.eq_ignore_ascii_case("true") => (),
+                _ => return Err("Only authSource, tls=true and directConnection=true are supported for a direct MongoDB URL. Check other options manually."),
+            }
+        }
+        if !verified {
+            c.notes.push("MongoDB imported with verified TLS. Review TLS settings if the server only accepts a local unencrypted connection.");
+        }
+        if url.password().is_some() {
+            c.notes
+                .push("A MongoDB password was omitted. Enter it locally in the desktop.");
+        }
+        c.config.name = c.config.host.clone();
+        return Ok(c);
     }
     for (key, value) in url.query_pairs() {
         setting(&mut c, &key, &value);

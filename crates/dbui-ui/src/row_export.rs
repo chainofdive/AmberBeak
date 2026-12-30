@@ -58,7 +58,7 @@ pub fn render(
 ) -> String {
     match format {
         RowFormat::Tsv => tsv(columns, values),
-        RowFormat::Json => json(columns, values),
+        RowFormat::Json => json(columns, values, driver),
         RowFormat::Insert => inserts(columns, values, driver, table),
         RowFormat::Csv => csv(columns, values),
     }
@@ -210,20 +210,16 @@ impl<W: std::io::Write> ExportWriter<W> {
                 // One array across every page: the brackets go on the ends
                 // of the file, and a comma between pages as well as rows.
                 self.out.write_all(if first { b"[" } else { b"" })?;
+                let keys = json_keys(&columns);
                 for (index, row) in rows.iter().enumerate() {
-                    let mut object = serde_json::Map::new();
-                    for (column, value) in columns.iter().zip(row) {
-                        object.insert(column.name.clone(), json_value(value));
-                    }
+                    let object = json_row(&keys, row, self.driver);
                     let separator = if self.rows == 0 && index == 0 {
                         "\n  "
                     } else {
                         ",\n  "
                     };
                     self.out.write_all(separator.as_bytes())?;
-                    let item = serde_json::to_string(&serde_json::Value::Object(object))
-                        .unwrap_or_default();
-                    self.out.write_all(item.as_bytes())?;
+                    serde_json::to_writer(&mut self.out, &object)?;
                 }
             }
         }
@@ -287,24 +283,37 @@ pub(crate) fn cell_text(value: &Value) -> String {
     }
 }
 
-fn json(columns: &[ColumnInfo], values: &[Vec<Value>]) -> String {
+fn json_row(keys: &[String], row: &[Value], driver: Driver) -> serde_json::Value {
+    // The MongoDB grid repeats _id beside the complete document for navigation.
+    // Preserve the original document shape for both clipboard and file export.
+    if driver == Driver::MongoDb {
+        if let Some(doc) = keys
+            .iter()
+            .position(|s| s == "document")
+            .and_then(|at| row.get(at))
+        {
+            return json_value(doc);
+        }
+    }
+    let mut object = serde_json::Map::new();
+    for (index, key) in keys.iter().enumerate() {
+        object.insert(
+            key.clone(),
+            row.get(index)
+                .map(json_value)
+                .unwrap_or(serde_json::Value::Null),
+        );
+    }
+    serde_json::Value::Object(object)
+}
+
+fn json(columns: &[ColumnInfo], values: &[Vec<Value>], driver: Driver) -> String {
     // The keys are a property of the columns, not of a row, so they are built
     // once rather than re-derived for every row of the result.
     let keys = json_keys(columns);
     let rows: Vec<serde_json::Value> = values
         .iter()
-        .map(|row| {
-            let mut object = serde_json::Map::new();
-            for (index, key) in keys.iter().enumerate() {
-                object.insert(
-                    key.clone(),
-                    row.get(index)
-                        .map(json_value)
-                        .unwrap_or(serde_json::Value::Null),
-                );
-            }
-            serde_json::Value::Object(object)
-        })
+        .map(|row| json_row(&keys, row, driver))
         .collect();
     serde_json::to_string_pretty(&serde_json::Value::Array(rows)).unwrap_or_default()
 }
@@ -555,9 +564,48 @@ mod tests {
         assert_eq!(out, "a\tb\n\t2\n");
     }
 
+    fn sql_json(columns: &[ColumnInfo], values: &[Vec<Value>]) -> String {
+        render(RowFormat::Json, columns, values, Driver::Postgres, None)
+    }
+
+    #[test]
+    fn mongodb_exports_complete_documents_whichever_way_the_grid_is_ordered() {
+        let cols = columns(&["document", "_id"]);
+        let rows = vec![vec![
+            Value::Json(r#"{"_id":7,"person":{"name":"민아"}}"#.into()),
+            Value::Int(7),
+        ]];
+        let clipboard = render(RowFormat::Json, &cols, &rows, Driver::MongoDb, None);
+        let expected = serde_json::json!([{"_id":7,"person":{"name":"민아"}}]);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&clipboard).unwrap(),
+            expected
+        );
+        let mut out = Vec::new();
+        let mut writer = ExportWriter::new(&mut out, RowFormat::Json, Driver::MongoDb, None, None);
+        writer.page(&cols, &rows).unwrap();
+        writer.finish().unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&out).unwrap(),
+            expected
+        );
+        // A user who hid "document" selected just the visible _id.
+        let only_id = render(
+            RowFormat::Json,
+            &cols[1..],
+            &[vec![Value::Int(7)]],
+            Driver::MongoDb,
+            None,
+        );
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&only_id).unwrap(),
+            serde_json::json!([{"_id":7}])
+        );
+    }
+
     #[test]
     fn json_keeps_numbers_and_structure() {
-        let out = json(
+        let out = sql_json(
             &columns(&["id", "meta", "name"]),
             &[vec![
                 Value::Int(7),
@@ -586,7 +634,7 @@ mod tests {
 
     #[test]
     fn json_writes_null_for_a_null() {
-        let out = json(&columns(&["a"]), &[vec![Value::Null]]);
+        let out = sql_json(&columns(&["a"]), &[vec![Value::Null]]);
         let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
         assert!(parsed[0]["a"].is_null());
     }
@@ -596,7 +644,7 @@ mod tests {
     /// `a.id` was gone, with nothing in the output to say so.
     #[test]
     fn json_keeps_every_column_when_two_share_a_name() {
-        let out = json(
+        let out = sql_json(
             &columns(&["id", "name", "id", "label"]),
             &[vec![
                 Value::Int(1),
@@ -618,7 +666,7 @@ mod tests {
     /// disambiguation collides exactly where it was meant to help.
     #[test]
     fn json_skips_a_suffix_a_real_column_already_uses() {
-        let out = json(
+        let out = sql_json(
             &columns(&["id", "id_2", "id"]),
             &[vec![Value::Int(1), Value::Int(2), Value::Int(3)]],
         );

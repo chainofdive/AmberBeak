@@ -42,6 +42,7 @@ impl DbUi {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let redis = self.redis_active();
+        let mongo = self.mongo_active();
         let settings = self.render_settings_menu(cx);
         let settings_open = self.settings_menu_open;
         let chrome = self.chrome_theme();
@@ -90,9 +91,13 @@ impl DbUi {
                 bar.child(
                     command(
                         "titlebar-sql",
-                        "SQL",
+                        if mongo { "Find" } else { "SQL" },
                         sql_icon(theme.text_muted).into_any_element(),
-                        shortcut!("New SQL tab  ⌘E", "New SQL tab  Ctrl+E"),
+                        if mongo {
+                            shortcut!("New JSON Find tab  ⌘E", "New JSON Find tab  Ctrl+E")
+                        } else {
+                            shortcut!("New SQL tab  ⌘E", "New SQL tab  Ctrl+E")
+                        },
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.open_sql_tab(cx))),
                 )
@@ -115,9 +120,13 @@ impl DbUi {
                 .child(
                     command(
                         "titlebar-table",
-                        "Table",
+                        if mongo { "Collection" } else { "Table" },
                         table_icon(theme.text_muted).into_any_element(),
-                        shortcut!("Find a table  ⌘P", "Find a table  Ctrl+P"),
+                        if mongo {
+                            shortcut!("Find a collection  ⌘P", "Find a collection  Ctrl+P")
+                        } else {
+                            shortcut!("Find a table  ⌘P", "Find a table  Ctrl+P")
+                        },
                     )
                     .on_click(
                         cx.listener(|this, _, _, cx| this.open_palette(PaletteKind::GoToTable, cx)),
@@ -196,7 +205,7 @@ impl DbUi {
                     .child(if narrow { "RO" } else { "READ ONLY" })
             }))
             .child(window_drag_area("titlebar-drag").min_w(metrics::scaled(16.)))
-            .when(!redis, |bar| {
+            .when(!redis && !mongo, |bar| {
                 bar.child(
                     icon_button(
                         "titlebar-assistant",

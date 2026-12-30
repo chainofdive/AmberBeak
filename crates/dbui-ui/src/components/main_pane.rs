@@ -627,7 +627,9 @@ impl DbUi {
 
     fn render_empty_state(&self) -> impl IntoElement {
         let theme = &self.theme;
-        let message = if self.workspace.active_driver().is_some() {
+        let message = if self.mongo_active() {
+            "Pick a collection or open Find to query documents."
+        } else if self.workspace.active_driver().is_some() {
             shortcut!(
                 "Pick a table, or press ⌘E to write a query.",
                 "Pick a table, or press Ctrl+E to write a query."
@@ -647,6 +649,7 @@ impl DbUi {
 
     /// The SQL editor on the active SQL tab.
     fn render_editor(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let mongo = self.mongo_active();
         let focused = self.focus == Focus::Editor;
         let editor_height = self.editor_height;
         let dragging = self.editor_drag.is_some();
@@ -739,11 +742,13 @@ impl DbUi {
                 );
 
                 let body = if empty && index == caret_line {
-                    div()
-                        .flex()
-                        .items_center()
-                        .child(body)
-                        .child(div().text_color(theme.text_faint).child("SELECT * FROM …"))
+                    div().flex().items_center().child(body).child(
+                        div().text_color(theme.text_faint).child(if mongo {
+                            r#"{"collection":"orders","filter":{}}"#
+                        } else {
+                            "SELECT * FROM …"
+                        }),
+                    )
                 } else {
                     div().child(body)
                 };
@@ -786,7 +791,7 @@ impl DbUi {
                             .flex()
                             .items_center()
                             .gap_3()
-                            .child(caption("SQL", theme))
+                            .child(caption(if mongo { "Find · JSON" } else { "SQL" }, theme))
                             .children(transaction_bar(self.editor_transaction(), theme, cx)),
                     )
                     .child(
@@ -806,7 +811,9 @@ impl DbUi {
                                 )
                                 .debug_selector(|| "run-query".into())
                                 .tooltip(super::hint(
-                                    if input_has_selection {
+                                    if mongo {
+                                        "Run this JSON Find request"
+                                    } else if input_has_selection {
                                         shortcut!(
                                             "Run selected SQL  ⌘↵",
                                             "Run selected SQL  Ctrl+Enter"
@@ -821,32 +828,36 @@ impl DbUi {
                                 ))
                                 .on_click(cx.listener(|this, _, _window, cx| this.run_query(cx))),
                             )
-                            .child(
-                                button(
-                                    "run-all",
-                                    shortcut!("Run all  ⌘⇧↵", "Run all  Ctrl+Shift+Enter"),
-                                    theme,
-                                    false,
+                            .when(!mongo, |buttons| {
+                                buttons.child(
+                                    button(
+                                        "run-all",
+                                        shortcut!("Run all  ⌘⇧↵", "Run all  Ctrl+Shift+Enter"),
+                                        theme,
+                                        false,
+                                    )
+                                    .debug_selector(|| "run-all".into())
+                                    .tooltip(super::hint(
+                                        if input_has_selection {
+                                            shortcut!(
+                                                "Run all selected statements  ⌘⇧↵",
+                                                "Run all selected statements  Ctrl+Shift+Enter"
+                                            )
+                                        } else {
+                                            shortcut!(
+                                                "Run all statements in this tab  ⌘⇧↵",
+                                                "Run all statements in this tab  Ctrl+Shift+Enter"
+                                            )
+                                        },
+                                        theme,
+                                    ))
+                                    .on_click(
+                                        cx.listener(|this, _, _window, cx| {
+                                            this.run_all_queries(cx)
+                                        }),
+                                    ),
                                 )
-                                .debug_selector(|| "run-all".into())
-                                .tooltip(super::hint(
-                                    if input_has_selection {
-                                        shortcut!(
-                                            "Run all selected statements  ⌘⇧↵",
-                                            "Run all selected statements  Ctrl+Shift+Enter"
-                                        )
-                                    } else {
-                                        shortcut!(
-                                            "Run all statements in this tab  ⌘⇧↵",
-                                            "Run all statements in this tab  Ctrl+Shift+Enter"
-                                        )
-                                    },
-                                    theme,
-                                ))
-                                .on_click(
-                                    cx.listener(|this, _, _window, cx| this.run_all_queries(cx)),
-                                ),
-                            )
+                            })
                             // Keep this result to compare the next run against.
                             .when(has_result, |row| {
                                 row.child(

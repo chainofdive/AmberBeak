@@ -15,10 +15,18 @@ use dbui_app::domain::{Column, Driver, TableRef};
 
 /// `SELECT * FROM "schema"."table" LIMIT 100;`
 pub fn select_statement(driver: Driver, table: &TableRef) -> String {
+    if driver == Driver::MongoDb {
+        return mongo_find(&table.name);
+    }
     if driver == Driver::SqlServer {
         return format!("SELECT TOP (100) *\nFROM {};\n", table.quoted(driver));
     }
     format!("SELECT *\nFROM {}\nLIMIT 100;\n", table.quoted(driver))
+}
+
+pub fn mongo_find(name: &str) -> String {
+    let collection = serde_json::Value::String(name.into());
+    format!("{{\n  \"collection\": {collection},\n  \"filter\": {{}},\n  \"projection\": {{}},\n  \"sort\": {{\"_id\": 1}},\n  \"limit\": 100\n}}")
 }
 
 /// An `INSERT` with one placeholder per column, ready to be filled in.
@@ -114,6 +122,13 @@ pub struct Template {
 /// hands someone `DELETE FROM t;` and trusts them to add the clause before
 /// they press ⌘↵ is a template that eventually empties a table.
 pub fn templates(driver: Driver, table: Option<&TableRef>) -> Vec<Template> {
+    if driver == Driver::MongoDb {
+        return vec![Template {
+            name: "Find documents",
+            about: "JSON filter, field projection, sort and limit",
+            body: mongo_find(table.map_or("", |t| &t.name)),
+        }];
+    }
     if driver == Driver::Redis {
         return Vec::new();
     }

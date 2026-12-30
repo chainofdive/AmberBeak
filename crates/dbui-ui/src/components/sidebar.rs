@@ -333,10 +333,11 @@ impl DbUi {
                         &self.sidebar_filter,
                         super::text_field::InputTarget::SidebarFilter,
                         focused,
-                        Some(shortcut!(
-                            "Search tables  ⌘⇧F",
-                            "Search tables  Ctrl+Shift+F"
-                        )),
+                        Some(if self.mongo_active() {
+                            shortcut!("Collections  ⌘⇧F", "Collections  Ctrl+Shift+F")
+                        } else {
+                            shortcut!("Search tables  ⌘⇧F", "Search tables  Ctrl+Shift+F")
+                        }),
                         super::icons::search_icon(theme.text_faint).into_any_element(),
                         theme,
                         cx,

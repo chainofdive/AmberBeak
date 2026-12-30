@@ -1496,8 +1496,27 @@ impl DbUi {
         cx.notify();
     }
 
+    pub(crate) fn mongo_active(&self) -> bool {
+        self.sql_dialect() == dbui_app::domain::Driver::MongoDb
+    }
+
     pub(crate) fn open_sql_tab(&mut self, cx: &mut Context<Self>) {
+        let starter = self.mongo_active().then(|| {
+            let name = self
+                .workspace
+                .open_table
+                .as_ref()
+                .map(|t| t.name.as_str())
+                .unwrap_or_default();
+            crate::sql_scaffold::mongo_find(name)
+        });
         self.show_sql_editor(true, cx);
+        if let (Some(text), Some(WorkspaceTab::Sql { editor, .. })) =
+            (starter, self.tabs.active_mut())
+        {
+            editor.set_text(text);
+            cx.notify();
+        }
     }
 
     fn show_sql_editor(&mut self, new: bool, cx: &mut Context<Self>) {
@@ -2373,6 +2392,14 @@ impl DbUi {
     /// window would order five hundred rows out of five million and call it
     /// sorted.
     pub(crate) fn toggle_sort(&mut self, column: &str, cx: &mut Context<Self>) {
+        if self.mongo_active()
+            && column != "_id"
+            && matches!(self.tabs.active(), Some(WorkspaceTab::Table { .. }))
+        {
+            self.status = Status::info("Sort individual fields in Find using the sort object.");
+            cx.notify();
+            return;
+        }
         // Whatever is staged refers to rows by key, not by position, so it
         // survives the reload -- but a half-typed draft has to be folded in
         // before the rows underneath it move.
@@ -2801,6 +2828,11 @@ impl DbUi {
 
     /// Keep the query tab's SQL under `name`.
     pub(crate) fn save_query_as(&mut self, name: &str, cx: &mut Context<Self>) {
+        if self.mongo_active() {
+            self.status = Status::info("Find requests are kept in memory only.");
+            cx.notify();
+            return;
+        }
         if let Some(problem) = &self.saved_queries_unreadable {
             self.status = Status::error(format!(
                 "Not saved: the saved queries file could not be read ({problem})"
@@ -2898,6 +2930,9 @@ impl DbUi {
     /// offering: after a `.`, or a word of [`Self::AUTO_COMPLETE_MIN`]
     /// characters that is not a number and not inside a string or comment.
     pub(crate) fn auto_complete(&mut self, cx: &mut Context<Self>) {
+        if self.mongo_active() {
+            return;
+        }
         let Some(WorkspaceTab::Sql { editor, .. }) = self.tabs.active() else {
             return;
         };
@@ -2941,6 +2976,10 @@ impl DbUi {
     }
 
     pub(crate) fn refresh_completion(&mut self, cx: &mut Context<Self>) {
+        if self.mongo_active() {
+            self.completion = None;
+            return;
+        }
         self.rebuild_completion(true, cx);
     }
 
@@ -3005,23 +3044,39 @@ impl DbUi {
             .into_iter()
             .map(|t| commands::fetch_columns(&self.runtime, driver.clone(), t))
             .collect();
-        cx.spawn(async move |this,cx|{
-            let mut loaded=Vec::new();
+        cx.spawn(async move |this, cx| {
+            let mut loaded = Vec::new();
             for task in tasks {
-                if let Some(Ok(result))=task.await {loaded.push(result);}
-            }
-            this.update(cx,|this,cx|{
-                if this.completion_epoch!=epoch || !this.workspace.active_driver().is_some_and(|d|std::sync::Arc::ptr_eq(&d,&driver)) {return;}
-                for (table,columns) in loaded {
-                    this.column_cache.insert((table.schema,table.name),columns);
+                if let Some(Ok(result)) = task.await {
+                    loaded.push(result);
                 }
-                if this.focus==Focus::Editor && tab==this.tabs.active_id() && matches!(this.tabs.active(),Some(WorkspaceTab::Sql{editor,..}) if editor.text()==sql && editor.cursor()==caret) {
+            }
+            this.update(cx, |this, cx| {
+                let current = this
+                    .workspace
+                    .active_driver()
+                    .is_some_and(|d| std::sync::Arc::ptr_eq(&d, &driver));
+                if this.completion_epoch != epoch || !current {
+                    return;
+                }
+                for (table, columns) in loaded {
+                    this.column_cache
+                        .insert((table.schema, table.name), columns);
+                }
+                let same_buffer = matches!(
+                    this.tabs.active(),
+                    Some(WorkspaceTab::Sql { editor, .. })
+                        if editor.text() == sql && editor.cursor() == caret
+                );
+                if this.focus == Focus::Editor && tab == this.tabs.active_id() && same_buffer {
                     // At most one round of catalog reads per request. A failed
                     // metadata lookup must not put the editor in a retry loop.
-                    this.rebuild_completion(false,cx);
+                    this.rebuild_completion(false, cx);
                 }
-            }).ok();
-        }).detach();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub(crate) fn accept_completion(&mut self, cx: &mut Context<Self>) {
@@ -3064,6 +3119,9 @@ impl DbUi {
     /// PostgreSQL refuses outright ("cannot insert multiple commands into a
     /// prepared statement").
     pub(crate) fn resolve_run_sql(&self) -> Option<Vec<String>> {
+        if self.mongo_active() {
+            return self.resolve_run_all_sql();
+        }
         let Some(WorkspaceTab::Sql { editor, .. }) = self.tabs.active() else {
             return None;
         };
@@ -3129,6 +3187,9 @@ impl DbUi {
         } else {
             editor.text()
         };
+        if self.mongo_active() {
+            return (!scope.trim().is_empty()).then(|| vec![scope.trim().into()]);
+        }
         let statements: Vec<String> =
             dbui_app::domain::split_statements_for(self.sql_dialect(), scope)
                 .into_iter()
@@ -3164,6 +3225,7 @@ impl DbUi {
     fn record_history(&mut self, statements: &[String]) {
         if !self.workspace_prefs.save_query_history
             || self.active_is_production()
+            || self.mongo_active()
             || self.workspace.active().is_some_and(|e| e.is_temporary())
         {
             return;
@@ -3195,6 +3257,7 @@ impl DbUi {
             || self.workspace.get(connection).is_none_or(|e| {
                 e.is_temporary()
                     || e.config.environment.confirms_writes()
+                    || e.config.driver == dbui_app::domain::Driver::MongoDb
             })
         {
             return;
@@ -3222,7 +3285,18 @@ impl DbUi {
         // The server refuses writes on a read-only connection too, but only
         // through a session setting the editor could switch off. Nothing in
         // the batch runs if any of it would write.
-        if let Some(write) = statements.iter().find(|sql| dbui_app::domain::writes(sql)) {
+        if self.mongo_active() {
+            let [query] = statements.as_slice() else {
+                self.status = Status::error("Enter a single JSON Find request.");
+                cx.notify();
+                return;
+            };
+            if let Err(reason) = dbui_app::validate_mongo_find(query) {
+                self.status = Status::error(reason.to_string());
+                cx.notify();
+                return;
+            }
+        } else if let Some(write) = statements.iter().find(|sql| dbui_app::domain::writes(sql)) {
             let verb = dbui_app::domain::statement::describe(write).verb;
             if self.refuse_if_read_only(&verb, cx) {
                 return;
@@ -5347,6 +5421,11 @@ impl DbUi {
         format: crate::row_export::RowFormat,
         cx: &mut Context<Self>,
     ) {
+        if self.mongo_active() && format == crate::row_export::RowFormat::Insert {
+            self.status = Status::info("Copy MongoDB documents as JSON or TSV.");
+            cx.notify();
+            return;
+        }
         let Some(tab) = self.tabs.active() else {
             return;
         };
@@ -6355,8 +6434,10 @@ impl DbUi {
             .map(|entry| {
                 let mut saved = SavedConnectionTab::new(entry.config.id);
                 saved.database = entry.database_override().map(str::to_owned);
-                // Production remembers the destination only, never SQL or filters.
-                if !entry.config.environment.confirms_writes() {
+                // Production and MongoDB remember only the destination.
+                if !entry.config.environment.confirms_writes()
+                    && entry.config.driver != dbui_app::domain::Driver::MongoDb
+                {
                     (saved.tabs, saved.active_tab) = if active_id == Some(entry.id()) {
                         self.tabs.to_saved()
                     } else {
@@ -6450,7 +6531,9 @@ impl DbUi {
             let Some(entry) = self.workspace.get(id) else {
                 continue;
             };
-            if entry.config.environment.confirms_writes() {
+            if entry.config.environment.confirms_writes()
+                || entry.config.driver == dbui_app::domain::Driver::MongoDb
+            {
                 continue;
             }
             let mut tabs = Tabs::from_saved(
@@ -7950,7 +8033,8 @@ impl DbUi {
     /// The grid and the detail panel. Opaque, they simply fill the space
     /// beside the rail; translucent, they sit in a rounded card on the glass.
     fn render_content_card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let assistant = self.assistant_open.then(|| self.render_assistant(cx));
+        let assistant =
+            (self.assistant_open && !self.mongo_active()).then(|| self.render_assistant(cx));
         let content = div()
             .flex()
             .flex_1()

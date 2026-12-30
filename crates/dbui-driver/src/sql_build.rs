@@ -87,7 +87,7 @@ pub fn select_page_sql(
                 binds: vec![],
             };
         }
-        Driver::Redis => {
+        Driver::Redis | Driver::MongoDb => {
             return BoundSql {
                 sql: String::new(),
                 binds: vec![],
@@ -258,7 +258,9 @@ pub fn insert_sql(
     if columns.is_empty() {
         return Ok(BoundSql {
             sql: match driver {
-                Driver::Redis => return Err("Redis does not support SQL inserts.".into()),
+                Driver::Redis | Driver::MongoDb => {
+                    return Err("SQL inserts are unavailable here.".into())
+                }
                 // SQLite spells "all defaults" the same way Postgres does.
                 Driver::Postgres | Driver::Sqlite | Driver::SqlServer => {
                     format!("INSERT INTO {} DEFAULT VALUES", table.quoted(driver))
@@ -286,7 +288,7 @@ pub fn insert_sql(
 /// Postgres needs `RESTART IDENTITY` spelled out to reset sequences.
 pub fn truncate_sql(driver: Driver, table: &TableRef) -> String {
     match driver {
-        Driver::Redis => String::new(),
+        Driver::Redis | Driver::MongoDb => String::new(),
         Driver::Postgres => format!("TRUNCATE TABLE {} RESTART IDENTITY", table.quoted(driver)),
         Driver::MySql | Driver::MariaDb | Driver::SqlServer => {
             format!("TRUNCATE TABLE {}", table.quoted(driver))
@@ -315,7 +317,7 @@ fn placeholder(driver: Driver, index: usize) -> String {
         Driver::SqlServer => format!("@P{index}"),
         Driver::Postgres => format!("${index}"),
         Driver::MySql | Driver::MariaDb | Driver::Sqlite => "?".to_string(),
-        Driver::Redis => String::new(),
+        Driver::Redis | Driver::MongoDb => String::new(),
     }
 }
 

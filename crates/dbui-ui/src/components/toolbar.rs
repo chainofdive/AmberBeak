@@ -327,7 +327,13 @@ impl DbUi {
                                 RefreshIcon::new(theme.text_muted),
                                 self.result_refreshes,
                             ),
-                            if is_table {
+                            if self.mongo_active() {
+                                if is_table {
+                                    "Reload documents"
+                                } else {
+                                    "Run Find"
+                                }
+                            } else if is_table {
                                 shortcut!("Reload table rows  ⌘R", "Reload table rows  Ctrl+R")
                             } else {
                                 shortcut!(

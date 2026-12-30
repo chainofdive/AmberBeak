@@ -45,14 +45,22 @@ impl DbUi {
                     .text_color(theme.text_muted)
                     .font_family(metrics::MONO_FONT)
                     .text_size(metrics::text_size_small())
-                    .child("WHERE"),
+                    .child(if self.mongo_active() {
+                        "Filter"
+                    } else {
+                        "WHERE"
+                    }),
             )
             .child(div().flex_1().min_w(px(0.)).child(text_field(
                 "where-input",
                 where_draft,
                 InputTarget::WhereDraft,
                 where_focused,
-                Some("id = 1 AND …"),
+                Some(if self.mongo_active() {
+                    r#"{"status": "paid"}"#
+                } else {
+                    "id = 1 AND …"
+                }),
                 theme,
                 cx,
             )))

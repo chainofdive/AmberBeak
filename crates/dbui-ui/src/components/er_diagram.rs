@@ -177,6 +177,11 @@ impl DbUi {
     /// Open the diagram for the schema in front: the open table's, else the
     /// first one unfolded in the tree, else the first there is.
     pub(crate) fn open_er_diagram(&mut self, cx: &mut Context<Self>) {
+        if self.mongo_active() {
+            self.status = Status::info("MongoDB collections do not declare foreign keys.");
+            cx.notify();
+            return;
+        }
         let Some(entry) = self.workspace.active() else {
             self.status = Status::error("Not connected");
             cx.notify();

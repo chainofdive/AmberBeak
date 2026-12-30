@@ -98,6 +98,11 @@ fn start_directory() -> PathBuf {
 impl DbUi {
     /// "Export as …": ask where, then write.
     pub(crate) fn export_rows(&mut self, format: RowFormat, cx: &mut Context<Self>) {
+        if self.mongo_active() && format == RowFormat::Insert {
+            self.status = Status::info("Export MongoDB documents as JSON or CSV.");
+            cx.notify();
+            return;
+        }
         let name = match self.tabs.active() {
             Some(WorkspaceTab::Table { table, .. }) => table.name.clone(),
             Some(WorkspaceTab::Sql { .. })
@@ -242,6 +247,11 @@ impl DbUi {
         let [sql] = statements.as_slice() else {
             return Err("Select a single query to run to CSV");
         };
+        if self.mongo_active() {
+            dbui_app::validate_mongo_find(sql)
+                .map_err(|_| "Enter a valid MongoDB Find request first")?;
+            return Ok(sql.clone());
+        }
         if domain::writes(sql)
             || !matches!(
                 domain::statement::describe(sql).verb.as_str(),
@@ -547,6 +557,12 @@ impl DbUi {
 
     /// "Run SQL File…": ask which file, then run it statement by statement.
     pub(crate) fn run_sql_file(&mut self, cx: &mut Context<Self>) {
+        if self.sql_dialect().requires_read_only() {
+            self.status =
+                Status::info("Run one query at a time using the editor for this connection.");
+            cx.notify();
+            return;
+        }
         if self.workspace.active_driver().is_none() {
             self.status = Status::error("Connect first, then run a file");
             cx.notify();
@@ -575,6 +591,12 @@ impl DbUi {
     /// run it -- after the same read-only and production checks as the
     /// editor, since a file is almost always writes.
     pub(crate) fn run_sql_file_at(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if self.sql_dialect().requires_read_only() {
+            self.status =
+                Status::info("Run one query at a time using the editor for this connection.");
+            cx.notify();
+            return;
+        }
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(error) => {

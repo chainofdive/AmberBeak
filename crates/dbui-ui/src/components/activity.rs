@@ -94,6 +94,12 @@ fn one_line(sql: &str) -> String {
 
 impl DbUi {
     pub(crate) fn open_activity(&mut self, cx: &mut Context<Self>) {
+        if self.sql_dialect().requires_read_only() {
+            self.status =
+                Status::info("The server activity view is unavailable for this connection.");
+            cx.notify();
+            return;
+        }
         if self.workspace.active_driver().is_none() {
             self.status = Status::error("Not connected");
             cx.notify();

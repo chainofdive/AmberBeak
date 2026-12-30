@@ -33,6 +33,9 @@ impl DbUi {
         explain: bool,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.mongo_active() {
+            return false;
+        }
         let dialect = self.sql_dialect();
         let mut names: Vec<String> = Vec::new();
         for sql in statements {

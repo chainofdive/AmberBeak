@@ -17,22 +17,24 @@ pub enum Driver {
     #[serde(rename = "sqlserver", alias = "mssql")]
     SqlServer,
     MariaDb,
+    MongoDb,
 }
 
 impl Driver {
-    pub const ALL: [Driver; 6] = [
+    pub const ALL: [Driver; 7] = [
         Driver::Postgres,
         Driver::MySql,
         Driver::Sqlite,
         Driver::Redis,
         Driver::SqlServer,
         Driver::MariaDb,
+        Driver::MongoDb,
     ];
 
     /// Browsers without an implementation of the write contract must never
     /// expose editing, even if an old config file asks for it.
     pub fn requires_read_only(self) -> bool {
-        matches!(self, Driver::SqlServer)
+        matches!(self, Driver::SqlServer | Driver::MongoDb)
     }
 
     pub fn is_mysql_family(self) -> bool {
@@ -42,7 +44,11 @@ impl Driver {
     pub fn supports_database_switching(self) -> bool {
         matches!(
             self,
-            Driver::Postgres | Driver::MySql | Driver::MariaDb | Driver::SqlServer
+            Driver::Postgres
+                | Driver::MySql
+                | Driver::MariaDb
+                | Driver::SqlServer
+                | Driver::MongoDb
         )
     }
 
@@ -58,6 +64,7 @@ impl Driver {
             Driver::Sqlite => "SQLite",
             Driver::Redis => "Redis",
             Driver::SqlServer => "SQL Server",
+            Driver::MongoDb => "MongoDB",
         }
     }
 
@@ -76,6 +83,7 @@ impl Driver {
             Driver::MySql | Driver::MariaDb => 3306,
             Driver::Redis => 6379,
             Driver::SqlServer => 1433,
+            Driver::MongoDb => 27017,
             // Not a port at all; kept so the field has something in it.
             Driver::Sqlite => 0,
         }
@@ -91,7 +99,7 @@ impl Driver {
             Driver::Postgres => "postgres",
             Driver::MySql | Driver::MariaDb => "",
             Driver::Redis => "0",
-            Driver::SqlServer => "",
+            Driver::SqlServer | Driver::MongoDb => "",
             // For SQLite the "database" is the path to the file, and there is
             // no sensible default for that.
             Driver::Sqlite => "",
@@ -109,7 +117,7 @@ impl Driver {
             Driver::MySql | Driver::MariaDb => format!("`{}`", ident.replace('`', "``")),
             // SQLite accepts both spellings; double quotes are the standard
             // one and match what the Postgres branch emits.
-            Driver::Redis => String::new(),
+            Driver::Redis | Driver::MongoDb => String::new(),
             Driver::SqlServer => format!("[{}]", ident.replace(']', "]]")),
             Driver::Sqlite => format!("\"{}\"", ident.replace('"', "\"\"")),
         }
@@ -349,6 +357,9 @@ pub struct ConnectionConfig {
     #[serde(default, skip_serializing)]
     pub password: String,
     pub database: String,
+    /// Authentication database, separate from the collection browser's database.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mongo_auth_source: String,
     #[serde(default)]
     pub tls: TlsMode,
     /// Optional PEM trust roots in addition to the built-in public roots.
@@ -412,11 +423,18 @@ impl ConnectionConfig {
             username: match driver {
                 Driver::Postgres => "postgres".into(),
                 Driver::MySql | Driver::MariaDb => "root".into(),
-                Driver::Sqlite | Driver::Redis | Driver::SqlServer => String::new(),
+                Driver::Sqlite | Driver::Redis | Driver::SqlServer | Driver::MongoDb => {
+                    String::new()
+                }
             },
             password: String::new(),
             database: driver.default_database().into(),
-            tls: if driver == Driver::SqlServer {
+            mongo_auth_source: if driver == Driver::MongoDb {
+                "admin".into()
+            } else {
+                String::new()
+            },
+            tls: if matches!(driver, Driver::SqlServer | Driver::MongoDb) {
                 TlsMode::VerifyIdentity
             } else if driver == Driver::Redis {
                 TlsMode::Disable
@@ -511,7 +529,32 @@ impl ConnectionConfig {
         if self.port == 0 {
             problems.push("Port must be greater than zero");
         }
-        if self.driver == Driver::Redis {
+        if self.driver == Driver::MongoDb {
+            let valid = |name: &str| {
+                !name.is_empty()
+                    && name.len() < 64
+                    && !name.chars().any(char::is_control)
+                    && !name.contains(['\\', '/', '.', '"', '$', '*', '<', '>', ':', '|', '?', ' '])
+            };
+            if !valid(&self.database) {
+                problems.push("Choose one valid MongoDB database name.");
+            }
+            if !self.mongo_auth_source.is_empty() && !valid(&self.mongo_auth_source) {
+                problems.push("Check the MongoDB authentication database.");
+            }
+            if self.username.trim().is_empty() && !self.password.is_empty() {
+                problems.push("A MongoDB password needs a user.");
+            }
+            if self.uses_ssh() {
+                problems.push("MongoDB currently requires a direct TCP connection.");
+            }
+            if !matches!(self.tls, TlsMode::Disable | TlsMode::VerifyIdentity) {
+                problems.push("Choose Disabled or Verify host for MongoDB TLS.");
+            }
+            if self.host.contains([',', '/', '?', '#', '@']) {
+                problems.push("Use one MongoDB host and provide the port separately.");
+            }
+        } else if self.driver == Driver::Redis {
             if self.database.is_empty()
                 || !self.database.bytes().all(|b| b.is_ascii_digit())
                 || self.database.parse::<i32>().is_err()

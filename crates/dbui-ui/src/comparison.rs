@@ -94,12 +94,9 @@ impl WorkspaceTab {
             })
             .collect();
         if keys.is_empty() {
-            if let Some(id) = view
-                .set
-                .columns
-                .iter()
-                .position(|c| c.name.eq_ignore_ascii_case("id"))
-            {
+            if let Some(id) = view.set.columns.iter().position(|c| {
+                c.name.eq_ignore_ascii_case("id") || (c.name == "_id" && c.type_name == "BSON")
+            }) {
                 keys.push(id);
             } else if view.set.columns.len() == 1 {
                 keys.push(0);

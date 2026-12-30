@@ -295,3 +295,34 @@ fn mariadb_imports_keep_the_driver_and_aurora_stays_mysql() {
     let source=read(Source::DBeaver,r#"{"connections":{"test":{"name":"Local","provider":"mariadb","configuration":{"host":"db.local","user":"dev","database":"team"}}}}"#).unwrap();
     assert_eq!(source.candidates[0].config.driver, Driver::MariaDb);
 }
+
+#[test]
+fn mongodb_url_keeps_the_auth_database_without_credentials_or_unsupported_routing() {
+    let uri = "mongodb://reader:never-keep@db.local:27018/sales?authSource=admin&tls=true&directConnection=true";
+    let c = connection_url(uri).unwrap();
+    assert_eq!(c.config.driver, Driver::MongoDb);
+    assert_eq!(c.config.host, "db.local");
+    assert_eq!(c.config.port, 27018);
+    assert_eq!(c.config.database, "sales");
+    assert_eq!(c.config.mongo_auth_source, "admin");
+    assert_eq!(c.config.username, "reader");
+    assert!(c.config.read_only && c.config.password.is_empty());
+    assert_eq!(c.config.tls, TlsMode::VerifyIdentity);
+    assert!(!serde_json::to_string(&c.config)
+        .unwrap()
+        .contains("never-keep"));
+    assert!(c.notes.iter().all(|s| !s.contains("never-keep")));
+    let c = connection_url("mongodb://reader@localhost/sales").unwrap();
+    assert_eq!(c.config.mongo_auth_source, "sales");
+    assert_eq!(c.config.port, 27017);
+    for unsupported in [
+        "mongodb+srv://cluster/sales",
+        "mongodb://db,db2/sales",
+        "mongodb://db/sales?authSource=a&authSource=b",
+        "mongodb://db/sales?replicaSet=rs0",
+        "mongodb://db/sales?directConnection=false",
+        "mongodb://db/sales?tlsAllowInvalidCertificates=true",
+    ] {
+        assert!(connection_url(unsupported).is_err(), "{unsupported}");
+    }
+}

@@ -35,6 +35,8 @@ struct Profile {
     username: String,
     #[serde(default)]
     database: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    mongo_auth_source: String,
     #[serde(default)]
     group: Option<String>,
     #[serde(default)]
@@ -109,6 +111,12 @@ impl Profile {
         c.port = self.port.unwrap_or(self.driver.default_port());
         c.username = resolve(self.username, "_USER")?;
         c.database = resolve(self.database, "_DATABASE")?;
+        if !self.mongo_auth_source.is_empty() {
+            if self.driver != Driver::MongoDb {
+                return Err("mongo_auth_source is only supported for MongoDB profiles.");
+            }
+            c.mongo_auth_source = resolve(self.mongo_auth_source, "_DATABASE")?;
+        }
         c.environment =
             match self.environment.to_ascii_lowercase().as_str() {
                 "" | "none" => Environment::None,
@@ -159,6 +167,7 @@ impl Profile {
             port: Some(c.port),
             username: c.username.clone(),
             database: c.database.clone(),
+            mongo_auth_source: c.mongo_auth_source.clone(),
             group: Some(c.group.clone()),
             environment: c.environment.label().to_ascii_lowercase(),
             read_only: c.read_only,

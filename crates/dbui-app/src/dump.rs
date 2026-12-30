@@ -127,7 +127,7 @@ pub async fn dump(
         Driver::MySql | Driver::MariaDb => w.statement("SET FOREIGN_KEY_CHECKS = 0")?,
         Driver::Sqlite => w.statement("PRAGMA foreign_keys = OFF")?,
         Driver::Postgres => {}
-        Driver::Redis | Driver::SqlServer => {
+        Driver::Redis | Driver::SqlServer | Driver::MongoDb => {
             return Err(format!("SQL dumps are unavailable for {engine}."))
         }
     }
@@ -159,7 +159,7 @@ pub async fn dump(
                 w.statement(&format!("USE {}", engine.quote_identifier(schema_name)))?;
             }
             Driver::Sqlite => {}
-            Driver::Redis | Driver::SqlServer => {
+            Driver::Redis | Driver::SqlServer | Driver::MongoDb => {
                 return Err(format!("SQL dumps are unavailable for {engine}."))
             }
         }
@@ -281,7 +281,7 @@ pub async fn dump(
         Driver::MySql | Driver::MariaDb => w.statement("SET FOREIGN_KEY_CHECKS = 1")?,
         Driver::Sqlite => w.statement("PRAGMA foreign_keys = ON")?,
         Driver::Postgres => {}
-        Driver::Redis | Driver::SqlServer => {
+        Driver::Redis | Driver::SqlServer | Driver::MongoDb => {
             return Err(format!("SQL dumps are unavailable for {engine}."))
         }
     }

@@ -50,6 +50,9 @@ impl DbUi {
                 let is_active = index == active;
                 let id = tab.id();
                 let mut label = tab.label();
+                if self.mongo_active() && tab.is_sql() && !tab.is_pinned() {
+                    label = "Find".into();
+                }
                 if tab.is_sql() && !tab.is_pinned() {
                     query_number += 1;
                     if query_number > 1 {
@@ -286,7 +289,11 @@ impl DbUi {
                 super::icon_button(
                     "new-tab",
                     plus_icon(theme.text_muted),
-                    shortcut!("New SQL tab  ⌘E", "New SQL tab  Ctrl+E"),
+                    if self.mongo_active() {
+                        shortcut!("New JSON Find tab  ⌘E", "New JSON Find tab  Ctrl+E")
+                    } else {
+                        shortcut!("New SQL tab  ⌘E", "New SQL tab  Ctrl+E")
+                    },
                     theme,
                     false,
                 )

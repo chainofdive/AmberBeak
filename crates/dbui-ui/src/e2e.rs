@@ -13590,3 +13590,100 @@ fn sqlserver_profile_prepares_read_only_and_joins_the_live_fixture(cx: &mut Test
         )
     });
 }
+
+#[gpui::test]
+fn mongodb_profile_browses_filters_and_runs_a_private_find(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    cx.simulate_keystrokes("secondary-n");
+    let mut config = view.update(cx, |ui, _| {
+        let mut form = ui.modal.take().unwrap();
+        form.set_driver(Driver::MongoDb);
+        form.toggle_read_only();
+        let cfg = form.to_config();
+        assert!(cfg.read_only && cfg.iam.is_none() && !cfg.uses_ssh());
+        assert_eq!(cfg.port, 27017);
+        assert_eq!(cfg.mongo_auth_source, "admin");
+        assert_eq!(cfg.tls, dbui_app::domain::TlsMode::VerifyIdentity);
+        dbui_app::validate_mongo_find(&crate::sql_scaffold::mongo_find("orders")).unwrap();
+        cfg
+    });
+    let Ok(port) = std::env::var("AMBER_TEST_MONGO_PORT") else {
+        return;
+    };
+    config.host = "127.0.0.1".into();
+    config.port = port.parse().unwrap();
+    config.username = "amber_reader".into();
+    config.password = std::env::var("AMBER_TEST_MONGO_PASSWORD").unwrap();
+    config.database = "amber_workflows".into();
+    if let Ok(ca) = std::env::var("AMBER_TEST_MONGO_CA") {
+        config.ca_path = ca;
+        config.host = "localhost".into();
+    } else {
+        config.tls = dbui_app::domain::TlsMode::Disable;
+    }
+    view.update(cx, |ui, cx| {
+        let id = config.id;
+        ui.workspace = Workspace::from_configs(vec![config]);
+        ui.connect(id, cx);
+    });
+    settle(&view, cx, |ui| {
+        ui.workspace.active().is_some_and(|e| e.catalog.is_some())
+    });
+    view.update(cx, |ui, cx| {
+        ui.open_table_tab(TableRef::new("amber_workflows", "orders"), cx)
+    });
+    settle_rows(&view, cx);
+    view.read_with(cx, |ui, _| {
+        assert_eq!(grid_rows(ui).len(), 3);
+        assert!(grid_column(ui, 1)[0].contains("커피🍊"));
+    });
+    cx.simulate_keystrokes("secondary-f");
+    view.update(cx, |ui, cx| {
+        let Some(WorkspaceTab::Table { where_draft, .. }) = ui.tabs.active_mut() else {
+            panic!("missing collection")
+        };
+        where_draft.set_text(r#"{"status":"paid"}"#);
+        cx.notify();
+    });
+    cx.simulate_keystrokes("enter");
+    settle(&view, cx, |ui| grid_rows(ui).len() == 2);
+    view.read_with(cx, |ui, _| {
+        assert!(grid_column(ui, 1).iter().all(|row| row.contains("paid")));
+    });
+    click_workspace_control(cx, "compare-result");
+    click_workspace_control(cx, "compare-set");
+    cx.simulate_keystrokes("secondary-r");
+    settle_loaded(&view, cx);
+    view.read_with(cx, |ui, _| {
+        let state = ui.tabs.active().unwrap().comparison();
+        assert_eq!(state.keys, [0]);
+        assert!(state.difference.as_ref().unwrap().changes.is_empty());
+    });
+    click_workspace_control(cx, "titlebar-sql");
+    view.update(cx,|ui,_| {
+        assert!(sql_editor_text(ui).contains(r#""orders""#));
+        set_sql_editor_text(ui,r#"{"collection":"orders","filter":{"amount":{"$gte":20}},"sort":{"amount":-1},"projection":{"store":1},"limit":1}"#);
+    });
+    cx.simulate_keystrokes("secondary-enter");
+    settle_rows(&view, cx);
+    view.read_with(cx, |ui, _| {
+        assert_eq!(grid_rows(ui).len(), 1);
+        let document = &grid_column(ui, 1)[0];
+        assert!(document.contains("부산") && !document.contains("amount"));
+        assert_eq!(
+            grid_column(ui, 0)[0],
+            r#"{"$oid":"645000000000000000000003"}"#
+        );
+        assert!(!ui.can_save_snapshot());
+        assert!(ui
+            .history
+            .entries
+            .iter()
+            .all(|entry| !entry.sql.contains("orders")));
+        assert!(ui
+            .session_snapshot()
+            .tabs
+            .iter()
+            .all(|conn| conn.tabs.is_empty()));
+    });
+}

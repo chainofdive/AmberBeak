@@ -7,7 +7,7 @@ use super::text_field::{text_field, InputTarget};
 use crate::root::{DbUi, Focus, Status};
 use crate::text_input::TextInput;
 use crate::theme::{metrics, Theme};
-use dbui_app::domain::{ConnectionId, TableRef};
+use dbui_app::domain::{ConnectionId, Driver, TableRef};
 use gpui::{div, prelude::*, px, AnyElement, Context, ScrollHandle, SharedString};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,6 +144,49 @@ enum ActionId {
 }
 
 impl ActionId {
+    fn available_for(self, driver: Driver) -> bool {
+        use ActionId::*;
+        if driver == Driver::Redis {
+            return self.available_in_redis();
+        }
+        if driver.requires_read_only()
+            && matches!(
+                self,
+                ServerActivity
+                    | DumpDatabase
+                    | RunSqlFile
+                    | ExplainQuery
+                    | NewTable
+                    | AddRow
+                    | DeleteRows
+                    | ImportCsv
+                    | CommitChanges
+                    | DiscardChanges
+                    | DuplicateRows
+                    | PasteRows
+            )
+        {
+            return false;
+        }
+        if driver == Driver::MongoDb
+            && matches!(
+                self,
+                ErDiagram
+                    | RunAllQueries
+                    | SaveQuery
+                    | OpenSavedQuery
+                    | CopyRowsInsert
+                    | ExportSql
+                    | ToggleAssistant
+                    | ShowHistory
+                    | SqlTemplates
+            )
+        {
+            return false;
+        }
+        true
+    }
+
     fn available_in_redis(self) -> bool {
         use ActionId::*;
         matches!(
@@ -169,6 +212,22 @@ impl ActionId {
                 | MoreGlassBlur
                 | LessGlassBlur
         )
+    }
+}
+
+impl ActionDef {
+    fn title(&self, mongo: bool) -> &'static str {
+        if !mongo {
+            return self.label;
+        }
+        match self.id {
+            ActionId::OpenSql => "New Find Tab",
+            ActionId::RunQuery => "Run Find",
+            ActionId::ClearSql => "Clear Find",
+            ActionId::GoToTable => "Go to Collection…",
+            ActionId::SearchTables => "Search Collections",
+            _ => self.label,
+        }
     }
 }
 
@@ -841,6 +900,19 @@ impl DbUi {
     }
 
     pub(crate) fn open_palette(&mut self, kind: PaletteKind, cx: &mut Context<Self>) {
+        if self.mongo_active()
+            && matches!(
+                kind,
+                PaletteKind::SaveQuery
+                    | PaletteKind::SavedQueries
+                    | PaletteKind::History
+                    | PaletteKind::Templates
+            )
+        {
+            self.status = Status::info("Use Find for MongoDB. SQL tools are unavailable here.");
+            cx.notify();
+            return;
+        }
         if kind == PaletteKind::GoToTable && self.redis_active() {
             self.redis_focus_search(cx);
             return;
@@ -1155,12 +1227,15 @@ impl DbUi {
             }
             PaletteKind::Actions => ACTIONS
                 .iter()
-                .filter(|a| !self.redis_active() || a.id.available_in_redis())
+                .filter(|a| a.id.available_for(self.sql_dialect()))
                 .filter(|action| {
                     if query.is_empty() {
                         return true;
                     }
-                    action.label.to_lowercase().contains(&query)
+                    action
+                        .title(self.mongo_active())
+                        .to_lowercase()
+                        .contains(&query)
                 })
                 .map(|action| PaletteRow::Action {
                     id: action.id,
@@ -1513,6 +1588,7 @@ impl DbUi {
             .workspace
             .active()
             .is_some_and(|e| !e.database_names.is_empty());
+        let mongo = self.mongo_active();
         let palette = self.palette.as_mut()?;
         let reveal = std::mem::take(&mut palette.reveal_selection);
         let selected = palette.selected.min(rows.len().saturating_sub(1));
@@ -1520,6 +1596,7 @@ impl DbUi {
 
         let placeholder = match kind {
             PaletteKind::Databases => "Search databases…",
+            PaletteKind::GoToTable if mongo => "Search collections…",
             PaletteKind::GoToTable => "Search tables…",
             PaletteKind::Actions => "Type a command…",
             PaletteKind::Themes => "Search themes…",
@@ -1623,7 +1700,7 @@ impl DbUi {
                     }
                     PaletteRow::Action { id, enabled } => {
                         let def = ACTIONS.iter().find(|a| a.id == *id).unwrap();
-                        let label = SharedString::from(def.label);
+                        let label = SharedString::from(def.title(mongo));
                         let shortcut = def.shortcut;
                         let enabled = *enabled;
                         let action_id = *id;

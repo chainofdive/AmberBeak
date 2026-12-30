@@ -28,9 +28,9 @@ The sample CA is a public test certificate. **Never use it for a real database.*
 | `import tableplus [--from FILE]` | `Connections.plist`, including supported SSH settings on Unix. Standard macOS locations can be detected. Only the desktop offers optional Keychain password copying from its detected source. |
 | `import dbeaver --from PATH` | `data-sources.json` or a workspace with a default project. Encrypted credential files are excluded. |
 | `import sequel-ace --from FILE` | Favorites property list. Direct TCP and supported SSH settings. Unix sockets are skipped. |
-| `import url [--from FILE]` | One PostgreSQL, MySQL or standalone Redis URL from a private file or piped stdin. Avoid pasting secrets on the command line. Password components are discarded. |
+| `import url [--from FILE]` | One single-host PostgreSQL, MySQL, MariaDB, SQL Server, MongoDB or Redis URL from a private file or piped stdin. Avoid pasting secrets on the command line. Password components are discarded. |
 
-[JetBrains project settings](https://www.jetbrains.com/help/datagrip/managing-data-sources.html) and [DBeaver settings](https://dbeaver.com/docs/dbeaver/Data-Sources-Json-Reference/) vary by version. The importer reads an allowlist of settings. Review each result. JDBC support covers common single-host PostgreSQL and MySQL URLs including the AWS wrapper, plus direct Redis connections. Multi-host failover, custom routing, client certificates, DataGrip SSH tunnels, SSM and unsupported authentication providers need manual review. Source scripts and JDBC startup statements are never executed. External imports start read-only.
+[JetBrains project settings](https://www.jetbrains.com/help/datagrip/managing-data-sources.html) and [DBeaver settings](https://dbeaver.com/docs/dbeaver/Data-Sources-Json-Reference/) vary by version. The importer reads an allowlist of settings. Review each result. JDBC support covers common single-host PostgreSQL and MySQL URLs including the AWS wrapper, plus single-server MariaDB, SQL Server, MongoDB and Redis connections. For SQL Server use SQL authentication and a TCP port. For MongoDB use a direct `mongodb://reader@host:27017/orders?authSource=admin&tls=true` URL. The [MongoDB authSource default](https://www.mongodb.com/docs/manual/reference/connection-string-options/) is the URL database when present, otherwise `admin`. The importer defaults to verified TLS. It rejects SRV and replica set routing. Multi-host failover, custom routing, client certificates, DataGrip SSH tunnels, SSM and unsupported authentication providers need manual review. Source scripts and JDBC startup statements are never executed. External imports start read-only.
 
 ## Review and apply
 
@@ -93,7 +93,7 @@ connections:
       profile: ${SHOP_PROFILE}
 ```
 
-Supported drivers are `mysql`, `postgres`, `sqlite` and `redis`. For Redis, set `database` to a quoted numerical index, for example `"0"`. Choose `tls: verifyidentity` for TLS or `tls: disable` for unencrypted transport. SQLite uses `database` for its local file path. Only a whole-field variable ending in the matching `_HOST`, `_USER`, `_DATABASE`, `_PROFILE` or `_REGION` suffix is resolved. Never put secrets in these variables. Unknown fields and inline password keys are rejected. No includes, shell evaluation, dotenv loading or executable hooks are supported. Paths and project files should come from a trusted source.
+The development branch accepts `mysql`, `postgres`, `sqlite`, `redis`, `sqlserver`, `mariadb` and `mongodb`. SQL Server and MongoDB profiles are always read-only. Both default to `tls: verifyidentity`. Set a database for MongoDB and, if needed, set `mongo_auth_source` to the authentication database (default `admin` in project files). For Redis, set `database` to a quoted numerical index, for example `"0"`. Choose `tls: verifyidentity` for TLS or `tls: disable` for unencrypted transport. SQLite uses `database` for its local file path. Only a whole-field variable ending in the matching `_HOST`, `_USER`, `_DATABASE`, `_PROFILE` or `_REGION` suffix is resolved. Never put secrets in these variables. Unknown fields and inline password keys are rejected. No includes, shell evaluation, dotenv loading or executable hooks are supported. Paths and project files should come from a trusted source.
 
 ## Diagnostics and handoff
 
@@ -102,7 +102,7 @@ Supported drivers are `mysql`, `postgres`, `sqlite` and `redis`. For Redis, set 
 | `doctor NAME [--json]` | Offline settings, prerequisites and files. A successful result alone does not establish access. |
 | `doctor NAME --connect [--no-keychain]` | Attempts a read-only connection and ping, then closes it. Uses the relevant credential provider. The optional flag skips AmberBeak password lookups. IAM still uses the AWS CLI. |
 | `aws discover --profile TEAM [--region REGION]` | Contacts AWS to list supported RDS endpoints and reported IAM status. Needs the relevant DescribeDBClusters and DescribeDBInstances permissions. Partial results include issues. Nothing is saved. |
-| `open NAME [--table TABLE --schema SCHEMA]` | Starts the desktop, connects the selected profile and optionally opens a table. Use `open NAME` alone for Redis. Quit other copies first. A successful launch only confirms process creation. |
+| `open NAME [--table TABLE --schema SCHEMA]` | Starts the desktop, connects the selected profile and optionally opens a table. For MongoDB use the collection name with `--table`. Use `open NAME` alone for Redis. Quit other copies first. A successful launch only confirms process creation. |
 
 ## Optional local MCP server
 

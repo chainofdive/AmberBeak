@@ -287,7 +287,7 @@ impl Value {
                 match driver {
                     Driver::Postgres => format!("'\\x{hex}'"),
                     Driver::MySql | Driver::MariaDb | Driver::Sqlite => format!("X'{hex}'"),
-                    Driver::Redis => String::new(),
+                    Driver::Redis | Driver::MongoDb => String::new(),
                     Driver::SqlServer => format!("0x{hex}"),
                 }
             }

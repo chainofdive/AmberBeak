@@ -107,6 +107,7 @@ impl Theme {
             Driver::Sqlite => rgb(0x6bbf59),
             Driver::Redis => rgb(0xda4c41),
             Driver::SqlServer => rgb(0xca668c),
+            Driver::MongoDb => rgb(0x36af74),
         }
     }
 

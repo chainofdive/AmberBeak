@@ -15,8 +15,12 @@ impl DbUi {
             && self
                 .workspace
                 .active()
-                .is_some_and(|e| !e.is_temporary() && !e.config.environment.confirms_writes())
-            && matches!(self.tabs.active(),Some(WorkspaceTab::Sql{pinned:false,snapshot:None,result:Some(v),..}) if !v.set.columns.is_empty())
+                .is_some_and(|e| !e.is_temporary() && Snapshot::supports(&e.config))
+            && matches!(
+                self.tabs.active(),
+                Some(WorkspaceTab::Sql { pinned: false, snapshot: None, result: Some(v), .. })
+                    if !v.set.columns.is_empty()
+            )
     }
 
     pub(crate) fn restore_snapshots(
@@ -25,7 +29,7 @@ impl DbUi {
         tabs: &mut Tabs,
         saved: &[SavedTab],
     ) {
-        if config.environment.confirms_writes() || !self.workspace_prefs.restore_session {
+        if !Snapshot::supports(config) || !self.workspace_prefs.restore_session {
             return;
         }
         let mut known = self.snapshot_files.borrow_mut();
@@ -81,7 +85,7 @@ impl DbUi {
                 .tabs
                 .iter()
                 .flat_map(|t| &t.tabs)
-                .any(|t| matches!(t,SavedTab::Sql{snapshot:Some(s),..} if s==file))
+                .any(|t| matches!(t, SavedTab::Sql { snapshot: Some(s), .. } if s == file))
                 || !file.remove()
         });
         Ok(())
@@ -142,7 +146,9 @@ impl DbUi {
             .map(Snapshot::size)
             .sum::<usize>();
         if size > MAX_BYTES || used.saturating_add(size) > MAX_SESSION_BYTES {
-            self.status=Status::error("Snapshot limit reached (4 MiB each, 32 MiB total). Select fewer rows or remove a snapshot.");
+            self.status = Status::error(
+                "Snapshot limit reached (4 MiB each, 32 MiB total). Select fewer rows or remove a snapshot.",
+            );
             cx.notify();
             return;
         }
@@ -238,10 +244,24 @@ impl DbUi {
             .border_b_1()
             .border_color(theme.border);
         if self.snapshot_prompt == Some(view.arrival) && self.can_save_snapshot() {
-            return bar.child(caption("Store these rows as unencrypted JSON on this device? Rerunning or closing this tab removes the file.",theme).flex_1().text_color(theme.warning))
-                .child(button("snapshot-cancel","Cancel",theme,false).on_click(cx.listener(|this,_,_,cx|{this.snapshot_prompt=None;cx.notify();})))
-                .child(button("snapshot-save","Save locally",theme,true).debug_selector(||"snapshot-save".into())
-                    .on_click(cx.listener(|this,_,_,cx|this.save_active_snapshot(cx)))).into_any_element();
+            let message = "Store these rows as unencrypted JSON on this device? \
+                           Rerunning or closing this tab removes the file.";
+            return bar
+                .child(caption(message, theme).flex_1().text_color(theme.warning))
+                .child(
+                    button("snapshot-cancel", "Cancel", theme, false).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.snapshot_prompt = None;
+                            cx.notify();
+                        },
+                    )),
+                )
+                .child(
+                    button("snapshot-save", "Save locally", theme, true)
+                        .debug_selector(|| "snapshot-save".into())
+                        .on_click(cx.listener(|this, _, _, cx| this.save_active_snapshot(cx))),
+                )
+                .into_any_element();
         }
         if self.saving_snapshot == Some(view.arrival) {
             return bar

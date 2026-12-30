@@ -1,4 +1,4 @@
-//! SQL adapters and a separate Redis key browser.
+//! SQL adapters, a MongoDB document browser and a separate Redis key browser.
 //!
 //! Everything engine-specific lives here -- connection options, introspection
 //! SQL, type decoding, error phrasing. The layer above receives an
@@ -11,6 +11,8 @@ mod conflict;
 mod error;
 pub mod files;
 pub mod keyspace;
+mod mongo;
+pub use mongo::validate_mongo_find;
 mod mysql;
 mod port;
 mod postgres;
@@ -33,11 +35,11 @@ pub use sql_build::{drop_sql, truncate_sql};
 use dbui_domain::{ConnectionConfig, Driver};
 use std::sync::Arc;
 
-/// Select the same provider SQLx used before TDS support. Respect an
+/// Share the TDS and MongoDB TLS provider across clients. Respect an
 /// embedding application that has already chosen its own process default.
 pub fn init_tls() {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     }
 }
 
@@ -70,6 +72,7 @@ pub async fn connect(config: &ConnectionConfig) -> Result<Arc<dyn DatabaseDriver
     }
     match config.driver {
         Driver::Postgres => Ok(Arc::new(postgres::PostgresDriver::connect(config).await?)),
+        Driver::MongoDb => Ok(Arc::new(mongo::MongoDriver::connect(config).await?)),
         Driver::SqlServer => Ok(Arc::new(sqlserver::SqlServerDriver::connect(config).await?)),
         Driver::MySql | Driver::MariaDb => Ok(Arc::new(mysql::MySqlDriver::connect(config).await?)),
         Driver::Sqlite => Ok(Arc::new(sqlite::SqliteDriver::connect(config).await?)),
@@ -121,7 +124,9 @@ async fn connect_through_ssh(config: &ConnectionConfig) -> Result<Arc<dyn Databa
             driver.tunnel = Some(tunnel);
             Ok(Arc::new(driver))
         }
-        Driver::SqlServer => Err(DriverError::message("", "SQL Server requires direct TCP.")),
+        Driver::SqlServer | Driver::MongoDb => {
+            Err(DriverError::message("", "This engine requires direct TCP."))
+        }
         Driver::MySql | Driver::MariaDb => {
             let mut driver = mysql::MySqlDriver::connect(&through)
                 .await

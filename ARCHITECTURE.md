@@ -26,13 +26,13 @@ Connections, catalog, values, result sets. No I/O, no async, no database
 client, no UI. Its only dependency is `serde`, and that is only so the same
 structs can be persisted verbatim.
 
-The three adapters decode cells into `Value`. The model also defines
+The adapters decode grid cells into `Value`. The model also defines
 connection validation, paging, SQL statement boundaries, primary keys and
 the session identity fields used by the activity view.
 
 ### `dbui-driver` — the port and its adapters
 
-`DatabaseDriver` has PostgreSQL, MySQL and SQLite implementations.
+PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and MongoDB implement `DatabaseDriver`. MariaDB shares the MySQL transport and selects metadata and cancellation behavior from the actual server. SQL Server uses Tiberius and a single-SELECT T-SQL parser. MongoDB uses typed Find operations, a bound database and a JSON request format. Both start read-only and require direct TCP connections. Their write operations are disabled in the UI, profile validation, CLI and adapters. Use server accounts with matching permissions.
 `dbui_driver::connect` selects an adapter. Engine-specific catalog queries,
 type decoding, server sessions and generated SQL belong here. The application
 holds an `Arc<dyn DatabaseDriver>`.
@@ -41,6 +41,10 @@ holds an `Arc<dyn DatabaseDriver>`.
 pooled operations. The driver invokes the AWS CLI for IAM profiles or explicit SSO login.
 An editor can retain its existing authenticated socket and transaction.
 See [AWS authentication](docs/AWS.md) for the required TLS settings.
+
+MongoDB documents retain their original fields in a relaxed Extended JSON column. The extra `_id` column supplies a key for comparisons. A bounded channel connects the cursor producer to the preview or export sink. Stopping a read drops the receiver and lets the active driver operation finish before releasing the cursor.
+
+`files` converts selected CSV, TSV and visible XLSX sheets to a private SQLite file in a temporary directory. Its owner lives with a transient workspace entry. The file connection is read-only and excluded from the profile list, history and session.
 
 Redis uses a separate `keyspace::Browser` with a bounded set of typed
 operations. Literal key lookup reads type and TTL directly. Patterns use
@@ -58,12 +62,16 @@ This layer is independent of GPUI. `DbRuntime` runs Tokio work and
 `commands` returns a task for each operation. `Workspace` tracks connection
 state and open tabs. `store` and `session` manage settings and restoration.
 
+The comparison module indexes typed, unique keys in the current and baseline results. Keys that disappear mean that a row left the fetched result. A page boundary or a changed condition may explain that difference. A baseline is held in memory. The separate opt-in snapshot module saves only an eligible result grid and binds it to the destination in the saved session. Snapshot files are unencrypted. Restoring the session never runs saved editor text.
+
 ### `dbui-ui` — the front-end
 
 The root view owns window state. Components render that state and handle
 events. `ime.rs` maps native UTF-16 ranges to the focused field, protects
 password fields and groups a composition into one undo step. Test native
 input methods on each OS in addition to exercising the GPUI input handler.
+
+The split view holds two addresses, each made of a connection ID and tab ID. Editing and execution go to the focused side. The peer grid uses a separate scroll handle. Pending results are delivered only to the matching connection, tab and request generation. Foreign-key completion also checks the connection before accepting asynchronous metadata.
 
 ## Threading
 
@@ -83,7 +91,7 @@ right tab. Explicit Stop also signals the driver to interrupt a server query.
 
 ## Decisions worth knowing
 
-- PostgreSQL and MySQL exact decimals travel as strings. Unknown column
+- PostgreSQL, MySQL, MariaDB and SQL Server exact decimals travel as strings. Unknown column
   types become `Value::Unsupported`. SQLite numeric affinity can produce a
   floating-point value.
 - Table pages use primary keys as ordering tie-breakers where available.
