@@ -1738,10 +1738,12 @@ both_engines!(
     |fx: Fixture| async move {
         let cap = dbui_domain::ResultSet::QUERY_ROW_CAP;
         let token = dbui_driver::QueryToken::new();
-        // Eight million rows, streamed rather than built first: a join the
-        // server produces as it sends.
+        // Each query produces eight million rows as the server streams them.
         let many = match fx.driver() {
-            Driver::Postgres => "SELECT i FROM generate_series(1, 8000000) AS i".to_string(),
+            // Use ProjectSet. In FROM, PostgreSQL's Function Scan spools
+            // eight million rows before sending the first one, so the clock
+            // mostly measures server temp-file I/O instead of early stop.
+            Driver::Postgres => "SELECT generate_series(1, 8000000) AS i".to_string(),
             _ => "WITH RECURSIVE d (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM d WHERE i < 200) \
                   SELECT a.i * 40000 + b.i * 200 + c.i FROM d a, d b, d c"
                 .to_string(),
