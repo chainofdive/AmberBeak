@@ -303,7 +303,7 @@ const ACTIONS: &[ActionDef] = &[
     // Connection
     ActionDef {
         id: ActionId::OpenDataFiles,
-        label: "Open CSV or Excel…",
+        label: "Open CSV, Excel or JSON…",
         shortcut: Some(shortcut!("⌘O", "Ctrl+O")),
         section: "Connection",
     },

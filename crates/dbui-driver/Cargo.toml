@@ -20,7 +20,7 @@ calamine = { version = "0.41", features = ["dates"] }
 zip = { version = "9.1", default-features = false, features = ["deflate"] }
 tempfile = "3"
 thiserror = { workspace = true }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 # Invoke AWS CLI v2 only for explicitly selected IAM profiles.
 tokio = { workspace = true, features = ["process"] }
 # SQL Server over TLS. Pin the default provider before opening any clients

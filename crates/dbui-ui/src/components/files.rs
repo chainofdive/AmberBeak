@@ -12,7 +12,7 @@ impl DbUi {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Open CSV, TSV or XLSX".into()),
+            prompt: Some("Open CSV, TSV, Excel or JSON".into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = chosen.await {

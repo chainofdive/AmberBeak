@@ -21,11 +21,24 @@ FROM orders o
 JOIN customers c ON """
 
 
+def add_delivery_example():
+    # Older demo profiles keep their data, tabs and edits on upgrade.
+    path = PROFILE / "delivery.json"
+    try:
+        with path.open("x", encoding="utf-8") as output:
+            json.dump([{"sku": "003", "receipt": {"qty": 12, "store": "성수점"}}],
+                      output, ensure_ascii=False, indent=2)
+            output.write("\n")
+    except FileExistsError:
+        pass
+
+
 def setup(cli):
     marker = PROFILE / "lagoon-demo-v1"
     if PROFILE.exists():
         if PROFILE.is_symlink() or not marker.is_file():
             raise SystemExit(f"Choose an unused demo directory. Existing files kept in {PROFILE}")
+        add_delivery_example()
         return
     PROFILE.mkdir(parents=True, mode=0o700)
     profiles = []
@@ -66,6 +79,7 @@ def setup(cli):
         "sku,name,stock\n001,라군 라테,42\n002,콜드 브루,36\n003,제주 말차,18\n",
         encoding="utf-8")
     (PROFILE / "incoming.tsv").write_text("sku\tqty\n001\t3\n003\t12\n", encoding="utf-8")
+    add_delivery_example()
     marker.touch()
 
 

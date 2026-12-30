@@ -101,7 +101,7 @@ impl DbUi {
                     )
                     .child(div().flex().flex_col().w_full().gap_2().children(choices))
                     .child(
-                        super::button("welcome-files", "Open CSV or Excel…", t, false)
+                        super::button("welcome-files", "Open CSV, Excel or JSON…", t, false)
                             .debug_selector(|| "welcome-files".into())
                             .mt_3()
                             .on_click(cx.listener(|this, _, _, cx| this.choose_data_files(cx))),

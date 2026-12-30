@@ -308,7 +308,7 @@ fn menus() -> Vec<Menu> {
             name: "Connection".into(),
             items: vec![
                 MenuItem::action("New Connection", NewConnection),
-                MenuItem::action("Open CSV or Excel…", OpenDataFiles),
+                MenuItem::action("Open CSV, Excel or JSON…", OpenDataFiles),
                 MenuItem::action("Server Activity", ServerActivity),
                 MenuItem::action("Dump Database…", DumpDatabase),
                 MenuItem::action("Run SQL File…", RunSqlFile),

@@ -48,7 +48,7 @@ JOIN customers c ON
 
 스냅샷은 암호화하지 않은 파일입니다. 민감한 결과에는 사용하지 마세요. Production 연결, 임시 파일 연결, MongoDB, Redis 및 고정한 결과 탭에서는 저장할 수 없습니다. 설정에서 세션 복원이 켜져 있어야 합니다.
 
-## 5. CSV와 TSV를 SQL로 대조하기
+## 5. CSV, TSV, Excel과 API 응답을 SQL로 대조하기
 
 **⌘O**를 누르고 샘플 설정 폴더의 `inventory.csv`와 `incoming.tsv`를 함께 선택한 뒤 **SQL**에서 아래 문장을 실행합니다. UTF-8 파일의 상품 코드 `003`에서 앞의 0이 유지되고 입고 후 재고는 30이 됩니다.
 
@@ -60,6 +60,19 @@ ORDER BY i.sku;
 ```
 
 Excel `.xlsx`도 같은 방법으로 열 수 있습니다. 보이는 시트마다 테이블이 하나씩 생깁니다. 첫 행은 열 이름이고 수식은 마지막으로 저장된 값만 읽습니다. 임시 연결을 닫으면 변환된 SQLite 파일이 정리됩니다.
+
+API의 JSON 응답을 대조하려면 **⌘O**로 `inventory.csv`와 `delivery.json`을 함께 엽니다. 아래 SQL은 입고된 매장과 입고 후 재고를 보여줍니다. 첫 행은 `003`, 성수점, 30입니다.
+
+```sql
+SELECT i.sku, json_extract(d.receipt, '$.store') AS store,
+       i.stock + json_extract(d.receipt, '$.qty') AS after_delivery
+FROM inventory i JOIN delivery d USING (sku);
+```
+
+- UTF-8 `.json`에는 객체 하나 또는 객체 배열을 넣습니다. `.jsonl`과 `.ndjson`은 빈 줄을 건너뛰고 줄마다 객체 하나를 읽습니다.
+- 최상위 키를 처음 나타난 순서대로 열로 만들고 누락된 값과 `null`은 SQL의 NULL로 표시합니다. 객체 하나에 같은 최상위 키가 두 번 나오면 열기를 중단합니다. 중첩된 객체와 배열은 JSON 텍스트로 남습니다.
+- 문자열은 그대로, 불리언은 1과 0으로, 부호 있는 64비트 범위를 벗어나는 정수는 텍스트로 읽습니다. 소수점이나 지수 표기가 있는 숫자는 부동소수점 근삿값이므로 정확한 자릿수가 필요한 값은 문자열로 보관하세요.
+- 한 번에 총 32 MiB, 표 64개, 표당 열 512개, 전체 100만 셀까지 열 수 있습니다. 뒤에 등장한 키로 인해 늘어난 빈 열도 셀 수에 포함합니다.
 
 ## 6. MCP로 필요한 열만 읽기
 

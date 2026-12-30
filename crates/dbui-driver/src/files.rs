@@ -1,5 +1,7 @@
 //! Read selected files into an independent, disposable SQLite database.
 //! All identifiers are quoted and every cell travels as a bound parameter.
+mod json;
+
 use calamine::{DataRef, Reader, SheetType, SheetVisible, Xlsx};
 use dbui_domain::{ConnectionConfig, Driver, Environment};
 use sqlx::{sqlite::SqliteConnectOptions, AssertSqlSafe, Connection, SqliteConnection};
@@ -104,8 +106,11 @@ impl Import {
             .and_then(|s| s.to_str())
             .unwrap_or("")
             .to_ascii_lowercase();
-        if !matches!(ext.as_str(), "csv" | "tsv" | "xlsx") {
-            return Err("Choose a CSV, TSV or Excel (.xlsx) file.".into());
+        if !matches!(
+            ext.as_str(),
+            "csv" | "tsv" | "xlsx" | "json" | "jsonl" | "ndjson"
+        ) {
+            return Err("Choose a CSV, TSV, Excel (.xlsx), JSON or JSON Lines file.".into());
         }
         if !path.is_file() {
             return Err("Choose a local data file.".into());
@@ -124,6 +129,11 @@ impl Import {
             return self.workbook(bytes);
         }
         let raw = path.file_stem().and_then(|s| s.to_str()).unwrap_or("data");
+        if matches!(ext.as_str(), "json" | "jsonl" | "ndjson") {
+            let (rows, width) = json::read(&bytes, ext != "json", MAX_CELLS - self.cells)?;
+            self.cells += rows.len() * width;
+            return self.add(raw, rows, width);
+        }
         let mut reader = csv::ReaderBuilder::new()
             .delimiter(if ext == "tsv" { b'\t' } else { b',' })
             .has_headers(false)

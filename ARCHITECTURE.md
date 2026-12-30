@@ -44,7 +44,7 @@ See [AWS authentication](docs/AWS.md) for the required TLS settings.
 
 MongoDB documents retain their original fields in a relaxed Extended JSON column. The extra `_id` column supplies a key for comparisons. A bounded channel connects the cursor producer to the preview or export sink. Stopping a read drops the receiver and lets the active driver operation finish before releasing the cursor.
 
-`files` converts selected CSV, TSV and visible XLSX sheets to a private SQLite file in a temporary directory. Its owner lives with a transient workspace entry. The file connection is read-only and excluded from the profile list, history and session.
+`files` converts selected CSV, TSV, JSON, JSON Lines and visible XLSX sheets to a private SQLite file in a temporary directory. Its owner lives with a transient workspace entry. The file connection is read-only and excluded from the profile list, history and session.
 
 Redis uses a separate `keyspace::Browser` with a bounded set of typed
 operations. Literal key lookup reads type and TTL directly. Patterns use

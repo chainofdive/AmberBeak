@@ -13467,15 +13467,14 @@ fn snapshot_round_trip_does_not_execute_the_editor_and_requires_consent(cx: &mut
 #[gpui::test]
 fn local_files_use_an_ephemeral_read_only_connection_in_the_grid(cx: &mut TestAppContext) {
     let (view, cx, _db) = open_connected(cx, "local-files");
-    let source = tempfile::Builder::new()
-        .prefix("items-")
-        .suffix(".csv")
-        .tempfile()
-        .unwrap();
-    std::fs::write(source.path(), "id,city\n0001,서울\n").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("items.csv");
+    let delivery = dir.path().join("delivery.json");
+    std::fs::write(&source, "id,city\n0001,서울\n").unwrap();
+    std::fs::write(&delivery, r#"[{"id":"0001","meta":{"qty":12}}]"#).unwrap();
     let original = view.update(cx, |ui, cx| {
         let original = ui.workspace.active_id().unwrap();
-        ui.open_data_files(vec![source.path().to_path_buf()], cx);
+        ui.open_data_files(vec![source, delivery], cx);
         original
     });
     settle_rows(&view, cx);
@@ -13495,12 +13494,18 @@ fn local_files_use_an_ephemeral_read_only_connection_in_the_grid(cx: &mut TestAp
             .unwrap()
             .quoted(Driver::Sqlite);
         ui.open_sql_tab(cx);
-        set_sql_editor_text(ui, &format!("SELECT city FROM {table}"));
+        set_sql_editor_text(
+            ui,
+            &format!(
+                "SELECT city, json_extract(meta, '$.qty') FROM {table} JOIN delivery USING(id)"
+            ),
+        );
         ui.run_query(cx);
     });
     settle_rows(&view, cx);
     view.update(cx, |ui, cx| {
         assert_eq!(grid_column(ui, 0), ["서울"]);
+        assert_eq!(grid_column(ui, 1), ["12"]);
         assert!(!ui.can_save_snapshot());
         assert!(ui
             .history
