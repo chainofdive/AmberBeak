@@ -865,6 +865,7 @@ impl DbUi {
                             let active = form.driver() == driver;
                             div()
                                 .id(("driver", driver as usize))
+                                .debug_selector(move || format!("engine-{}", driver.label()))
                                 .flex()
                                 .items_center()
                                 .gap_2()

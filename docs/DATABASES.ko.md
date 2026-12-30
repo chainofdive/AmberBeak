@@ -47,10 +47,19 @@ cargo test --locked --workspace sqlserver_profile_prepares -- --test-threads=1
 
 MariaDB 10.11.20 및 11.4.14에서 테이블 탐색, 단일 열 외래 키, 문자열 기본값, 인덱스, 한글과 BIT 저장, SQL 편집기의 트랜잭션과 롤백, 읽기 전용 연결, 실행 중 쿼리 취소를 확인했습니다. 세션 목록은 조회 전용입니다. 서버 식별자를 제공하지 않는 구버전에서는 별도 연결로 KILL을 보내지 않습니다. MariaDB 프로필에는 RDS IAM 옵션을 제공하지 않습니다.
 
-개발자 테스트는 루프백에서 실행하는 임시 서버와 전용 DB `amber_workflows`, 이 DB에만 생성·변경 권한이 있는 `amber_test` 로그인을 사용합니다. 포트와 임시 비밀번호를 `AMBER_TEST_MARIA_PORT`, `MARIADB_PASSWORD`로 설정하고 아래 명령을 실행합니다. 테스트는 고유한 이름의 테이블을 생성하고 정상 종료 시 삭제합니다.
+### 개발자 검증
+
+Docker와 Python 3이 있으면 [검증 스크립트](../scripts/test-mariadb.py)를 실행합니다. 기본으로 10.11과 11.4를 차례로 검사합니다. `--version 11.4`처럼 하나만 지정할 수도 있습니다. 필터를 건 테이블에서 변경을 저장하고, 다른 세션에서 같은 행을 변경했을 때 덮어쓰기를 막는지 확인한 후 컨테이너를 삭제합니다.
+
+```sh
+python3 scripts/test-mariadb.py
+```
+
+직접 검증하는 경우에는 루프백에서 실행하는 임시 서버와 전용 DB `amber_workflows`, 이 DB에만 생성·변경 권한이 있는 `amber_test` 로그인을 사용합니다. 포트와 임시 비밀번호를 `AMBER_TEST_MARIA_PORT`, `MARIADB_PASSWORD`로 설정하고 아래 명령을 실행합니다. 테스트는 고유한 이름의 테이블을 생성하고 정상 종료 시 삭제합니다.
 
 ```sh
 cargo test --locked --workspace --test mariadb -- --ignored
+cargo test --locked --workspace --lib an_edit_under_a_filter_commits_against_mariadb
 ```
 
 ## MongoDB

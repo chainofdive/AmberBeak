@@ -229,6 +229,36 @@ fn typing_reaches_the_focused_field(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn every_engine_button_is_clickable_in_the_new_connection_sheet(cx: &mut TestAppContext) {
+    let _layout = layout_lock();
+    let (view, cx) = open(cx);
+    cx.simulate_resize(gpui::size(gpui::px(900.), gpui::px(640.)));
+    cx.simulate_keystrokes("secondary-n");
+    for (selector, driver) in [
+        ("engine-MongoDB", Driver::MongoDb),
+        ("engine-SQLite", Driver::Sqlite),
+        ("engine-MariaDB", Driver::MariaDb),
+        ("engine-Redis", Driver::Redis),
+        ("engine-SQL Server", Driver::SqlServer),
+        ("engine-MySQL", Driver::MySql),
+        ("engine-PostgreSQL", Driver::Postgres),
+    ] {
+        click_workspace_control(cx, selector);
+        view.read_with(cx, |ui, _| {
+            let form = ui.modal.as_ref().expect("connection sheet stays open");
+            let config = form.to_config();
+            assert_eq!(config.driver, driver, "{selector}");
+            assert_eq!(config.port, driver.default_port());
+            assert!(config.iam.is_none() && !config.uses_ssh());
+            if driver.requires_read_only() {
+                assert!(config.read_only);
+                assert_eq!(config.tls, dbui_app::domain::TlsMode::VerifyIdentity);
+            }
+        });
+    }
+}
+
+#[gpui::test]
 fn switching_to_a_file_engine_does_not_carry_the_database_over(cx: &mut TestAppContext) {
     let (view, cx) = open(cx);
 
@@ -11605,6 +11635,21 @@ fn live_tests_requested() -> bool {
 }
 
 fn live_config(driver: Driver, name: &str) -> ConnectionConfig {
+    if driver == Driver::MariaDb {
+        // Same isolated, database-scoped login as the MariaDB driver test.
+        let mut config = ConnectionConfig::new(driver);
+        config.name = name.to_owned();
+        config.host = "127.0.0.1".into();
+        config.port = std::env::var("AMBER_TEST_MARIA_PORT")
+            .expect("MariaDB port")
+            .parse()
+            .expect("numeric MariaDB port");
+        config.username = "amber_test".into();
+        config.password = std::env::var("MARIADB_PASSWORD").expect("MariaDB test password");
+        config.database = "amber_workflows".into();
+        config.tls = dbui_app::domain::TlsMode::Disable;
+        return config;
+    }
     let prefix = match driver {
         Driver::Postgres => "DBUI_PG",
         Driver::MySql => "DBUI_MYSQL",
@@ -11705,27 +11750,26 @@ fn open_live_table<'a>(
 /// The whole reported flow: filter the rows, edit one of what is left, ⌘S --
 /// then ask the server, on a connection of its own, whether it landed.
 fn filtered_edit_commits_live(cx: &mut TestAppContext, driver: Driver) {
-    const TABLE: &str = "dbui_ui_filter_commit";
+    let table = format!("dbui_ui_filter_commit_{}", std::process::id());
 
     let key = match driver {
         Driver::Postgres => "id bigserial PRIMARY KEY",
         _ => "id BIGINT AUTO_INCREMENT PRIMARY KEY",
     };
 
-    live_exec(driver, &format!("DROP TABLE IF EXISTS {TABLE}"));
     live_exec(
         driver,
-        &format!("CREATE TABLE {TABLE} ({key}, name varchar(64) NOT NULL, team varchar(64))"),
+        &format!("CREATE TABLE {table} ({key}, name varchar(64) NOT NULL, team varchar(64))"),
     );
     live_exec(
         driver,
         &format!(
-            "INSERT INTO {TABLE} (name, team)
+            "INSERT INTO {table} (name, team)
              VALUES ('Ada','core'), ('Grace','ops'), ('Linus','core')"
         ),
     );
 
-    let (view, cx) = open_live_table(cx, driver, TABLE);
+    let (view, cx) = open_live_table(cx, driver, &table);
 
     // ⌘F, a WHERE, Enter -- the filter the report arrived with.
     cx.simulate_keystrokes("secondary-f");
@@ -11763,7 +11807,7 @@ fn filtered_edit_commits_live(cx: &mut TestAppContext, driver: Driver) {
         );
     });
 
-    let after = live_exec(driver, &format!("SELECT name FROM {TABLE} ORDER BY id"));
+    let after = live_exec(driver, &format!("SELECT name FROM {table} ORDER BY id"));
     assert_eq!(
         after,
         vec![
@@ -11784,7 +11828,7 @@ fn filtered_edit_commits_live(cx: &mut TestAppContext, driver: Driver) {
     });
     live_exec(
         driver,
-        &format!("UPDATE {TABLE} SET name='다른 담당자' WHERE id=2"),
+        &format!("UPDATE {table} SET name='다른 담당자' WHERE id=2"),
     );
     cx.simulate_keystrokes("secondary-s");
     settle(&view, cx, |view| matches!(&view.status, Status::Error(_)));
@@ -11807,10 +11851,10 @@ fn filtered_edit_commits_live(cx: &mut TestAppContext, driver: Driver) {
         ));
     });
     assert_eq!(
-        live_exec(driver, &format!("SELECT name FROM {TABLE} WHERE id=2"))[0][0],
+        live_exec(driver, &format!("SELECT name FROM {table} WHERE id=2"))[0][0],
         "다른 담당자"
     );
-    live_exec(driver, &format!("DROP TABLE IF EXISTS {TABLE}"));
+    live_exec(driver, &format!("DROP TABLE IF EXISTS {table}"));
 }
 
 #[gpui::test]
@@ -11827,6 +11871,13 @@ fn an_edit_under_a_filter_commits_against_mysql(cx: &mut TestAppContext) {
         return;
     }
     filtered_edit_commits_live(cx, Driver::MySql);
+}
+
+#[gpui::test]
+fn an_edit_under_a_filter_commits_against_mariadb(cx: &mut TestAppContext) {
+    if std::env::var_os("AMBER_TEST_MARIA_PORT").is_some() {
+        filtered_edit_commits_live(cx, Driver::MariaDb);
+    }
 }
 
 #[gpui::test]
