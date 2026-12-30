@@ -174,6 +174,7 @@ impl DbUi {
                                             &self.theme,
                                             false,
                                         )
+                                        .debug_selector(|| "plan-show-plan".into())
                                         .on_click(
                                             cx.listener(|this, _, _window, cx| {
                                                 this.toggle_plan_rows(cx)

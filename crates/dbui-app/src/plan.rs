@@ -27,7 +27,11 @@ pub struct PlanStep {
     pub cost: Option<f64>,
     /// Estimated rows out of this step.
     pub rows: Option<f64>,
-    /// Measured milliseconds including children, from `EXPLAIN ANALYZE`.
+    /// Observed rows per invocation, comparable with the estimate above.
+    pub actual_rows: Option<f64>,
+    /// An explicit zero marks a node the executor skipped.
+    pub actual_loops: Option<f64>,
+    /// Measured milliseconds including children across all invocations.
     pub actual_ms: Option<f64>,
 }
 
@@ -39,8 +43,38 @@ impl PlanStep {
             details: Vec::new(),
             cost: None,
             rows: None,
+            actual_rows: None,
+            actual_loops: None,
             actual_ms: None,
         }
+    }
+
+    /// Compare like-for-like row counts. PostgreSQL and MySQL report rows
+    /// per loop, even when the time column below adds up every loop.
+    fn observe(&mut self, rows: Option<f64>, loops: Option<f64>, ms: Option<f64>) {
+        let valid = |v: &f64| v.is_finite() && *v >= 0.0;
+        self.actual_loops = loops.filter(valid);
+        if self.actual_loops == Some(0.0) {
+            return;
+        }
+        self.actual_rows = rows.filter(valid);
+        self.actual_ms = ms
+            .map(|time| time * self.actual_loops.unwrap_or(1.0))
+            .filter(valid);
+    }
+
+    /// A cue to inspect the plan, not a diagnosis. A parent LIMIT, for
+    /// example, can stop a child early. Avoid ratios with tiny counts and
+    /// division by zero when an executed step returned no rows.
+    pub fn has_row_gap(&self) -> bool {
+        let (Some(estimate), Some(actual)) = (self.rows, self.actual_rows) else {
+            return false;
+        };
+        let larger = estimate.max(actual);
+        estimate.is_finite()
+            && estimate >= 0.0
+            && larger >= 10.0
+            && larger >= 10.0 * estimate.min(actual)
     }
 }
 
@@ -228,8 +262,13 @@ fn read_figures(body: &str, step: &mut PlanStep) {
 
     for group in body[title.len()..].split('(').skip(1) {
         let group = group.split(')').next().unwrap_or_default();
-        let mut loops = 1.0;
+        let mut loops = None;
+        let mut rows = None;
         let mut time = None;
+        if group.starts_with("never executed") {
+            step.observe(None, Some(0.0), None);
+            continue;
+        }
         for pair in group.split_whitespace() {
             let Some((key, value)) = pair.split_once('=') else {
                 continue;
@@ -239,13 +278,14 @@ fn read_figures(body: &str, step: &mut PlanStep) {
             match key {
                 "cost" => step.cost = number,
                 "rows" if group.starts_with("cost") => step.rows = number,
+                "rows" => rows = number,
                 "time" => time = number,
-                "loops" => loops = number.unwrap_or(1.0),
+                "loops" => loops = number,
                 _ => {}
             }
         }
-        if let Some(time) = time {
-            step.actual_ms = Some(time * loops);
+        if group.starts_with("actual ") {
+            step.observe(rows, loops, time);
         }
     }
 }
@@ -304,8 +344,11 @@ fn postgres_node(node: &Json, depth: usize, steps: &mut Vec<PlanStep>) {
     }
     step.cost = number("Total Cost");
     step.rows = number("Plan Rows");
-    step.actual_ms =
-        number("Actual Total Time").map(|time| time * number("Actual Loops").unwrap_or(1.0));
+    step.observe(
+        number("Actual Rows"),
+        number("Actual Loops"),
+        number("Actual Total Time"),
+    );
     steps.push(step);
 
     for child in node
@@ -406,6 +449,13 @@ fn mysql_table(table: &Json, depth: usize, steps: &mut Vec<PlanStep>) {
         .get("rows_examined_per_scan")
         .or_else(|| table.get("rows"))
         .and_then(json_number);
+    // MariaDB ANALYZE FORMAT=JSON reports average rows read per scan.
+    // Its r_total_time_ms is already inclusive, not a per-loop time.
+    step.observe(
+        table.get("r_rows").and_then(json_number),
+        table.get("r_loops").and_then(json_number),
+        None,
+    );
     step.cost = table
         .pointer("/cost_info/prefix_cost")
         .and_then(json_number);
@@ -549,6 +599,58 @@ mod tests {
         assert_eq!(plan.steps[0].actual_ms, Some(0.5));
         assert!((plan.steps[1].actual_ms.unwrap() - 0.3).abs() < 1e-9);
         assert!(plan.steps[0].details.is_empty(), "totals are not a detail");
+    }
+
+    #[test]
+    fn observed_rows_ignore_loop_multiplier_and_handle_untimed_or_skipped_nodes() {
+        let plan = Plan::from_result(&text_rows(
+            "QUERY PLAN",
+            &[
+                "Nested Loop (cost=0.1..1 rows=1 width=4) (actual rows=500 loops=1)",
+                "  -> Scan (cost=0.1..1 rows=10 width=4) (actual time=1..2 rows=10 loops=500)",
+                "  -> Scan (cost=0.1..1 rows=100 width=4) (never executed)",
+                "  -> Scan (cost=0.1..1 rows=10 width=4) (actual rows=0 loops=3)",
+                "  -> Scan (cost=0.1..1 rows=1 width=4) (actual rows=0 loops=1)",
+                "  -> Scan (cost=0.1..1 rows=10 width=4)",
+            ],
+        ))
+        .unwrap();
+        let steps = &plan.steps;
+        assert_eq!(steps[0].actual_rows, Some(500.0));
+        assert_eq!(steps[0].actual_ms, None);
+        assert_eq!(steps[1].actual_rows, Some(10.0));
+        assert_eq!(steps[1].actual_ms, Some(1000.0));
+        assert_eq!(steps[2].actual_loops, Some(0.0));
+        assert_eq!(steps[2].actual_rows, None);
+        assert_eq!(steps[5].actual_rows, None);
+        assert_eq!(
+            steps.iter().map(PlanStep::has_row_gap).collect::<Vec<_>>(),
+            [true, false, false, true, false, false]
+        );
+    }
+
+    #[test]
+    fn measured_json_and_tree_plans_compare_cardinality_per_scan() {
+        let pg = r#"[{"Plan": {
+            "Node Type":"Nested Loop","Plan Rows":50,"Actual Rows":5,"Actual Loops":10,
+            "Plans":[{"Node Type":"Seq Scan","Plan Rows":1000,"Actual Rows":0,"Actual Loops":0}]
+        }}]"#;
+        let plan = Plan::from_result(&text_rows("QUERY PLAN", &[pg])).unwrap();
+        assert!(plan.steps[0].has_row_gap());
+        assert_eq!(plan.steps[1].actual_rows, None);
+        assert!(!plan.steps[1].has_row_gap());
+
+        let tree = "-> Table scan on t  (cost=1.0..3.4 rows=9.99) (actual time=0.1..0.2 rows=99.9 loops=4)";
+        let plan = Plan::from_result(&text_rows("EXPLAIN", &[tree])).unwrap();
+        assert!(plan.steps[0].has_row_gap());
+        assert_eq!(plan.steps[0].actual_ms, Some(0.8));
+
+        let maria = r#"{"query_block":{"select_id":1,"table":{
+            "table_name":"items","rows":"12","r_rows":120.0,"r_loops":3
+        }}}"#;
+        let plan = Plan::from_result(&text_rows("ANALYZE", &[maria])).unwrap();
+        assert!(plan.steps[1].has_row_gap());
+        assert_eq!(plan.steps[1].actual_rows, Some(120.0));
     }
 
     #[test]

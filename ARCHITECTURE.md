@@ -116,6 +116,8 @@ right tab. Explicit Stop also signals the driver to interrupt a server query.
   small race between the last check and `KILL QUERY`.
 - Explain requests an estimated plan. The action refuses explicit
   `EXPLAIN ANALYZE`. SQL submitted with **Run** can still execute it.
+  For plans with observations, compare estimated and actual rows per loop.
+  Zero loops means the node was skipped. Timing is optional.
 
 `RowDraft` supports editing one row or a selection. A field displays
 `MIXED` when the rows disagree. Leaving it untouched preserves each

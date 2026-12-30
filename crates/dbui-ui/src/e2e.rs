@@ -13024,6 +13024,76 @@ fn mysql_picker_retains_cached_names_and_search_across_failure_and_retry(cx: &mu
     });
 }
 
+#[gpui::test]
+fn measured_plan_flags_row_differences_even_with_timing_off(cx: &mut TestAppContext) {
+    if !live_tests_requested() {
+        return;
+    }
+    let _layout = layout_lock();
+    let config = live_config(Driver::Postgres, "plan with measured rows");
+    let id = config.id;
+    let (view, cx) = open_with(cx, Workspace::from_configs([config]));
+    view.update(cx, |ui, cx| ui.connect(id, cx));
+    settle(&view, cx, |ui| ui.workspace.active_driver().is_some());
+    view.update(cx, |ui, cx| {
+        ui.put_sql_in_editor(
+            "EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF) \
+             SELECT i FROM generate_series(1, 1000) AS g(i) WHERE i % 2 = 1",
+            cx,
+        );
+        ui.run_query(cx);
+    });
+    settle(&view, cx, |ui| ui.active_plan().is_some());
+    view.read_with(cx, |ui, _| {
+        let step = &ui.active_plan().unwrap().steps[0];
+        assert_eq!(step.actual_rows, Some(500.0));
+        assert_eq!(step.actual_ms, None);
+        assert!(step.has_row_gap(), "{step:?}");
+    });
+    draw_at_every_size(&view, cx);
+    assert!(cx.debug_bounds("plan-gap-0").is_some());
+    // GPUI 0.2 retains old debug bounds. Verify the active view and click
+    // the control that only the raw result renders to return to the tree.
+    click_workspace_control(cx, "plan-show-rows");
+    view.read_with(cx, |ui, _| {
+        assert!(ui.active_plan().is_none());
+        assert!(grid_column(ui, 0)[0].contains("actual rows=500"));
+    });
+    click_workspace_control(cx, "plan-show-plan");
+    view.read_with(cx, |ui, _| {
+        assert!(ui.active_plan().unwrap().steps[0].has_row_gap());
+    });
+}
+
+#[gpui::test]
+fn measured_plan_draws_mysql_tree_with_observed_rows(cx: &mut TestAppContext) {
+    if !live_tests_requested() {
+        return;
+    }
+    let _layout = layout_lock();
+    let config = live_config(Driver::MySql, "plan with loops");
+    let id = config.id;
+    let (view, cx) = open_with(cx, Workspace::from_configs([config]));
+    view.update(cx, |ui, cx| ui.connect(id, cx));
+    settle(&view, cx, |ui| ui.workspace.active_driver().is_some());
+    view.update(cx, |ui, cx| {
+        ui.put_sql_in_editor(
+            "EXPLAIN ANALYZE SELECT * FROM (SELECT 1 n UNION ALL SELECT 2) AS t WHERE n > 0",
+            cx,
+        );
+        ui.run_query(cx);
+    });
+    settle(&view, cx, |ui| ui.active_plan().is_some());
+    view.read_with(cx, |ui, _| {
+        let step = &ui.active_plan().unwrap().steps[0];
+        assert_eq!(step.actual_rows, Some(2.0));
+        assert!(step.actual_ms.is_some());
+        assert!(!step.has_row_gap(), "{step:?}");
+    });
+    draw_at_every_size(&view, cx);
+    assert!(cx.debug_bounds("plan-gap-0").is_none());
+}
+
 fn live_database_picker(cx: &mut TestAppContext, engine: Driver) {
     if !live_tests_requested() {
         return;

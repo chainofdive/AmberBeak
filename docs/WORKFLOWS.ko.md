@@ -91,3 +91,19 @@ AMBERBEAK_CONFIG_DIR="$PWD/build/previews/workflows/lagoon" \
 ```
 
 허용한 열은 반복 호출로 전체 행을 읽을 수 있습니다. 신뢰할 수 있는 호스트와 최소 권한의 조회 전용 계정을 사용하세요. 요청 범위와 제한은 [CLI 안내](CLI.md#optional-local-mcp-server)를 참고하세요.
+
+## 7. 실행 계획에서 행 수 차이 찾기
+
+**Query → Explain Query**(⌘⌥E)는 추정 계획을 요청합니다. 실제로 실행한 결과가 필요하면 직접 확인한 SQL을 **Run**으로 실행하세요. `EXPLAIN ANALYZE`는 대상 쿼리를 실행하므로 데이터가 변경되거나 서버에 부하를 줄 수 있습니다. 아래 예제는 별도 PostgreSQL 연결에서 가상의 정수 1,000개만 사용합니다. 라군 샘플 SQLite에서는 실행할 수 없습니다.
+
+```sql
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF)
+SELECT i FROM generate_series(1, 1000) AS g(i)
+WHERE i % 2 = 1;
+```
+
+PostgreSQL 16.13에서 이 쿼리의 Function Scan은 5행을 예상하고 실제로 500행을 반환했습니다. **EST. ROWS** 열에는 5, 단계 이름 아래에는 실제 500행과 100배 차이가 표시됩니다. 서버 버전과 계획에 따라 추정치는 달라질 수 있습니다. **Show rows**에서 원본 계획을 확인합니다.
+
+- PostgreSQL 텍스트·JSON, MySQL의 TREE, MariaDB의 `ANALYZE FORMAT=JSON`에 실제 행 수가 있을 때 표시합니다. [PostgreSQL](https://www.postgresql.org/docs/current/using-explain.html)과 [MariaDB](https://mariadb.com/docs/server/reference/sql-statements/administrative-sql-statements/analyze-and-explain-statements/analyze-format-json)의 반복 실행 통계는 1회 평균 행 수 기준으로 비교합니다.
+- 비교한 두 수 중 큰 값이 10 이상이면서 작은 값의 10배 이상이면 강조합니다. 예를 들어 100행 예상에 0행 반환은 강조하고, 실제로 실행하지 않은 단계는 비교에서 제외합니다.
+- 이 차이만으로 성능 문제를 단정할 수 없습니다. 상위 단계의 `LIMIT`가 충분한 행을 받아 하위 단계가 일찍 끝난 경우도 확인하세요.

@@ -10,7 +10,7 @@ use super::caption;
 use crate::root::DbUi;
 use crate::tabs::WorkspaceTab;
 use crate::theme::metrics;
-use dbui_app::Plan;
+use dbui_app::{Plan, PlanStep};
 use gpui::{div, prelude::*, px, AnyElement, Context, SharedString};
 
 /// A figure short enough for a narrow column: 12, 3.4k, 1.2M.
@@ -26,6 +26,36 @@ fn compact(value: f64) -> String {
     } else {
         format!("{value:.2}")
     }
+}
+
+fn row_counts(step: &PlanStep) -> Option<String> {
+    if step.actual_loops == Some(0.0) {
+        return Some("Skipped".into());
+    }
+    let actual = step.actual_rows?;
+    let count = |n: f64| {
+        if n > 0.0 && n < 0.01 {
+            format!("{n:.1e}")
+        } else {
+            compact(n)
+        }
+    };
+    let noun = if actual == 1.0 { "row" } else { "rows" };
+    let mut label = format!("Actual {} {noun}", count(actual));
+    if let Some(loops) = step.actual_loops.filter(|n| *n > 1.0) {
+        label.push_str(&format!(" per loop · {} loops", compact(loops)));
+    }
+    if let Some(estimate) = step.rows.filter(|_| step.has_row_gap()) {
+        label.push_str(&format!(" · estimated {}", count(estimate)));
+        let smaller = actual.min(estimate);
+        if smaller > 0.0 {
+            let factor = actual.max(estimate) / smaller;
+            if factor.is_finite() {
+                label.push_str(&format!(" · {}×", compact(factor)));
+            }
+        }
+    }
+    Some(label)
 }
 
 fn milliseconds(value: f64) -> String {
@@ -96,6 +126,12 @@ impl DbUi {
             .filter(|(_, share)| **share > 0.0)
             .map(|(index, _)| index);
         let measured = plan.steps.iter().any(|step| step.actual_ms.is_some());
+        let observed = measured
+            || plan
+                .steps
+                .iter()
+                .any(|step| step.actual_rows.is_some() || step.actual_loops.is_some());
+        let gaps = plan.steps.iter().filter(|step| step.has_row_gap()).count();
         let has_cost = plan.steps.iter().any(|step| step.cost.is_some());
         let has_rows = plan.steps.iter().any(|step| step.rows.is_some());
 
@@ -132,7 +168,7 @@ impl DbUi {
             .text_size(metrics::scaled(10.))
             .text_color(theme.text_faint)
             .child(div().flex_1().child("STEP"))
-            .when(has_rows, |row| row.child(column("ROWS".into(), 56.)))
+            .when(has_rows, |row| row.child(column("EST. ROWS".into(), 60.)))
             .when(has_cost, |row| row.child(column("COST".into(), 64.)))
             .when(measured, |row| row.child(column("TIME".into(), 72.)))
             .child(
@@ -202,6 +238,27 @@ impl DbUi {
                                             })
                                             .child(SharedString::from(step.title.clone())),
                                     )
+                                    // Under the operation, so a narrow split pane
+                                    // does not gain another fixed-width column.
+                                    .when_some(row_counts(step), |element, text| {
+                                        let gap = step.has_row_gap();
+                                        element.child(
+                                            div()
+                                                .text_size(metrics::scaled(11.))
+                                                .text_color(if gap {
+                                                    theme.warning
+                                                } else {
+                                                    theme.text_muted
+                                                })
+                                                .when(gap, |line| {
+                                                    line.font_weight(gpui::FontWeight::MEDIUM)
+                                                        .debug_selector(move || {
+                                                            format!("plan-gap-{index}")
+                                                        })
+                                                })
+                                                .child(SharedString::from(text)),
+                                        )
+                                    })
                                     .children(step.details.iter().map(|detail| {
                                         div()
                                             .text_size(metrics::scaled(11.))
@@ -212,7 +269,7 @@ impl DbUi {
                     )
                     .when(has_rows, |row| {
                         row.child(
-                            column(step.rows.map(compact).unwrap_or_default(), 56.)
+                            column(step.rows.map(compact).unwrap_or_default(), 60.)
                                 .text_color(theme.value_number),
                         )
                     })
@@ -282,20 +339,30 @@ impl DbUi {
                     .border_b_1()
                     .border_color(theme.border)
                     .child(div().text_color(theme.text).child("Query plan"))
+                    .flex_wrap()
                     .child(caption(headline, theme))
+                    .when(gaps > 0, |bar| {
+                        let noun = if gaps == 1 { "step" } else { "steps" };
+                        bar.child(
+                            caption(format!("{gaps} {noun} with large row differences"), theme)
+                                .text_color(theme.warning),
+                        )
+                    })
                     .child(div().flex_1())
                     .child(caption(
-                        if measured {
-                            "Measured: the statement was run"
+                        if observed {
+                            "Measured plan"
                         } else {
-                            "Estimated: the statement was not run"
+                            "Estimates only"
                         },
                         theme,
                     ))
                     .child(
-                        super::button("plan-show-rows", "Show rows", theme, false).on_click(
-                            cx.listener(|this, _, _window, cx| this.toggle_plan_rows(cx)),
-                        ),
+                        super::button("plan-show-rows", "Show rows", theme, false)
+                            .debug_selector(|| "plan-show-rows".into())
+                            .on_click(
+                                cx.listener(|this, _, _window, cx| this.toggle_plan_rows(cx)),
+                            ),
                     ),
             )
             .child(header)
