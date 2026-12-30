@@ -261,6 +261,26 @@ impl DbUi {
                     )
                 },
             )
+            .when(self.can_save_snapshot(), |bar| {
+                bar.child(
+                    toolbar_button(
+                        "snapshot-result",
+                        div().child("◫"),
+                        "Snapshot",
+                        "Save these fetched rows locally for the next session",
+                        theme,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.snapshot_prompt = this
+                            .tabs
+                            .active()
+                            .and_then(|t| t.result())
+                            .map(|v| v.arrival);
+                        cx.notify();
+                    })),
+                )
+            })
             // Let the duplicate summary give up space to the controls. The
             // status bar below the grid still shows the full row range.
             .child(

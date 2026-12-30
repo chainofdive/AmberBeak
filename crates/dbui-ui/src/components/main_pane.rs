@@ -146,6 +146,7 @@ impl DbUi {
                 .child(self.render_editor(cx))
                 .child(self.render_error_panel(cx))
                 .child(self.render_statement_strip(cx))
+                .child(self.render_snapshot_notice(cx))
                 // An `EXPLAIN` is drawn as the plan it is; its rows are one
                 // click away, and the plan one click back.
                 .child(if self.active_plan().is_some() {

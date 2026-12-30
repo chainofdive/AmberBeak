@@ -33,6 +33,7 @@ pub(crate) mod schema_sheet;
 pub(crate) mod scrollbar;
 pub(crate) mod settings;
 mod sidebar;
+mod snapshots;
 pub(crate) mod split;
 mod status_bar;
 mod tabs;

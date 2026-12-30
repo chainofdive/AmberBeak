@@ -899,6 +899,8 @@ pub enum WorkspaceTab {
         /// A result kept to compare against: ⌘E and the history never
         /// reuse this tab, so the next query does not overwrite it.
         pinned: bool,
+        /// Only present for an explicit local snapshot of this result.
+        snapshot: Option<dbui_app::snapshot::Snapshot>,
     },
 }
 
@@ -986,6 +988,7 @@ impl WorkspaceTab {
             error: None,
             sort: None,
             pinned: false,
+            snapshot: None,
         }
     }
 
@@ -1203,10 +1206,8 @@ impl WorkspaceTab {
 
     /// The part of this tab worth writing to disk.
     ///
-    /// Rows are left out on purpose: they are what the server held at the time,
-    /// and restoring them would show stale data under a live heading. What is
-    /// kept is the question — which table, which filter, which columns were
-    /// hidden, what SQL was typed — and asking it again is a page load.
+    /// Rows never enter session.json. Only an explicit snapshot reference
+    /// can restore a query result, with its timestamp shown above the grid.
     pub fn to_saved(&self) -> SavedTab {
         match self {
             Self::Table {
@@ -1230,8 +1231,11 @@ impl WorkspaceTab {
                     sort: sort.clone(),
                 }
             }
-            Self::Sql { editor, .. } => SavedTab::Sql {
+            Self::Sql {
+                editor, snapshot, ..
+            } => SavedTab::Sql {
                 text: editor.text().to_string(),
+                snapshot: snapshot.clone(),
             },
         }
     }
@@ -1266,7 +1270,7 @@ impl WorkspaceTab {
                 }
                 tab
             }
-            SavedTab::Sql { text } => {
+            SavedTab::Sql { text, .. } => {
                 let mut tab = Self::sql(id);
                 if let Self::Sql { editor, .. } = &mut tab {
                     *editor = TextInput::with_text(text.clone(), true);
@@ -1486,9 +1490,11 @@ impl Tabs {
             if let WorkspaceTab::Sql {
                 results,
                 active_result,
+                snapshot,
                 ..
             } = tab
             {
+                *snapshot = None;
                 results.clear();
                 *active_result = 0;
             }
@@ -1768,6 +1774,7 @@ mod tests {
             &[
                 SavedTab::Sql {
                     text: String::new(),
+                    snapshot: None,
                 },
                 SavedTab::Table {
                     schema: "public".into(),
@@ -1822,6 +1829,7 @@ mod tests {
         let tabs = Tabs::from_saved(
             &[SavedTab::Sql {
                 text: "delete from users".into(),
+                snapshot: None,
             }],
             0,
             Page::DEFAULT_LIMIT,

@@ -132,6 +132,13 @@ at startup. A saved preview profile keeps its original keychain service
 when there is no AmberBeak profile. The two namespaces are never merged.
 See [settings and upgrades](README.md#settings-and-upgrades).
 
+Rows stay in memory unless the user confirms a local snapshot of an SQL
+result. The session references a private file under `query-snapshots/`.
+Only a matching non-production destination can restore it. The grid marks
+restored rows as a snapshot and neither replays SQL nor serializes the
+executed statement in that file. Live result comparison never writes its
+baseline to disk.
+
 Production profiles skip automatic query history and editor restoration.
 They prompt before committing grid edits, running recognized writes or
 applying schema changes. Explicit saved queries and files can contain

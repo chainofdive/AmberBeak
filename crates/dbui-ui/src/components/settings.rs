@@ -301,6 +301,9 @@ impl DbUi {
         #[cfg(amberbeak_sparkle)]
         crate::updater::set_automatic_checks(sheet.automatic_checks);
         self.workspace_prefs = prefs.workspace;
+        if !self.workspace_prefs.restore_session {
+            self.remove_all_snapshots();
+        }
         self.apply_theme_id(&prefs.theme);
         self.apply_zoom_pct(prefs.zoom_pct);
         self.apply_translucent(prefs.translucent, prefs.glass_opacity_pct, prefs.glass_blur);

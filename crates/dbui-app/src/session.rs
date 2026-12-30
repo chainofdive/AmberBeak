@@ -21,10 +21,8 @@ pub fn session_path() -> Result<PathBuf, StoreError> {
 
 /// One table or SQL tab as it survives a restart.
 ///
-/// Rows are deliberately absent: they are a cache of what the server held at
-/// the time, and restoring them would show yesterday's data under today's
-/// heading. What is kept is the question, not the answer — which table, which
-/// filter, which columns were hidden, what SQL was typed.
+/// Session metadata never embeds rows. An explicitly saved SQL result can
+/// reference a private snapshot, displayed with its original capture time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum SavedTab {
@@ -48,6 +46,8 @@ pub enum SavedTab {
     Sql {
         #[serde(default)]
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        snapshot: Option<crate::snapshot::Snapshot>,
     },
 }
 
@@ -207,6 +207,7 @@ mod tests {
                 },
                 SavedTab::Sql {
                     text: "select 1".into(),
+                    snapshot: None,
                 },
             ],
         );

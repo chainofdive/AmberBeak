@@ -19,7 +19,7 @@ use dbui_app::domain::{
     Value,
 };
 use dbui_app::{
-    session, store, ConnectionStatus, DbRuntime, RowUpdate, SavedConnectionTab, Session, Workspace,
+    store, ConnectionStatus, DbRuntime, RowUpdate, SavedConnectionTab, Session, Workspace,
 };
 use gpui::{
     div, point, prelude::*, px, AnyElement, Context, FocusHandle, KeyDownEvent, MouseButton,
@@ -136,6 +136,7 @@ pub struct ResultView {
     pub widths: Vec<f32>,
     pub source: ResultSource,
     pub summary: String,
+    pub restored_at: Option<i64>,
     /// Column metadata, when the rows came from a table rather than a query.
     pub structure: Vec<Column>,
     /// Where each row sat when the server handed it over.
@@ -173,6 +174,7 @@ impl ResultView {
             widths,
             source,
             summary,
+            restored_at: None,
             structure,
             origin: Vec::new(),
             order: (0..column_count).collect(),
@@ -397,6 +399,9 @@ pub struct DbUi {
     /// what lets the rest of this file go on saying `self.tabs`.
     pub(crate) tabs: Tabs,
     pub(crate) split: Option<crate::components::split::Split>,
+    pub(crate) snapshot_prompt: Option<u64>,
+    pub(crate) saving_snapshot: Option<u64>,
+    pub(crate) snapshot_files: std::cell::RefCell<HashSet<dbui_app::snapshot::Snapshot>>,
     /// Tab sets belonging to connection tabs that are not in front.
     pub(crate) stashed_tabs: HashMap<ConnectionId, Tabs>,
     pub(crate) detail_open: bool,
@@ -769,6 +774,9 @@ impl DbUi {
             focus: Focus::Sidebar,
             tabs: Tabs::default(),
             split: None,
+            snapshot_prompt: None,
+            saving_snapshot: None,
+            snapshot_files: Default::default(),
             stashed_tabs: HashMap::new(),
             detail_open: false,
             detail_input: None,
@@ -1623,6 +1631,9 @@ impl DbUi {
             self.detail_value_menu = None;
         } else if let Some(tabs) = self.stashed_tabs.get_mut(&id) {
             tabs.clear_results();
+        }
+        if !self.snapshot_files.borrow().is_empty() {
+            self.persist_session();
         }
         self.status = Status::info("Disconnected");
         cx.notify();
@@ -3285,6 +3296,9 @@ impl DbUi {
                         _ => {}
                     },
                 );
+                if !this.snapshot_files.borrow().is_empty() {
+                    this.persist_session();
+                }
                 if catalog_is_stale && this.workspace.active_id() == Some(connection) {
                     this.refresh_catalog_quietly(cx);
                 }
@@ -3408,9 +3422,11 @@ impl DbUi {
             selected_row,
             selection,
             draft,
+            snapshot,
             ..
         }) = self.tabs.get_mut(tab_id)
         {
+            *snapshot = None;
             *results = statements;
             *active_result = front;
             *selected_row = None;
@@ -6181,6 +6197,19 @@ impl DbUi {
         }
         let existing = self.workspace.get(id).is_some();
         if existing {
+            if let Some(tabs) = self.connection_tabs_mut(id) {
+                for tab in &mut tabs.items {
+                    if let WorkspaceTab::Sql {
+                        snapshot, result, ..
+                    } = tab
+                    {
+                        *snapshot = None;
+                        if result.as_ref().is_some_and(|r| r.restored_at.is_some()) {
+                            *result = None;
+                        }
+                    }
+                }
+            }
             if let Some(entry) = self.workspace.get_mut(id) {
                 entry.config = config;
                 entry.disconnect();
@@ -6193,6 +6222,7 @@ impl DbUi {
 
         self.modal = None;
         if self.persist_connections() {
+            self.persist_session();
             self.connect(id, cx);
         }
         cx.notify();
@@ -6348,8 +6378,7 @@ impl DbUi {
         #[cfg(test)]
         self.session_writes.set(self.session_writes.get() + 1);
 
-        let session = self.session_snapshot();
-        let _ = session::session_path().and_then(|path| session::save(&path, &session));
+        let _ = self.write_session_with_snapshots();
     }
 
     /// Apply a session read from disk: rebuild the tab bar, restore each
@@ -6398,11 +6427,20 @@ impl DbUi {
 
         let active = self.workspace.active_id();
         for (id, saved) in resolved {
-            let tabs = Tabs::from_saved(
+            let Some(entry) = self.workspace.get(id) else {
+                continue;
+            };
+            if entry.config.environment.confirms_writes() {
+                continue;
+            }
+            let mut tabs = Tabs::from_saved(
                 &saved.tabs,
                 saved.active_tab,
                 self.workspace_prefs.table_page_size,
             );
+            if self.workspace_prefs.restore_session {
+                self.restore_snapshots(&entry.config, &mut tabs, &saved.tabs);
+            }
             if Some(id) == active {
                 self.tabs = tabs;
             } else {

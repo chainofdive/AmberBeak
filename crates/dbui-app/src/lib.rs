@@ -15,6 +15,7 @@ pub mod profiles;
 pub mod runtime;
 pub mod saved;
 pub mod session;
+pub mod snapshot;
 pub mod store;
 pub mod tableplus;
 pub mod workspace;

@@ -13366,3 +13366,81 @@ fn join_completion_reads_the_live_foreign_key_and_the_suggestion_runs(cx: &mut T
         assert!(sql_editor_text(ui).ends_with(r#"ON m."team_slug" = t."slug""#))
     });
 }
+
+#[gpui::test]
+fn snapshot_round_trip_does_not_execute_the_editor_and_requires_consent(cx: &mut TestAppContext) {
+    let _layout = layout_lock();
+    let (view, cx, db) = open_connected(cx, "snapshot-restore");
+    cx.simulate_resize(gpui::size(gpui::px(1250.), gpui::px(800.)));
+    view.update(cx, |ui, cx| {
+        ui.open_sql_tab(cx);
+        set_sql_editor_text(ui, "SELECT name FROM members WHERE id=1");
+        ui.run_query(cx);
+    });
+    settle_rows(&view, cx);
+    let config = view.update(cx, |ui, _| {
+        assert!(ui.snapshot_files.borrow().is_empty());
+        assert!(ui.can_save_snapshot());
+        ui.workspace.active().unwrap().config.clone()
+    });
+    click_workspace_control(cx, "snapshot-result");
+    view.read_with(cx, |ui, _| assert!(ui.snapshot_files.borrow().is_empty()));
+    click_workspace_control(cx, "snapshot-save");
+    settle(&view, cx, |ui| ui.saving_snapshot.is_none());
+    let (file, session) = view.update(cx, |ui, _| {
+        let snapshot = ui
+            .snapshot_files
+            .borrow()
+            .iter()
+            .next()
+            .expect("file was registered")
+            .clone();
+        set_sql_editor_text(ui, "DELETE FROM members");
+        let session = ui.session_snapshot();
+        let json = serde_json::to_string(&session).unwrap();
+        assert!(!json.contains("Ada"));
+        (
+            snapshot,
+            serde_json::from_str::<dbui_app::Session>(&json).unwrap(),
+        )
+    });
+    assert_eq!(
+        read_back(
+            &db.path,
+            "UPDATE members SET name='Eve' WHERE id=1 RETURNING name"
+        )[0],
+        ["Eve"]
+    );
+    let mut prod = config.clone();
+    prod.environment = dbui_app::domain::Environment::Production;
+    let (production, cx) = open_with(cx, Workspace::from_configs(vec![prod]));
+    production.update(cx, |ui, _| {
+        ui.restore_session(&session);
+        assert!(ui.tabs.active().is_none());
+        assert!(!ui.can_save_snapshot());
+    });
+    let (reopened, cx) = open_with(cx, Workspace::from_configs(vec![config.clone()]));
+    cx.simulate_resize(gpui::size(gpui::px(1250.), gpui::px(800.)));
+    reopened.update(cx, |ui, cx| {
+        ui.restore_session(&session);
+        assert_eq!(grid_column(ui, 0), ["Ada"]);
+        assert!(ui
+            .tabs
+            .active()
+            .unwrap()
+            .result()
+            .unwrap()
+            .restored_at
+            .is_some());
+        assert_eq!(sql_editor_text(ui), "DELETE FROM members");
+        assert_eq!(ui.loads_in_flight, 0);
+        cx.notify();
+    });
+    assert_eq!(
+        read_back(&db.path, "SELECT name FROM members WHERE id=1")[0],
+        ["Eve"]
+    );
+    click_workspace_control(cx, "snapshot-remove");
+    assert!(file.read(&config).is_none());
+    reopened.read_with(cx, |ui, _| assert!(ui.snapshot_files.borrow().is_empty()));
+}
