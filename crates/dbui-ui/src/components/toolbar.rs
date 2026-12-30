@@ -231,6 +231,36 @@ impl DbUi {
                         .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx))),
                 )
             })
+            .when(
+                data_active
+                    && (tab.comparison().active()
+                        || tab
+                            .result()
+                            .is_some_and(|view| !view.set.columns.is_empty())),
+                |bar| {
+                    let active = tab.comparison().active();
+                    bar.child(
+                        toolbar_button(
+                            "compare-result",
+                            div().child("⇄"),
+                            "Compare",
+                            if active {
+                                "End comparison and discard the reference"
+                            } else {
+                                "Compare fetched rows by a unique key"
+                            },
+                            theme,
+                            active,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(tab) = this.tabs.active_mut() {
+                                tab.toggle_comparison();
+                            }
+                            cx.notify();
+                        })),
+                    )
+                },
+            )
             // Let the duplicate summary give up space to the controls. The
             // status bar below the grid still shows the full row range.
             .child(

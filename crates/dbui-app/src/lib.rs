@@ -7,6 +7,7 @@
 
 pub mod assistant;
 pub mod commands;
+pub mod comparison;
 pub mod dump;
 pub mod history;
 pub mod plan;

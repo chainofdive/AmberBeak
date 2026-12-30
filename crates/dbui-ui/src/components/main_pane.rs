@@ -35,6 +35,7 @@ impl DbUi {
             .child(self.render_toolbar(cx))
             .child(self.render_filter_strip(cx))
             .child(self.render_columns_panel(cx))
+            .child(self.render_comparison(cx))
             .child(self.render_tab_content(window, cx))
             // Last, so it draws over the toolbar's top edge rather than under.
             .children(busy.then(|| motion::busy_bar(self.theme.accent)))

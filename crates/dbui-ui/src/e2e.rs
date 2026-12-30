@@ -13121,3 +13121,101 @@ fn connection_rail_switches_mysql_default_database(cx: &mut TestAppContext) {
 fn connection_rail_switches_postgres_database_not_schema(cx: &mut TestAppContext) {
     live_database_picker(cx, Driver::Postgres);
 }
+
+#[gpui::test]
+fn comparison_tracks_external_writes_in_each_tab_and_pauses_on_page_changes(
+    cx: &mut TestAppContext,
+) {
+    use dbui_app::comparison::{Change, Mark};
+    let _layout = layout_lock();
+    let (view, cx, db) = open_connected(cx, "compare-external");
+    cx.simulate_resize(gpui::size(gpui::px(1250.), gpui::px(780.)));
+    view.update(cx, |ui, cx| {
+        ui.open_table_tab(TableRef::new("main", "members"), cx)
+    });
+    settle_rows(&view, cx);
+    click_workspace_control(cx, "compare-result");
+    click_workspace_control(cx, "compare-set");
+    assert_eq!(
+        read_back(
+            &db.path,
+            "UPDATE members SET name='Alicia' WHERE id = 1 RETURNING name"
+        )[0],
+        ["Alicia"]
+    );
+    click_workspace_control(cx, "refresh-result");
+    settle_loaded(&view, cx);
+    click_workspace_control(cx, "compare-details");
+    view.update(cx, |ui, cx| {
+        let state = ui.tabs.active().unwrap().comparison();
+        assert!(state.details);
+        assert_eq!(
+            state.difference.as_ref().unwrap().changes,
+            [Change::Cell {
+                before: 0,
+                after: 0,
+                column: 1
+            }]
+        );
+        assert_eq!(state.baseline().unwrap().set.rows[0].0[1].to_text(), "Ada");
+        ui.toggle_sort("name", cx);
+    });
+    settle_loaded(&view, cx);
+    view.update(cx, |ui, cx| {
+        let state = ui.tabs.active().unwrap().comparison();
+        assert!(state.message.unwrap().contains("sort"));
+        assert!(state.difference.is_none());
+        ui.open_sql_tab(cx);
+        set_sql_editor_text(ui, "SELECT id, name FROM members ORDER BY id");
+        ui.run_query(cx);
+    });
+    settle_rows(&view, cx);
+    click_workspace_control(cx, "compare-result");
+    click_workspace_control(cx, "compare-set");
+    assert_eq!(
+        read_back(
+            &db.path,
+            "UPDATE members SET name='Amy' WHERE id = 1 RETURNING name"
+        )[0],
+        ["Amy"]
+    );
+    cx.simulate_keystrokes("secondary-r");
+    settle_loaded(&view, cx);
+    view.update(cx, |ui, cx| {
+        ui.toggle_sort("id", cx);
+        ui.toggle_sort("id", cx);
+        let tab = ui.tabs.active().unwrap();
+        let state = tab.comparison();
+        let rows = &tab.result().unwrap().set.rows;
+        let last = rows.len() - 1;
+        assert_eq!(rows[last].0[1].to_text(), "Amy");
+        assert_eq!(state.mark(last, 1, &rows[last].0[1]), Some(Mark::Modified));
+        assert_eq!(state.mark(0, 1, &rows[0].0[1]), None);
+        ui.tabs.clear_results();
+        assert!(ui.tabs.items.iter().all(|tab| !tab.comparison().active()));
+    });
+}
+
+#[gpui::test]
+fn comparison_does_not_mix_statements_or_modify_results(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    view.update(cx, |ui, cx| {
+        open_sql_editor(ui, cx);
+        put_batch(ui, &[("a", Some(3)), ("b", Some(1))], cx);
+        let tab = ui.tabs.active_mut().unwrap();
+        tab.toggle_comparison();
+        tab.capture_comparison();
+        ui.select_statement_result(1, cx);
+        let state = ui.tabs.active().unwrap().comparison();
+        assert!(state.message.unwrap().contains("original result"));
+        put_batch(ui, &[("a", Some(2))], cx);
+        let state = ui.tabs.active().unwrap().comparison();
+        assert_eq!(state.difference.as_ref().unwrap().missing, 1);
+        assert_eq!(grid_column(ui, 0), vec!["0", "1"]);
+        put_batch(ui, &[("a", Some(4))], cx);
+        let state = ui.tabs.active().unwrap().comparison();
+        assert_eq!(state.difference.as_ref().unwrap().added, 1);
+        ui.tabs.active_mut().unwrap().toggle_comparison();
+        assert!(!ui.tabs.active().unwrap().comparison().active());
+    });
+}

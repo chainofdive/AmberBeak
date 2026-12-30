@@ -2250,6 +2250,9 @@ impl DbUi {
                                     contents.columns,
                                 ));
                             }
+                            if let Some(tab) = this.tabs.get_mut(tab_id) {
+                                tab.recompare();
+                            }
                             this.apply_column_widths(tab_id);
                             if is_active {
                                 // The draft this load just cleared may have
@@ -2434,6 +2437,9 @@ impl DbUi {
         *selected_row = None;
         selection.clear();
         *draft = None;
+        if let Some(tab) = self.tabs.active_mut() {
+            tab.recompare();
+        }
         self.selected_cell = None;
         self.copied_cell = None;
         self.copied_field = None;
@@ -2477,6 +2483,9 @@ impl DbUi {
             selection.clear();
             *draft = None;
             self.selected_cell = None;
+            if let Some(tab) = self.tabs.active_mut() {
+                tab.recompare();
+            }
             self.status = Status::info("Sort cleared");
             cx.notify();
             return;
@@ -3429,6 +3438,9 @@ impl DbUi {
         };
         if index >= results.len() {
             *result = None;
+            if let Some(tab) = self.tabs.get_mut(tab_id) {
+                tab.recompare();
+            }
             return;
         }
         *active_result = index;
@@ -3448,6 +3460,9 @@ impl DbUi {
         // statement's own back, so the two agree.
         if let Some(view) = result.as_mut() {
             view.restore_server_order();
+        }
+        if let Some(tab) = self.tabs.get_mut(tab_id) {
+            tab.recompare();
         }
     }
 

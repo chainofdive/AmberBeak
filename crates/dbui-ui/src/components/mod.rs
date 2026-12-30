@@ -9,6 +9,7 @@ pub(crate) mod activity;
 pub(crate) mod assistant;
 mod change_bubble;
 pub(crate) mod close_guard;
+mod comparison;
 pub(crate) mod connection_form;
 mod connections;
 pub(crate) mod context_menu;

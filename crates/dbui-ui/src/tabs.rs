@@ -823,6 +823,7 @@ pub enum WorkspaceTab {
         id: TabId,
         /// Incremented on every load request; stale responses must not apply.
         load_seq: u64,
+        comparison: crate::comparison::Comparison,
         table: TableRef,
         page: Page,
         /// Applied WHERE body (empty = no filter).
@@ -869,6 +870,7 @@ pub enum WorkspaceTab {
     Sql {
         id: TabId,
         load_seq: u64,
+        comparison: crate::comparison::Comparison,
         editor: TextInput,
         /// Every statement of the last run, in order, with what it produced.
         /// Run-all used to keep only the last row-producing result and throw
@@ -937,6 +939,7 @@ impl WorkspaceTab {
         Self::Table {
             id,
             load_seq: 0,
+            comparison: Default::default(),
             table,
             page: Page {
                 limit: page_size,
@@ -972,6 +975,7 @@ impl WorkspaceTab {
         Self::Sql {
             id,
             load_seq: 0,
+            comparison: Default::default(),
             editor: TextInput::new(true),
             results: Vec::new(),
             active_result: 0,
@@ -1477,6 +1481,16 @@ impl Tabs {
     /// open is still what the user wants open when the connection comes back.
     pub fn clear_results(&mut self) {
         for tab in &mut self.items {
+            *tab.comparison_mut() = Default::default();
+            if let WorkspaceTab::Sql {
+                results,
+                active_result,
+                ..
+            } = tab
+            {
+                results.clear();
+                *active_result = 0;
+            }
             match tab {
                 WorkspaceTab::Table {
                     result,

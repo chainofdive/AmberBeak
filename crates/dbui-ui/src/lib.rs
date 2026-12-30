@@ -18,6 +18,7 @@ macro_rules! shortcut {
 
 mod about;
 mod clock;
+mod comparison;
 mod components;
 mod er_layout;
 mod highlight;

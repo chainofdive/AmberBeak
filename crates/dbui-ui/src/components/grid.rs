@@ -277,6 +277,13 @@ impl DbUi {
                                     .overflow_hidden()
                                     .border_r_1()
                                     .border_color(theme.divider)
+                                    .when_some(value.and_then(|v| tab.comparison().mark(index, column, v)), |cell, mark| {
+                                        let tint = match mark {
+                                            dbui_app::comparison::Mark::Added => theme.success,
+                                            dbui_app::comparison::Mark::Modified => theme.warning,
+                                        };
+                                        cell.bg(gpui::Rgba {a: 0.22, ..tint}).border_color(tint)
+                                    })
                                     .when(is_selected || row_selected, |cell| {
                                         cell.bg(theme.selection).border_color(theme.accent)
                                     })
