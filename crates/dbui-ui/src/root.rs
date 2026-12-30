@@ -2306,18 +2306,37 @@ impl DbUi {
         load_seq: u64,
         apply: impl FnOnce(&mut Self, bool, bool),
     ) {
-        // Nothing is written anywhere but the front tab list, so a load whose
-        // connection has been swapped out from under it is dropped. Tab ids
-        // count from zero within each connection, and `load_is_current` asked
-        // against the list in front would vouch for a stranger's tab of the
-        // same number and the same load count -- which is another table's rows
-        // written over it, and the half-typed draft on it thrown away. Nothing
-        // was staged on a load, so there is nothing to reconcile by dropping
-        // one; the tab keeps what it was already showing.
+        // Tab numbers are connection-local. A result in the visible peer pane
+        // can arrive after the user moved focus across a connection boundary.
+        // Route only that live address, with its own sequence check. The
+        // synchronous callback must not change focus or persist the layout.
         let in_front = self.workspace.active_id() == Some(connection);
-        let is_current = in_front && self.tabs.load_is_current(tab_id, load_seq);
-        let is_active = in_front && self.tabs.active_id() == Some(tab_id);
-        apply(self, is_current, is_active);
+        let peer = !in_front
+            && self
+                .split
+                .as_ref()
+                .is_some_and(|s| s.other == (connection, tab_id))
+            && self
+                .workspace
+                .get(connection)
+                .is_some_and(|entry| entry.status.is_connected())
+            && self
+                .stashed_tabs
+                .get(&connection)
+                .is_some_and(|tabs| tabs.load_is_current(tab_id, load_seq));
+        if peer {
+            let mut tabs = self.stashed_tabs.remove(&connection).unwrap();
+            let draft = self.refused_draft.take();
+            std::mem::swap(&mut self.tabs, &mut tabs);
+            apply(self, true, false);
+            std::mem::swap(&mut self.tabs, &mut tabs);
+            self.stashed_tabs.insert(connection, tabs);
+            self.refused_draft = draft;
+        } else {
+            let is_current = in_front && self.tabs.load_is_current(tab_id, load_seq);
+            let is_active = in_front && self.tabs.active_id() == Some(tab_id);
+            apply(self, is_current, is_active);
+        }
         self.release_load();
     }
 
@@ -3266,7 +3285,7 @@ impl DbUi {
                         _ => {}
                     },
                 );
-                if catalog_is_stale {
+                if catalog_is_stale && this.workspace.active_id() == Some(connection) {
                     this.refresh_catalog_quietly(cx);
                 }
                 cx.notify();

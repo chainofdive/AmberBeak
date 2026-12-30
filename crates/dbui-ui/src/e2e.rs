@@ -13279,9 +13279,10 @@ fn split_switches_between_live_connections_with_the_same_tab_number(cx: &mut Tes
         assert_eq!(grid_column(ui, 0), ["dev"]);
         set_sql_editor_text(ui, "SELECT 'dev2' AS env");
         ui.run_query(cx);
+        // Switch before yielding to the background query.
+        ui.focus_other_pane(cx);
     });
     settle_loaded(&view, cx);
-    click_workspace_control(cx, "focus-other");
     view.read_with(cx, |ui, _| {
         assert_eq!(ui.workspace.active_id(), Some(prod));
         assert_eq!(ui.active_environment(), Environment::Production);

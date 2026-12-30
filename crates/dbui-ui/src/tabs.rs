@@ -1481,6 +1481,7 @@ impl Tabs {
     /// open is still what the user wants open when the connection comes back.
     pub fn clear_results(&mut self) {
         for tab in &mut self.items {
+            tab.bump_load_seq();
             *tab.comparison_mut() = Default::default();
             if let WorkspaceTab::Sql {
                 results,
