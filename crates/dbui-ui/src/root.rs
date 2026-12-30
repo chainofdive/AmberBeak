@@ -3187,22 +3187,27 @@ impl DbUi {
             .and_then(|path| dbui_app::history::save(&path, &self.history));
     }
 
-    /// Mark the most recent history entry as having failed.
-    fn record_history_failure(&mut self, sql: &str) {
+    /// A visible peer can finish after focus moved. Only update an entry
+    /// owned by the sender. Another connection may have run the same SQL.
+    fn record_history_failure(&mut self, connection: ConnectionId, statement: Option<&String>) {
+        let Some(sql) = statement else { return };
         if !self.workspace_prefs.save_query_history
-            || self.active_is_production()
-            || self.workspace.active().is_some_and(|e| e.is_temporary())
+            || self.workspace.get(connection).is_none_or(|e| {
+                e.is_temporary()
+                    || e.config.environment.confirms_writes()
+            })
         {
             return;
         }
-        if let Some(entry) = self
+        let Some(entry) = self
             .history
             .entries
             .iter_mut()
-            .find(|entry| entry.sql == sql)
-        {
-            entry.ok = false;
-        }
+            .find(|entry| entry.connection == Some(connection) && entry.sql == *sql)
+        else {
+            return;
+        };
+        entry.ok = false;
         let _ = dbui_app::history::history_path()
             .and_then(|path| dbui_app::history::save(&path, &self.history));
     }
@@ -3291,12 +3296,19 @@ impl DbUi {
                     load_seq,
                     |this, is_current, is_active| match landed {
                         Some(Ok(batch)) if is_current => {
+                            if batch.failure.is_some() {
+                                this.record_history_failure(
+                                    connection,
+                                    sent.get(batch.results.len()),
+                                );
+                            }
                             catalog_is_stale =
                                 this.absorb_batch_result(tab_id, batch, &sent, is_active);
                         }
                         // Nothing ran at all -- the pool went away, or the
                         // driver refused before the first statement.
                         Some(Err(error)) if is_current => {
+                            this.record_history_failure(connection, sent.first());
                             this.put_run_failure(tab_id, &error, &sent, 0, is_active);
                         }
                         _ => {}
@@ -3336,10 +3348,6 @@ impl DbUi {
             .map(str::to_string)
             .or_else(|| sent.get(succeeded).cloned())
             .unwrap_or_default();
-
-        if !sql.is_empty() {
-            self.record_history_failure(&sql);
-        }
 
         // Asked for, so not an error: the tab keeps what it had, and the
         // footer says where the run was when it stopped.
