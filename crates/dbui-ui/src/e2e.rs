@@ -13219,3 +13219,113 @@ fn comparison_does_not_mix_statements_or_modify_results(cx: &mut TestAppContext)
         assert!(!ui.tabs.active().unwrap().comparison().active());
     });
 }
+
+#[gpui::test]
+fn split_switches_between_live_connections_with_the_same_tab_number(cx: &mut TestAppContext) {
+    use dbui_app::domain::Environment;
+    let _layout = layout_lock();
+    let (view, cx, _a, _b) = open_two_connected(cx, "split-pair");
+    cx.simulate_resize(gpui::size(gpui::px(1460.), gpui::px(840.)));
+    let (dev, prod) = view.update(cx, |ui, cx| {
+        let ids = ui.workspace.open_ids();
+        let (dev, prod) = (ids[0], ids[1]);
+        ui.workspace.get_mut(dev).unwrap().config.environment = Environment::Development;
+        let c = &mut ui.workspace.get_mut(prod).unwrap().config;
+        c.environment = Environment::Production;
+        c.read_only = true;
+        ui.open_sql_tab(cx);
+        set_sql_editor_text(ui, "SELECT 'dev' AS env");
+        ui.run_query(cx);
+        (dev, prod)
+    });
+    settle_rows(&view, cx);
+    view.update(cx, |ui, cx| {
+        ui.select_connection(prod, cx);
+        ui.open_sql_tab(cx);
+        set_sql_editor_text(ui, "SELECT 'prod' AS env");
+        ui.run_query(cx);
+    });
+    settle_rows(&view, cx);
+    click_workspace_control(cx, "split-workspace");
+    let left = cx.debug_bounds("focused-pane").unwrap();
+    let right = cx.debug_bounds("other-pane").unwrap();
+    let divider = cx.debug_bounds("pane-divider").unwrap().center();
+    let moved = gpui::point(divider.x + gpui::px(72.), divider.y);
+    cx.simulate_mouse_move(divider, None, gpui::Modifiers::default());
+    cx.simulate_mouse_down(divider, gpui::MouseButton::Left, gpui::Modifiers::default());
+    cx.simulate_mouse_move(moved, gpui::MouseButton::Left, gpui::Modifiers::default());
+    cx.simulate_mouse_up(moved, gpui::MouseButton::Left, gpui::Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("focused-pane").unwrap().size.width > left.size.width + gpui::px(40.));
+    assert!(
+        left.right() <= right.left()
+            && left.size.width > gpui::px(200.)
+            && right.size.width > gpui::px(200.)
+    );
+    view.read_with(cx, |ui, _| {
+        assert_eq!(
+            ui.split.as_ref().unwrap().other,
+            (dev, ui.tabs.active_id().unwrap())
+        );
+        assert!(ui.is_read_only());
+        assert_eq!(grid_column(ui, 0), ["prod"]);
+    });
+    click_workspace_control(cx, "focus-other");
+    assert!(cx.debug_bounds("focused-pane").unwrap().left() > left.left());
+    view.update(cx, |ui, cx| {
+        assert_eq!(ui.workspace.active_id(), Some(dev));
+        assert_eq!(ui.active_environment(), Environment::Development);
+        assert!(!ui.is_read_only());
+        assert_eq!(grid_column(ui, 0), ["dev"]);
+        set_sql_editor_text(ui, "SELECT 'dev2' AS env");
+        ui.run_query(cx);
+    });
+    settle_loaded(&view, cx);
+    click_workspace_control(cx, "focus-other");
+    view.read_with(cx, |ui, _| {
+        assert_eq!(ui.workspace.active_id(), Some(prod));
+        assert_eq!(ui.active_environment(), Environment::Production);
+        assert!(ui.is_read_only());
+        assert_eq!(grid_column(ui, 0), ["prod"]);
+    });
+    click_workspace_control(cx, "split-workspace");
+    // GPUI reuses debug bounds for selectors absent on later frames. Check
+    // the live toolbar has reclaimed the space and the split state is gone.
+    assert!(
+        cx.debug_bounds("result-toolbar").unwrap().size.width >= left.size.width + right.size.width
+    );
+    view.update(cx, |ui, cx| {
+        assert!(ui.split.is_none());
+        ui.select_connection(dev, cx);
+        assert_eq!(grid_column(ui, 0), ["dev2"]);
+    });
+}
+
+#[gpui::test]
+fn split_only_tab_creates_a_blank_neighbor_and_follows_tab_identity(cx: &mut TestAppContext) {
+    let _layout = layout_lock();
+    let (view, cx, _db) = open_connected(cx, "split-one");
+    cx.simulate_resize(gpui::size(gpui::px(1360.), gpui::px(800.)));
+    view.update(cx, |ui, cx| {
+        ui.open_table_tab(TableRef::new("main", "members"), cx);
+    });
+    settle_rows(&view, cx);
+    click_workspace_control(cx, "split-workspace");
+    view.read_with(cx,|ui,_|{
+        assert_eq!(ui.tabs.items.len(),2);
+        assert!(matches!(ui.tabs.active(),Some(WorkspaceTab::Sql{editor,..}) if editor.text().is_empty()));
+    });
+    click_workspace_control(cx, "focus-other");
+    view.update(cx, |ui, cx| {
+        assert_eq!(grid_column(ui, 1)[0], "Ada");
+        let other = ui.split.as_ref().unwrap().other;
+        ui.tabs.reorder(0, 1);
+        assert_eq!(ui.tabs.items[0].id(), other.1);
+        ui.close_tab(0, cx);
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |ui, _| {
+        assert!(ui.split.is_none());
+        assert_eq!(grid_column(ui, 1)[0], "Ada");
+    });
+}

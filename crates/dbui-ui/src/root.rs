@@ -396,6 +396,7 @@ pub struct DbUi {
     /// live in `stashed_tabs`; switching swaps one for the other, which is
     /// what lets the rest of this file go on saying `self.tabs`.
     pub(crate) tabs: Tabs,
+    pub(crate) split: Option<crate::components::split::Split>,
     /// Tab sets belonging to connection tabs that are not in front.
     pub(crate) stashed_tabs: HashMap<ConnectionId, Tabs>,
     pub(crate) detail_open: bool,
@@ -766,6 +767,7 @@ impl DbUi {
             composition: None,
             focus: Focus::Sidebar,
             tabs: Tabs::default(),
+            split: None,
             stashed_tabs: HashMap::new(),
             detail_open: false,
             detail_input: None,
@@ -7402,6 +7404,7 @@ impl DbUi {
 
 impl Render for DbUi {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_split();
         if window.focused(cx).is_none() {
             window.focus(&self.focus_handle);
         }
@@ -7478,6 +7481,7 @@ impl Render for DbUi {
                     || self.column_move.is_some()
                     || self.tab_drag.is_some()
                     || self.sidebar_drag.is_some()
+                    || self.split.as_ref().is_some_and(|split| split.dragging)
                     || self.detail_drag.is_some(),
                 |root| {
                     root.on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
@@ -7503,6 +7507,7 @@ impl Render for DbUi {
                         if this.sidebar_drag.is_some() {
                             this.drag_sidebar(event.position.x, cx);
                         }
+                        this.resize_split(event.position.x, cx);
                         if this.detail_drag.is_some() {
                             this.drag_detail(event.position.x, cx);
                         }
@@ -7517,6 +7522,7 @@ impl Render for DbUi {
                             this.end_column_move(cx);
                             this.end_tab_drag(cx);
                             this.end_sidebar_drag(cx);
+                            this.end_split_drag(cx);
                             this.end_detail_drag(cx);
                         }),
                     )
@@ -7533,6 +7539,7 @@ impl Render for DbUi {
                             this.end_column_move(cx);
                             this.end_tab_drag(cx);
                             this.end_sidebar_drag(cx);
+                            this.end_split_drag(cx);
                             this.end_detail_drag(cx);
                         }),
                     )
@@ -7822,7 +7829,7 @@ impl DbUi {
             .min_w(px(0.))
             .min_h(px(0.))
             .overflow_hidden()
-            .child(self.render_main(window, cx))
+            .child(self.render_work_panes(window, cx))
             .children(self.render_detail_resize(cx))
             .child(self.render_detail_sidebar(cx))
             .children(assistant);

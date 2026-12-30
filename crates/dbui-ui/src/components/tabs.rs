@@ -294,6 +294,35 @@ impl DbUi {
                     this.open_sql_tab(cx);
                 })),
             )
+            .when(
+                self.split.is_some()
+                    || (self.workspace.active_driver().is_some() && self.tabs.active().is_some()),
+                |bar| {
+                    let split = self.split.is_some();
+                    bar.child(
+                        super::toolbar_button(
+                            "split-workspace",
+                            div().flex().gap(px(2.)).children((0..2).map(|_| {
+                                div()
+                                    .w(px(6.))
+                                    .h(px(12.))
+                                    .rounded_sm()
+                                    .border_1()
+                                    .border_color(super::toolbar_icon_color(theme, split))
+                            })),
+                            if split { "Unsplit" } else { "Split" },
+                            if split {
+                                "Return to one pane and keep both tabs"
+                            } else {
+                                "Show two tabs side by side"
+                            },
+                            theme,
+                            split,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_split(cx))),
+                    )
+                },
+            )
             .child(super::titlebar::window_drag_area("work-tabs-drag"))
     }
 }
