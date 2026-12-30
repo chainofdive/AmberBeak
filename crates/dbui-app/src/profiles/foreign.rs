@@ -40,6 +40,7 @@ pub(super) fn dbeaver(path: &Path) -> Result<Scan> {
             let driver = match item["provider"].as_str().unwrap_or_default() {
                 "mysql" | "mariadb" => Driver::MySql,
                 "postgresql" | "postgres" => Driver::Postgres,
+                "sqlserver" | "mssql" => Driver::SqlServer,
                 _ => {
                     result.skipped.push("Unsupported DBeaver driver.");
                     continue;

@@ -7,7 +7,7 @@ use super::text_field::{text_field, InputTarget};
 use crate::root::{DbUi, Focus, Status};
 use crate::text_input::TextInput;
 use crate::theme::{metrics, Theme};
-use dbui_app::domain::{ConnectionId, Driver, TableRef};
+use dbui_app::domain::{ConnectionId, TableRef};
 use gpui::{div, prelude::*, px, AnyElement, Context, ScrollHandle, SharedString};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -733,7 +733,7 @@ impl DbUi {
         let Some(driver) = self
             .workspace
             .active_driver()
-            .filter(|driver| matches!(driver.driver(), Driver::MySql | Driver::Postgres))
+            .filter(|driver| driver.driver().supports_database_switching())
         else {
             self.toggle_connection_picker(cx);
             return;

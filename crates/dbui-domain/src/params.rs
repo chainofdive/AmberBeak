@@ -33,6 +33,7 @@ pub fn find(driver: Driver, sql: &str) -> Vec<Param> {
             b'\'' => i = skip_quoted(bytes, i, b'\'', driver == Driver::MySql),
             b'"' => i = skip_quoted(bytes, i, b'"', driver == Driver::MySql),
             b'`' => i = skip_quoted(bytes, i, b'`', false),
+            b'[' if driver == Driver::SqlServer => i = skip_quoted(bytes, i, b']', false),
             b'-' if bytes.get(i + 1) == Some(&b'-') => {
                 i = memchr(b'\n', bytes, i).unwrap_or(bytes.len());
             }

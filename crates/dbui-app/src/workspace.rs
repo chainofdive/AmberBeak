@@ -187,7 +187,7 @@ impl Workspace {
     pub fn database_tab(&mut self, source: ConnectionId, database: &str) -> Option<ConnectionId> {
         let profile = self.get(source)?.config.id;
         let base = self.entries.iter().find(|entry| entry.id == profile)?;
-        if !matches!(base.config.driver, Driver::MySql | Driver::Postgres)
+        if !base.config.driver.supports_database_switching()
             || database.is_empty()
             || database.contains('\0')
         {
@@ -405,7 +405,10 @@ mod tests {
 
     #[test]
     fn databases_share_credentials_but_never_workspaces_or_store_entries() {
-        for engine in [Driver::Postgres, Driver::MySql] {
+        for engine in Driver::ALL
+            .into_iter()
+            .filter(|d| d.supports_database_switching())
+        {
             let mut dev = ConnectionConfig::new(engine);
             dev.database = "default".into();
             dev.password = "in-memory secret".into();

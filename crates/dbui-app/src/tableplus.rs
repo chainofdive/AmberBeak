@@ -224,7 +224,11 @@ fn read_metadata(path: &Path) -> Result<Scan, TablePlusError> {
         let port = parse_port(plist_string(dict.get("DatabasePort")), driver);
         let username = plist_string(dict.get("DatabaseUser")).unwrap_or_default();
         let database = plist_string(dict.get("DatabaseName")).unwrap_or_default();
-        let tls = map_tls(plist_int(dict.get("tLSMode")));
+        let tls = if driver == Driver::SqlServer {
+            TlsMode::VerifyIdentity
+        } else {
+            map_tls(plist_int(dict.get("tLSMode")))
+        };
 
         let name = connection_name(
             &plist_string(dict.get("ConnectionName")).unwrap_or_default(),
@@ -264,6 +268,7 @@ fn read_metadata(path: &Path) -> Result<Scan, TablePlusError> {
 fn map_driver(label: &str) -> Option<Driver> {
     match label.trim().to_ascii_lowercase().as_str() {
         "postgresql" | "postgres" => Some(Driver::Postgres),
+        "sqlserver" | "sql server" | "mssql" => Some(Driver::SqlServer),
         "mysql" | "mariadb" => Some(Driver::MySql),
         _ => None,
     }

@@ -71,6 +71,22 @@ pub fn select_page_sql(
             placeholder(Driver::Postgres, 1),
             placeholder(Driver::Postgres, 2),
         ),
+        Driver::SqlServer => {
+            let sort = if order.is_empty() {
+                " ORDER BY (SELECT NULL)".to_owned()
+            } else {
+                order_by(driver, order)
+            };
+            return BoundSql {
+                sql: format!(
+                    "SELECT * FROM {}{}{} OFFSET @P1 ROWS FETCH NEXT @P2 ROWS ONLY",
+                    table.quoted(driver),
+                    where_part.sql,
+                    sort
+                ),
+                binds: vec![],
+            };
+        }
         Driver::Redis => {
             return BoundSql {
                 sql: String::new(),
@@ -244,7 +260,7 @@ pub fn insert_sql(
             sql: match driver {
                 Driver::Redis => return Err("Redis does not support SQL inserts.".into()),
                 // SQLite spells "all defaults" the same way Postgres does.
-                Driver::Postgres | Driver::Sqlite => {
+                Driver::Postgres | Driver::Sqlite | Driver::SqlServer => {
                     format!("INSERT INTO {} DEFAULT VALUES", table.quoted(driver))
                 }
                 Driver::MySql => format!("INSERT INTO {} () VALUES ()", table.quoted(driver)),
@@ -270,7 +286,7 @@ pub fn truncate_sql(driver: Driver, table: &TableRef) -> String {
     match driver {
         Driver::Redis => String::new(),
         Driver::Postgres => format!("TRUNCATE TABLE {} RESTART IDENTITY", table.quoted(driver)),
-        Driver::MySql => format!("TRUNCATE TABLE {}", table.quoted(driver)),
+        Driver::MySql | Driver::SqlServer => format!("TRUNCATE TABLE {}", table.quoted(driver)),
         // SQLite has no TRUNCATE; an unqualified DELETE is what its own docs
         // point at, and it optimises into the same thing.
         Driver::Sqlite => format!("DELETE FROM {}", table.quoted(driver)),
@@ -292,6 +308,7 @@ pub fn drop_sql(driver: Driver, table: &TableRef, kind: TableKind) -> String {
 
 fn placeholder(driver: Driver, index: usize) -> String {
     match driver {
+        Driver::SqlServer => format!("@P{index}"),
         Driver::Postgres => format!("${index}"),
         Driver::MySql | Driver::Sqlite => "?".to_string(),
         Driver::Redis => String::new(),

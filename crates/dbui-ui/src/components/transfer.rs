@@ -406,9 +406,25 @@ impl DbUi {
 // -- whole databases ------------------------------------------------------
 
 impl DbUi {
+    fn unavailable_dump(&mut self, cx: &mut Context<Self>) -> bool {
+        if self
+            .active_driver_kind()
+            .is_some_and(Driver::requires_read_only)
+        {
+            self.status = Status::error(
+                "Full SQL dumps are unavailable here. Use Export for the selected result.",
+            );
+            cx.notify();
+            return true;
+        }
+        false
+    }
     /// "Dump Database…": ask where, then write every schema of the database
     /// (for MySQL, the database the connection names) as one SQL file.
     pub(crate) fn dump_database(&mut self, cx: &mut Context<Self>) {
+        if self.unavailable_dump(cx) {
+            return;
+        }
         let Some(entry) = self.workspace.active() else {
             self.status = Status::error("Not connected");
             cx.notify();
@@ -438,6 +454,9 @@ impl DbUi {
 
     /// "Dump Schema…" from the tree: the same dump, of one schema.
     pub(crate) fn dump_schema(&mut self, schema: String, cx: &mut Context<Self>) {
+        if self.unavailable_dump(cx) {
+            return;
+        }
         let suggested = format!("{}.sql", schema.replace(['/', '\\', ' '], "-"));
         let chosen = cx.prompt_for_new_path(&start_directory(), Some(&suggested));
         cx.spawn(async move |this, cx| {

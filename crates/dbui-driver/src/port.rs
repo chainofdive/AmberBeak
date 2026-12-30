@@ -284,6 +284,7 @@ pub struct QueryToken {
     /// Set by a cancel on an engine that stops a statement from inside --
     /// SQLite, whose progress handler reads it between steps.
     interrupted: Arc<AtomicBool>,
+    wake_interrupt: Arc<tokio::sync::Notify>,
 }
 
 impl QueryToken {
@@ -327,6 +328,15 @@ impl QueryToken {
 
     pub(crate) fn interrupt(&self) {
         self.interrupted.store(true, Ordering::SeqCst);
+        self.wake_interrupt.notify_one();
+    }
+
+    // One waiter per statement. A stop sent before the socket is acquired
+    // must be observed too, so a cancelled queued read never starts.
+    pub(crate) async fn interrupted(&self) {
+        if !self.interrupted.load(Ordering::SeqCst) {
+            self.wake_interrupt.notified().await;
+        }
     }
 
     /// Whether the statement this tracks should stop now: it is still

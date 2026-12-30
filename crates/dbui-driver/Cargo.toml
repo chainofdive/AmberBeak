@@ -23,8 +23,14 @@ thiserror = { workspace = true }
 serde_json = { workspace = true }
 # Invoke AWS CLI v2 only for explicitly selected IAM profiles.
 tokio = { workspace = true, features = ["process"] }
+# SQL Server over TLS. Pin the default provider before opening any clients
+# since both ring (SQLx) and aws-lc (Tiberius' tokio-rustls) are linked.
+rustls = { version = "0.23", default-features = false, features = ["std","ring"] }
+tiberius = { version = "0.13", default-features = false, features = ["rustls", "tds73", "chrono"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+sqlparser = "0.64"
 # Standalone async Redis over plain TCP or verified TLS. No scripts, cluster or
-# background connection manager, and no second cryptographic provider.
+# background connection manager.
 redis = { version = "1.8.5", default-features = false, features = ["tokio-rustls-comp", "tls-rustls-webpki-roots"] }
 
 # `tests/live.rs` needs a runtime of its own to await the adapters. It is the

@@ -254,3 +254,21 @@ fn redis_credentials_are_not_copied_to_the_wrong_field() {
     assert_eq!(c.config.tls, TlsMode::VerifyIdentity);
     assert!(c.notes.iter().all(|n| !n.contains("secret")));
 }
+
+#[test]
+fn sqlserver_jdbc_preserves_only_simple_endpoints_and_uses_verified_tls() {
+    let imported=connection_url("jdbc:sqlserver://db.local:1400;databaseName=orders;user=reader;password=do-not-copy;trustServerCertificate=true;").unwrap();
+    assert_eq!(imported.config.driver, Driver::SqlServer);
+    assert_eq!(imported.config.port, 1400);
+    assert_eq!(imported.config.tls, TlsMode::VerifyIdentity);
+    assert!(imported.config.read_only);
+    assert_eq!(imported.config.database, "orders");
+    assert_eq!(imported.config.username, "reader");
+    assert!(imported.config.password.is_empty());
+    assert!(!serde_json::to_string(&imported.config)
+        .unwrap()
+        .contains("do-not-copy"));
+    assert!(connection_url(r"jdbc:sqlserver://host\instance;user=test").is_err());
+    let unsupported = connection_url("jdbc:sqlserver://db.local;integratedSecurity=true").unwrap();
+    assert!(!unsupported.problems.is_empty());
+}

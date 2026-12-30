@@ -100,6 +100,11 @@ pub async fn dump(
     mut progress: impl FnMut(&str),
 ) -> Result<DumpReport, String> {
     let engine = driver.driver();
+    if engine.requires_read_only() {
+        return Err(format!(
+            "Full SQL dumps are unavailable for {engine}. Export the current result instead."
+        ));
+    }
     let catalog = driver.catalog().await.map_err(|error| error.to_string())?;
     let mut report = DumpReport::default();
     let mut w = Writer { out };
@@ -120,7 +125,9 @@ pub async fn dump(
         Driver::MySql => w.statement("SET FOREIGN_KEY_CHECKS = 0")?,
         Driver::Sqlite => w.statement("PRAGMA foreign_keys = OFF")?,
         Driver::Postgres => {}
-        Driver::Redis => return Err("SQL dumps are unavailable for Redis.".into()),
+        Driver::Redis | Driver::SqlServer => {
+            return Err(format!("SQL dumps are unavailable for {engine}."))
+        }
     }
 
     let mut after_data: Vec<String> = Vec::new();
@@ -150,7 +157,9 @@ pub async fn dump(
                 w.statement(&format!("USE {}", engine.quote_identifier(schema_name)))?;
             }
             Driver::Sqlite => {}
-            Driver::Redis => return Err("SQL dumps are unavailable for Redis.".into()),
+            Driver::Redis | Driver::SqlServer => {
+                return Err(format!("SQL dumps are unavailable for {engine}."))
+            }
         }
 
         // Things tables are built from.
@@ -270,7 +279,9 @@ pub async fn dump(
         Driver::MySql => w.statement("SET FOREIGN_KEY_CHECKS = 1")?,
         Driver::Sqlite => w.statement("PRAGMA foreign_keys = ON")?,
         Driver::Postgres => {}
-        Driver::Redis => return Err("SQL dumps are unavailable for Redis.".into()),
+        Driver::Redis | Driver::SqlServer => {
+            return Err(format!("SQL dumps are unavailable for {engine}."))
+        }
     }
     for skipped in &report.skipped {
         w.line(&format!("-- skipped: {skipped}"))?;

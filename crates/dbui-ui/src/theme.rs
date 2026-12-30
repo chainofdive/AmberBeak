@@ -105,6 +105,7 @@ impl Theme {
             Driver::MySql => rgb(0xe48e00),
             Driver::Sqlite => rgb(0x6bbf59),
             Driver::Redis => rgb(0xda4c41),
+            Driver::SqlServer => rgb(0xca668c),
         }
     }
 

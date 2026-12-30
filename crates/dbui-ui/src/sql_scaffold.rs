@@ -15,6 +15,9 @@ use dbui_app::domain::{Column, Driver, TableRef};
 
 /// `SELECT * FROM "schema"."table" LIMIT 100;`
 pub fn select_statement(driver: Driver, table: &TableRef) -> String {
+    if driver == Driver::SqlServer {
+        return format!("SELECT TOP (100) *\nFROM {};\n", table.quoted(driver));
+    }
     format!("SELECT *\nFROM {}\nLIMIT 100;\n", table.quoted(driver))
 }
 
@@ -119,6 +122,14 @@ pub fn templates(driver: Driver, table: Option<&TableRef>) -> Vec<Template> {
         .unwrap_or_else(|| driver.quote_identifier("table_name"));
     let other = driver.quote_identifier("other_table");
     let column = driver.quote_identifier("column_name");
+
+    if driver == Driver::SqlServer {
+        return vec![
+            Template{name:"SELECT TOP",about:"Preview the first 100 rows",body:format!("SELECT TOP (100) *\nFROM {name};\n")},
+            Template{name:"SELECT with WHERE",about:"Filtered rows, newest first",body:format!("SELECT TOP (100) *\nFROM {name}\nWHERE {column} = N'value'\nORDER BY {column} DESC;\n")},
+            Template{name:"Count rows",about:"Total number of rows",body:format!("SELECT COUNT_BIG(*) AS [total]\nFROM {name};\n")},
+        ];
+    }
 
     // Postgres and SQLite spell an upsert the same way; MySQL does not.
     let upsert = match driver {

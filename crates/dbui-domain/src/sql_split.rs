@@ -17,14 +17,14 @@ use std::ops::Range;
 /// and do **not** include the terminating `;`. Empty segments between
 /// consecutive semicolons are dropped.
 pub fn split_statements(sql: &str) -> Vec<Range<usize>> {
-    split(sql, false)
+    split(sql, false, false)
 }
 
 /// [`split_statements`], as `driver` reads strings: MySQL takes a backslash
 /// as an escape in every string, so `'it\'s; fine'` is one literal there and
 /// two fragments anywhere else.
 pub fn split_statements_for(driver: Driver, sql: &str) -> Vec<Range<usize>> {
-    split(sql, backslash_escapes(driver))
+    split(sql, backslash_escapes(driver), driver == Driver::SqlServer)
 }
 
 fn backslash_escapes(driver: Driver) -> bool {
@@ -44,7 +44,7 @@ fn backslash_escapes(driver: Driver) -> bool {
 ///   routine in it uses: a line reading `DELIMITER $$` makes `$$` the
 ///   terminator until the next such line. The directive is the client's, not
 ///   the server's, so it is left out of every range.
-fn split(sql: &str, backslash: bool) -> Vec<Range<usize>> {
+fn split(sql: &str, backslash: bool, brackets: bool) -> Vec<Range<usize>> {
     let bytes = sql.as_bytes();
     let mut ranges = Vec::new();
     let mut stmt_start = 0usize;
@@ -100,6 +100,7 @@ fn split(sql: &str, backslash: bool) -> Vec<Range<usize>> {
                     && (i < 2 || !is_ident_cont(bytes[i - 2]));
                 i = skip_quoted(bytes, i, b'\'', backslash || e_string);
             }
+            b'[' if brackets => i = skip_quoted(bytes, i, b']', false),
             quote @ (b'"' | b'`') => {
                 i = skip_quoted(bytes, i, quote, backslash);
             }
@@ -693,4 +694,17 @@ mod tests {
             "CREATE TRIGGER t AFTER INSERT ON a BEGIN UPDATE b SET n = 1; END"
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn sqlserver_bracketed_identifiers_can_contain_delimiters() {
+    let sql = "SELECT [na]]me;:param] FROM [order]; SELECT :real";
+    let ranges = split_statements_for(Driver::SqlServer, sql);
+    assert_eq!(ranges.len(), 2);
+    assert_eq!(
+        &sql[ranges[0].clone()],
+        "SELECT [na]]me;:param] FROM [order]"
+    );
+    assert_eq!(crate::params::find(Driver::SqlServer, sql).len(), 1);
 }

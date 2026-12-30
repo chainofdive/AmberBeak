@@ -36,7 +36,7 @@ pub use dbui_domain as domain;
 pub use dbui_driver::{
     aws_path, DatabaseDriver, DriverError, RowBatch, RowDelete, RowInsert, RowUpdate,
 };
-pub use dbui_driver::{files, keyspace};
+pub use dbui_driver::{files, init_tls, keyspace};
 
 /// Open a connection directly, without going through a [`DbRuntime`].
 ///

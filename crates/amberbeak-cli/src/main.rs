@@ -318,6 +318,7 @@ fn run(action: Action) -> Result<Value> {
 }
 
 fn main() -> ExitCode {
+    dbui_app::init_tls();
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(error) if !error.use_stderr() => error.exit(),

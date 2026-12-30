@@ -36,7 +36,11 @@ impl SqlStyle {
 /// reads them: a backslash escapes in MySQL and in a PostgreSQL `E'...'`
 /// string, and is an ordinary character anywhere else.
 pub fn highlight_spans(text: &str, driver: Driver) -> Vec<(usize, usize, SqlStyle)> {
-    tokenize(text, matches!(driver, Driver::MySql))
+    tokenize(
+        text,
+        matches!(driver, Driver::MySql),
+        driver == Driver::SqlServer,
+    )
 }
 
 const KEYWORDS: &[&str] = &[
@@ -134,7 +138,7 @@ fn is_keyword(word: &str) -> bool {
     KEYWORDS.iter().any(|k| *k == upper)
 }
 
-fn tokenize(text: &str, backslash: bool) -> Vec<(usize, usize, SqlStyle)> {
+fn tokenize(text: &str, backslash: bool, brackets: bool) -> Vec<(usize, usize, SqlStyle)> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
     let mut i = 0usize;
@@ -174,9 +178,9 @@ fn tokenize(text: &str, backslash: bool) -> Vec<(usize, usize, SqlStyle)> {
         }
 
         // Strings / quoted identifiers
-        if c == b'\'' || c == b'"' || c == b'`' {
+        if c == b'\'' || c == b'"' || c == b'`' || (brackets && c == b'[') {
             let start = i;
-            let quote = c;
+            let quote = if c == b'[' { b']' } else { c };
             let escapes = backslash
                 || quote == b'\''
                     && start > 0

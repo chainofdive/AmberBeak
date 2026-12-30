@@ -9,6 +9,33 @@ pub(crate) fn setting(c: &mut Candidate, key: &str, value: &str) {
     let value = value.trim();
     let lower = value.to_ascii_lowercase();
     let normalized = key.to_ascii_lowercase().replace(['-', '_', '.'], "");
+    if c.config.driver == Driver::SqlServer {
+        match normalized.as_str() {
+            "authentication"
+                if !lower.is_empty() && lower != "sqlpassword" && lower != "notspecified" =>
+            {
+                c.problems
+                    .push("Use SQL password authentication for SQL Server.")
+            }
+            "integratedsecurity" if lower == "true" => c
+                .problems
+                .push("Integrated authentication needs manual setup."),
+            "servername"
+            | "portnumber"
+            | "instancename"
+            | "failoverpartner"
+            | "hostnameincertificate"
+                if !value.is_empty() =>
+            {
+                c.problems
+                    .push("SQL Server routing overrides need manual setup.")
+            }
+            "trustservercertificate" if lower == "true" => c
+                .notes
+                .push("Verify host remains enabled. Review the server certificate locally."),
+            _ => {}
+        }
+    }
     if c.config.driver == Driver::Redis {
         match normalized.as_str() {
             "ssl" | "usessl" | "tls" | "usetls" | "sslenabled" | "tlssenabled" | "sslmode" => {
@@ -156,17 +183,28 @@ pub fn connection_url(text: &str) -> Result<Candidate> {
     }
     let (scheme, rest) = text
         .split_once("://")
-        .ok_or("Expected a MySQL, PostgreSQL or Redis connection URL.")?;
+        .ok_or("Expected a supported database connection URL.")?;
     let normalized = scheme.to_ascii_lowercase();
     let driver = match normalized.strip_prefix("jdbc:").unwrap_or(&normalized) {
         "mysql" | "mysql:aws" | "aws:mysql" | "aws-wrapper:mysql" | "mariadb"
         | "mariadb:aurora" | "mysql:aurora" => Driver::MySql,
         "postgresql" | "postgres" | "aws-wrapper:postgresql" => Driver::Postgres,
+        "sqlserver" | "mssql" => Driver::SqlServer,
         "redis" | "rediss" => Driver::Redis,
         s if s.starts_with("redis:") || s.starts_with("redis+") => {
             return Err("Use a standalone Redis endpoint. Cluster, socket and Sentinel routing are unavailable.");
         }
         _ => return Err("Unsupported single-host JDBC driver or routing mode."),
+    };
+    // The Microsoft JDBC driver uses semicolon properties. Never carry the
+    // property bag, a password or a custom route into the saved profile.
+    let (rest, sql_properties) = if driver == Driver::SqlServer {
+        if rest.contains(['{', '}', '\\']) {
+            return Err("Use a simple SQL Server host and TCP port. Named instances and escaped properties need manual setup.");
+        }
+        rest.split_once(';').unwrap_or((rest, ""))
+    } else {
+        (rest, "")
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
     if driver == Driver::Redis
@@ -251,6 +289,17 @@ pub fn connection_url(text: &str) -> Result<Candidate> {
     }
     for (key, value) in url.query_pairs() {
         setting(&mut c, &key, &value);
+    }
+    if driver == Driver::SqlServer {
+        for property in sql_properties.split(';').filter(|s| !s.trim().is_empty()) {
+            let (key, value) = property
+                .split_once('=')
+                .ok_or("Malformed SQL Server property.")?;
+            setting(&mut c, key.trim(), value);
+        }
+        // Imported TLS settings may be weaker than our default. Require a
+        // deliberate local choice before skipping certificate verification.
+        c.config.tls = TlsMode::VerifyIdentity;
     }
     if c.config.database.is_empty() && driver == Driver::Postgres {
         c.config.database = driver.default_database().into();

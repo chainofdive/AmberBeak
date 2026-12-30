@@ -61,6 +61,7 @@ use gpui::{
 
 /// Open the window and run until it closes.
 pub fn run() {
+    dbui_app::init_tls();
     // The app holds an in-memory address book. A CLI import must not race a
     // later desktop save. An OS lock is released even after an abrupt exit.
     let _guard = dbui_app::profiles::lock_profile().unwrap_or_else(|reason| {

@@ -19,6 +19,9 @@ pub(crate) struct Join {
 
 fn identifier(raw: &str) -> Option<String> {
     let quote = raw.chars().next()?;
+    if quote == '[' {
+        return Some(raw.strip_prefix('[')?.strip_suffix(']')?.replace("]]", "]"));
+    }
     if quote == '"' || quote == '`' {
         let s = raw.strip_prefix(quote)?.strip_suffix(quote)?;
         Some(s.replace(&format!("{quote}{quote}"), &quote.to_string()))

@@ -151,6 +151,7 @@ pub enum Change {
 
 impl Browser {
     pub async fn connect(config: &ConnectionConfig) -> Result<Self> {
+        crate::init_tls();
         let invalid = |message: &'static str| DriverError::Connect {
             address: "Redis".into(),
             message: message.into(),

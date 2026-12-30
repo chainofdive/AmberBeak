@@ -245,7 +245,7 @@ impl ConnectionForm {
             String::new()
         };
         config.database = self.text(Field::Database).trim().to_string();
-        config.read_only = self.config.read_only;
+        config.read_only = self.config.read_only || config.driver.requires_read_only();
         // Anything that is not a whole number of seconds is no limit, which
         // is what an empty field says too.
         config.query_timeout_secs = self.text(Field::Timeout).trim().parse().unwrap_or(0);
@@ -347,7 +347,9 @@ impl ConnectionForm {
     }
 
     pub fn toggle_read_only(&mut self) {
-        self.config.read_only = !self.config.read_only;
+        if !self.driver().requires_read_only() {
+            self.config.read_only = !self.config.read_only;
+        }
     }
 
     pub fn is_editing(&self) -> bool {
@@ -374,7 +376,11 @@ impl ConnectionForm {
             self.set_text(Field::Port, driver.default_port().to_string());
         }
         let defaults = ConnectionConfig::new(driver);
-        if previous == Driver::Redis || driver == Driver::Redis {
+        if previous == Driver::Redis
+            || driver == Driver::Redis
+            || previous.requires_read_only()
+            || driver.requires_read_only()
+        {
             self.config.iam = None;
             self.config.ssh = defaults.ssh;
             for field in [
@@ -932,9 +938,14 @@ impl DbUi {
                 div().flex().flex_wrap().gap_2().children(
                     TlsMode::ALL
                         .into_iter()
-                        .filter(|mode| {
-                            engine != Driver::Redis
-                                || matches!(mode, TlsMode::Disable | TlsMode::VerifyIdentity)
+                        .filter(|mode| match engine {
+                            Driver::Redis => {
+                                matches!(mode, TlsMode::Disable | TlsMode::VerifyIdentity)
+                            }
+                            Driver::SqlServer => {
+                                matches!(mode, TlsMode::Require | TlsMode::VerifyIdentity)
+                            }
+                            _ => true,
                         })
                         .map(|mode| {
                             let active = form.tls() == mode;
@@ -1120,11 +1131,17 @@ impl DbUi {
                                 // A local file has no transport to encrypt, and no
                                 // server to tunnel to.
                                 .when(!engine.is_file_based() && !iam, |sheet| {
-                                    sheet.child(tls_choice).when(engine != Driver::Redis, |s|s.child(ssh_choice).children(ssh_rows))
+                                    sheet.child(tls_choice).when(engine != Driver::Redis && !engine.requires_read_only(), |s|s.child(ssh_choice).children(ssh_rows))
                                 })
-                                .child(read_only_choice)
+                                .when(!engine.requires_read_only(), |s|s.child(read_only_choice))
                                 .child(caption(
-                                    if engine == Driver::Redis {
+                                    if engine==Driver::SqlServer {
+                                        if form.tls()==TlsMode::Require {
+                                            "Read only · Required encrypts traffic without checking the certificate. Use Verify host for trusted connections."
+                                        } else {
+                                            "Read only · Direct TCP with SQL authentication. Use a login with SELECT permissions only. Leave database blank for its default."
+                                        }
+                                    } else if engine == Driver::Redis {
                                         "Standalone Redis · DB 0 by default. Leave ACL user blank for password-only access. Choose Verify host for TLS."
                                     } else if iam {
                                         "Verified TLS · Use your RDS endpoint and AWS CLI v2 profile. Choose the RDS CA bundle if needed."

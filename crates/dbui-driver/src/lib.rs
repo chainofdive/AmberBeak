@@ -17,6 +17,7 @@ mod postgres;
 mod sessions;
 mod sql_build;
 mod sqlite;
+mod sqlserver;
 mod stream;
 #[cfg(unix)]
 mod tunnel;
@@ -32,18 +33,28 @@ pub use sql_build::{drop_sql, truncate_sql};
 use dbui_domain::{ConnectionConfig, Driver};
 use std::sync::Arc;
 
+/// Select the same provider SQLx used before TDS support. Respect an
+/// embedding application that has already chosen its own process default.
+pub fn init_tls() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+}
+
 /// Open a connection, picking the adapter from the config.
 ///
 /// The only place in the codebase that names a concrete adapter. Everything
 /// downstream holds the trait object.
 pub async fn connect(config: &ConnectionConfig) -> Result<Arc<dyn DatabaseDriver>> {
+    init_tls();
     if config.driver == Driver::Redis {
         return Err(DriverError::message(
             "",
             "Redis uses a dedicated key browser.",
         ));
     }
-    if config.iam.is_some()
+    if config.driver.requires_read_only()
+        || config.iam.is_some()
         || config.tls == dbui_domain::TlsMode::VerifyIdentity
         || !config.ca_path.is_empty()
     {
@@ -59,6 +70,7 @@ pub async fn connect(config: &ConnectionConfig) -> Result<Arc<dyn DatabaseDriver
     }
     match config.driver {
         Driver::Postgres => Ok(Arc::new(postgres::PostgresDriver::connect(config).await?)),
+        Driver::SqlServer => Ok(Arc::new(sqlserver::SqlServerDriver::connect(config).await?)),
         Driver::MySql => Ok(Arc::new(mysql::MySqlDriver::connect(config).await?)),
         Driver::Sqlite => Ok(Arc::new(sqlite::SqliteDriver::connect(config).await?)),
         Driver::Redis => Err(DriverError::message(
@@ -109,6 +121,7 @@ async fn connect_through_ssh(config: &ConnectionConfig) -> Result<Arc<dyn Databa
             driver.tunnel = Some(tunnel);
             Ok(Arc::new(driver))
         }
+        Driver::SqlServer => Err(DriverError::message("", "SQL Server requires direct TCP.")),
         Driver::MySql => {
             let mut driver = mysql::MySqlDriver::connect(&through)
                 .await

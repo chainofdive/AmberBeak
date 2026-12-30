@@ -269,6 +269,7 @@ impl Value {
     pub fn sql_literal(&self, driver: Driver) -> String {
         match self {
             Value::Null | Value::Default | Value::Unsupported(_) => "NULL".to_string(),
+            Value::Bool(flag) if driver == Driver::SqlServer => u8::from(*flag).to_string(),
             Value::Bool(flag) => if *flag { "TRUE" } else { "FALSE" }.to_string(),
             Value::Int(number) => number.to_string(),
             Value::UInt(number) => number.to_string(),
@@ -287,6 +288,7 @@ impl Value {
                     Driver::Postgres => format!("'\\x{hex}'"),
                     Driver::MySql | Driver::Sqlite => format!("X'{hex}'"),
                     Driver::Redis => String::new(),
+                    Driver::SqlServer => format!("0x{hex}"),
                 }
             }
             Value::Array(items) => quote_sql(&postgres_array(items), driver),
@@ -300,6 +302,7 @@ fn quote_sql(text: &str, driver: Driver) -> String {
     let escaped = text.replace('\'', "''");
     match driver {
         Driver::MySql => format!("'{}'", escaped.replace('\\', "\\\\")),
+        Driver::SqlServer => format!("N'{escaped}'"),
         _ => format!("'{escaped}'"),
     }
 }

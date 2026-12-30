@@ -162,6 +162,7 @@ pub fn alter_column(
             after.definition(driver)
         )),
         Driver::Redis => return Err("Redis has no SQL columns.".into()),
+        Driver::SqlServer => return Err("SQL Server is read-only.".into()),
         Driver::Sqlite => {
             return Err(
                 "SQLite cannot change a column's type, nullability or default in place — \

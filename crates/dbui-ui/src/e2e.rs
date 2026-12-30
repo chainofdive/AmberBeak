@@ -11608,7 +11608,7 @@ fn live_config(driver: Driver, name: &str) -> ConnectionConfig {
     let prefix = match driver {
         Driver::Postgres => "DBUI_PG",
         Driver::MySql => "DBUI_MYSQL",
-        Driver::Sqlite | Driver::Redis => {
+        _ => {
             unreachable!("Only the SQL server adapters use this fixture")
         }
     };
@@ -12182,7 +12182,7 @@ fn hangul_stop_and_rerun(cx: &mut TestAppContext, driver: Driver) {
             format!("SELECT SLEEP(30) AS {marker}"),
             format!("SELECT count(*) FROM information_schema.processlist WHERE info LIKE 'SELECT SLEEP(30) AS {marker}%'"),
         ),
-        Driver::Sqlite | Driver::Redis => unreachable!(),
+        _ => unreachable!(),
     };
     view.update(cx, |ui, cx| ui.put_sql_in_editor(&wait, cx));
     cx.simulate_keystrokes("secondary-enter");
@@ -13490,5 +13490,84 @@ fn local_files_use_an_ephemeral_read_only_connection_in_the_grid(cx: &mut TestAp
             .all(|e| !e.sql.contains("SELECT city")));
         ui.close_active_connection_tab(cx);
         assert_eq!(ui.workspace.active_id(), Some(original));
+    });
+}
+
+#[gpui::test]
+fn sqlserver_profile_prepares_read_only_and_joins_the_live_fixture(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    cx.simulate_keystrokes("secondary-n");
+    let mut config = view.update(cx, |ui, _| {
+        let mut form = ui.modal.take().unwrap();
+        form.set_driver(Driver::SqlServer);
+        form.toggle_read_only();
+        let c = form.to_config();
+        assert_eq!(c.port, 1433);
+        assert!(c.read_only && c.iam.is_none() && !c.uses_ssh());
+        assert_eq!(c.tls, dbui_app::domain::TlsMode::VerifyIdentity);
+        assert_eq!(
+            crate::sql_scaffold::select_statement(c.driver, &TableRef::new("dbo", "orders")),
+            "SELECT TOP (100) *\nFROM [dbo].[orders];\n"
+        );
+        c
+    });
+    let Ok(port) = std::env::var("AMBER_TEST_SQL_PORT") else {
+        return;
+    };
+    config.host = "127.0.0.1".into();
+    config.port = port.parse().unwrap();
+    config.username = "amber_reader".into();
+    config.password = std::env::var("AMBER_TEST_SQL_PASSWORD").unwrap();
+    config.database = "amber_workflows".into();
+    if let Ok(path) = std::env::var("AMBER_TEST_SQL_CA") {
+        config.ca_path = path;
+    } else {
+        config.tls = dbui_app::domain::TlsMode::Require;
+    }
+    view.update(cx, |ui, cx| {
+        let id = config.id;
+        ui.workspace = Workspace::from_configs(vec![config]);
+        ui.connect(id, cx);
+    });
+    settle(&view, cx, |ui| {
+        ui.workspace.active().is_some_and(|e| e.catalog.is_some())
+    });
+    view.update(cx, |ui, cx| {
+        ui.open_table_tab(TableRef::new("dbo", "orders"), cx)
+    });
+    settle_rows(&view, cx);
+    view.update(cx, |ui, cx| {
+        assert_eq!(grid_column(ui, 0), ["1", "2", "3"]);
+        ui.open_sql_tab(cx);
+        set_sql_editor_text(
+            ui,
+            "SELECT o.id, c.nickname FROM [dbo].[orders] o JOIN [dbo].[customers] c ON",
+        );
+    });
+    cx.simulate_keystrokes("space");
+    settle(&view, cx, |ui| {
+        ui.completion
+            .as_ref()
+            .and_then(|c| c.current())
+            .is_some_and(|item| item.kind == crate::sql_complete::CompletionKind::Join)
+    });
+    cx.simulate_keystrokes("tab");
+    view.read_with(cx, |ui, _| {
+        assert!(
+            sql_editor_text(ui).ends_with("o.[customer_id] = c.[id]"),
+            "{}",
+            sql_editor_text(ui)
+        )
+    });
+    cx.simulate_keystrokes("secondary-enter");
+    settle_rows(&view, cx);
+    view.read_with(cx, |ui, _| {
+        assert_eq!(
+            grid_column(ui, 1)
+                .iter()
+                .filter(|s| *s == "첫 고객")
+                .count(),
+            2
+        )
     });
 }

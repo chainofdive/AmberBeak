@@ -79,6 +79,8 @@ This installs the signed release in `~/Applications` and links its setup tool. *
 
 ## Build from source
 
+This branch includes changes after 0.5.5. SQL Server is available for read-only browsing and SELECT over direct TCP with SQL authentication. Use a SELECT-only login. TLS hostname verification is on by default. See [database coverage and priorities (Korean)](docs/DATABASES.ko.md).
+
 Use Rust and Cargo **1.94.0 or newer** (1.100.0 used for development) and native build tools for your platform. The Cargo packages are `amberbeak` for the desktop and `amberbeak-cli` for setup.
 
 ```sh
@@ -94,7 +96,7 @@ On macOS install the Xcode command line tools and Python 3.9+, then run `make bu
 - Create a connection with **⌘N** or open a saved one from **Connections** on the left. Switch connections in the vertical list. Each has its own SQL and table tabs. Check the connection name and environment badge before running a query.
 - Hover over a toolbar button to see what it does and its keyboard shortcut, if available.
 - **SQL** opens a blank editor. **Table** (⌘P) finds a table by name or `schema.table`.
-- **DB** opens another database on the same MySQL or PostgreSQL server in its own connection tab. Choosing it again returns to the existing tab. The saved default database, environment and read-only settings stay intact. For SQLite, **DB** opens the saved connection list.
+- **DB** opens another database on the same MySQL, PostgreSQL or SQL Server instance in its own connection tab. Choosing it again returns to the existing tab. The saved default database, environment and read-only settings stay intact. For SQLite, **DB** opens the saved connection list.
   - On MySQL, the picker shows the last known databases for this connection while it refreshes the list. If the refresh fails, **Retry** keeps your search in place.
 - In **Redis**, use **⌘F** to find a key or pattern. Inspect type, value and expiry. Review edits, deletion and TTL changes before saving. The [Redis guide](docs/REDIS.md) covers password and ACL logins, verified TLS and cluster-mode-disabled ElastiCache. ElastiCache IAM, Cluster and Sentinel are currently unsupported.
 - See [RDS and Aurora IAM](docs/AWS.md) for AWS CLI v2 profiles, SSO login and verified TLS. Password profiles work without the AWS CLI.

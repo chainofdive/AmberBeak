@@ -4,7 +4,7 @@ use super::icons::database_icon;
 use super::{caption, dot, hint, menu_surface, motion};
 use crate::root::DbUi;
 use crate::theme::{metrics, Theme};
-use dbui_app::domain::{Driver, Environment};
+use dbui_app::domain::Environment;
 use dbui_app::{ConnectionEntry, ConnectionStatus};
 use gpui::{
     deferred, div, prelude::*, px, AnyElement, ClickEvent, Context, MouseButton, MouseDownEvent,
@@ -24,7 +24,7 @@ pub(super) fn short_environment(environment: Environment) -> &'static str {
 
 fn database_caption(entry: &ConnectionEntry) -> Option<&str> {
     let config = &entry.config;
-    (matches!(config.driver, Driver::MySql | Driver::Postgres)
+    (config.driver.supports_database_switching()
         && !config.database.is_empty()
         && config.database != config.name)
         .then_some(config.database.as_str())

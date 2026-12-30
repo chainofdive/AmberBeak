@@ -7,7 +7,6 @@ use super::{hint, icon_button, menu_row, menu_surface, motion, toolbar_button};
 use crate::components::palette::PaletteKind;
 use crate::root::DbUi;
 use crate::theme::{metrics, Theme};
-use dbui_app::domain::Driver;
 use gpui::{
     deferred, div, prelude::*, px, AnyElement, ClickEvent, Context, MouseButton, MouseDownEvent,
     SharedString, Window, WindowControlArea,
@@ -103,7 +102,7 @@ impl DbUi {
                         "DB",
                         database_icon(theme.text_muted).into_any_element(),
                         if active.is_some_and(|entry| {
-                            matches!(entry.config.driver, Driver::MySql | Driver::Postgres)
+                            entry.config.driver.supports_database_switching()
                                 && entry.status.is_connected()
                         }) {
                             "Switch database on this server"

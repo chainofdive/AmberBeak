@@ -14,15 +14,28 @@ pub enum Driver {
     MySql,
     Sqlite,
     Redis,
+    #[serde(rename = "sqlserver", alias = "mssql")]
+    SqlServer,
 }
 
 impl Driver {
-    pub const ALL: [Driver; 4] = [
+    pub const ALL: [Driver; 5] = [
         Driver::Postgres,
         Driver::MySql,
         Driver::Sqlite,
         Driver::Redis,
+        Driver::SqlServer,
     ];
+
+    /// Browsers without an implementation of the write contract must never
+    /// expose editing, even if an old config file asks for it.
+    pub fn requires_read_only(self) -> bool {
+        matches!(self, Driver::SqlServer)
+    }
+
+    pub fn supports_database_switching(self) -> bool {
+        matches!(self, Driver::Postgres | Driver::MySql | Driver::SqlServer)
+    }
 
     pub fn supports_rds_iam(self) -> bool {
         matches!(self, Driver::Postgres | Driver::MySql)
@@ -34,6 +47,7 @@ impl Driver {
             Driver::MySql => "MySQL",
             Driver::Sqlite => "SQLite",
             Driver::Redis => "Redis",
+            Driver::SqlServer => "SQL Server",
         }
     }
 
@@ -51,6 +65,7 @@ impl Driver {
             Driver::Postgres => 5432,
             Driver::MySql => 3306,
             Driver::Redis => 6379,
+            Driver::SqlServer => 1433,
             // Not a port at all; kept so the field has something in it.
             Driver::Sqlite => 0,
         }
@@ -66,6 +81,7 @@ impl Driver {
             Driver::Postgres => "postgres",
             Driver::MySql => "",
             Driver::Redis => "0",
+            Driver::SqlServer => "",
             // For SQLite the "database" is the path to the file, and there is
             // no sensible default for that.
             Driver::Sqlite => "",
@@ -84,6 +100,7 @@ impl Driver {
             // SQLite accepts both spellings; double quotes are the standard
             // one and match what the Postgres branch emits.
             Driver::Redis => String::new(),
+            Driver::SqlServer => format!("[{}]", ident.replace(']', "]]")),
             Driver::Sqlite => format!("\"{}\"", ident.replace('"', "\"\"")),
         }
     }
@@ -385,18 +402,20 @@ impl ConnectionConfig {
             username: match driver {
                 Driver::Postgres => "postgres".into(),
                 Driver::MySql => "root".into(),
-                Driver::Sqlite | Driver::Redis => String::new(),
+                Driver::Sqlite | Driver::Redis | Driver::SqlServer => String::new(),
             },
             password: String::new(),
             database: driver.default_database().into(),
-            tls: if driver == Driver::Redis {
+            tls: if driver == Driver::SqlServer {
+                TlsMode::VerifyIdentity
+            } else if driver == Driver::Redis {
                 TlsMode::Disable
             } else {
                 TlsMode::default()
             },
             ca_path: String::new(),
             iam: None,
-            read_only: driver == Driver::Redis,
+            read_only: driver == Driver::Redis || driver.requires_read_only(),
             query_timeout_secs: 0,
             ssh: SshConfig::default(),
             environment: Environment::None,
@@ -465,6 +484,17 @@ impl ConnectionConfig {
             return problems;
         }
 
+        if self.driver.requires_read_only() && !self.read_only {
+            problems.push("This engine currently supports read-only connections.");
+        }
+        if self.driver == Driver::SqlServer {
+            if !matches!(self.tls, TlsMode::Require | TlsMode::VerifyIdentity) {
+                problems.push("Choose Required or Verify host for SQL Server TLS.");
+            }
+            if self.uses_ssh() {
+                problems.push("SQL Server currently requires a direct TCP connection.");
+            }
+        }
         if self.host.trim().is_empty() {
             problems.push("Host is required");
         }
