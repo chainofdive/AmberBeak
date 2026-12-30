@@ -4,7 +4,7 @@
 //! one of these and mutates it as tasks come back, which is what makes the app
 //! layer testable without a window.
 
-use dbui_domain::{Catalog, ConnectionConfig, ConnectionId, Driver, TableRef};
+use dbui_domain::{Catalog, ConnectionConfig, ConnectionId, TableRef};
 use dbui_driver::DatabaseDriver;
 use std::sync::Arc;
 
@@ -87,10 +87,10 @@ impl ConnectionEntry {
     pub fn set_catalog(&mut self, mut catalog: Catalog) {
         // MySQL's schemas are its databases. PostgreSQL schemas belong to
         // a single database and cannot seed the database picker.
-        if self.config.driver == Driver::MySql {
+        if self.config.driver.is_mysql_family() {
             self.database_names = catalog.schemas.iter().map(|s| s.name.clone()).collect();
         }
-        if self.config.driver == Driver::MySql && !self.config.database.is_empty() {
+        if self.config.driver.is_mysql_family() && !self.config.database.is_empty() {
             if let Some(index) = catalog
                 .schemas
                 .iter()
@@ -398,6 +398,7 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dbui_domain::Driver;
 
     fn workspace_with(count: usize) -> Workspace {
         Workspace::from_configs((0..count).map(|_| ConnectionConfig::new(Driver::Postgres)))

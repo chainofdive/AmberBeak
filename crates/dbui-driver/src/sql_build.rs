@@ -94,7 +94,7 @@ pub fn select_page_sql(
             }
         }
         // Both use positional `?`.
-        Driver::MySql | Driver::Sqlite => ("?".to_string(), "?".to_string()),
+        Driver::MySql | Driver::MariaDb | Driver::Sqlite => ("?".to_string(), "?".to_string()),
     };
     BoundSql {
         sql: format!(
@@ -263,7 +263,9 @@ pub fn insert_sql(
                 Driver::Postgres | Driver::Sqlite | Driver::SqlServer => {
                     format!("INSERT INTO {} DEFAULT VALUES", table.quoted(driver))
                 }
-                Driver::MySql => format!("INSERT INTO {} () VALUES ()", table.quoted(driver)),
+                Driver::MySql | Driver::MariaDb => {
+                    format!("INSERT INTO {} () VALUES ()", table.quoted(driver))
+                }
             },
             binds: Vec::new(),
         });
@@ -286,7 +288,9 @@ pub fn truncate_sql(driver: Driver, table: &TableRef) -> String {
     match driver {
         Driver::Redis => String::new(),
         Driver::Postgres => format!("TRUNCATE TABLE {} RESTART IDENTITY", table.quoted(driver)),
-        Driver::MySql | Driver::SqlServer => format!("TRUNCATE TABLE {}", table.quoted(driver)),
+        Driver::MySql | Driver::MariaDb | Driver::SqlServer => {
+            format!("TRUNCATE TABLE {}", table.quoted(driver))
+        }
         // SQLite has no TRUNCATE; an unqualified DELETE is what its own docs
         // point at, and it optimises into the same thing.
         Driver::Sqlite => format!("DELETE FROM {}", table.quoted(driver)),
@@ -310,7 +314,7 @@ fn placeholder(driver: Driver, index: usize) -> String {
     match driver {
         Driver::SqlServer => format!("@P{index}"),
         Driver::Postgres => format!("${index}"),
-        Driver::MySql | Driver::Sqlite => "?".to_string(),
+        Driver::MySql | Driver::MariaDb | Driver::Sqlite => "?".to_string(),
         Driver::Redis => String::new(),
     }
 }

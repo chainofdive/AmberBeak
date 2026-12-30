@@ -36,11 +36,7 @@ impl SqlStyle {
 /// reads them: a backslash escapes in MySQL and in a PostgreSQL `E'...'`
 /// string, and is an ordinary character anywhere else.
 pub fn highlight_spans(text: &str, driver: Driver) -> Vec<(usize, usize, SqlStyle)> {
-    tokenize(
-        text,
-        matches!(driver, Driver::MySql),
-        driver == Driver::SqlServer,
-    )
+    tokenize(text, driver.is_mysql_family(), driver == Driver::SqlServer)
 }
 
 const KEYWORDS: &[&str] = &[

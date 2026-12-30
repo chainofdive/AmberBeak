@@ -38,7 +38,8 @@ pub(super) fn dbeaver(path: &Path) -> Result<Scan> {
             }
         } else {
             let driver = match item["provider"].as_str().unwrap_or_default() {
-                "mysql" | "mariadb" => Driver::MySql,
+                "mysql" => Driver::MySql,
+                "mariadb" => Driver::MariaDb,
                 "postgresql" | "postgres" => Driver::Postgres,
                 "sqlserver" | "mssql" => Driver::SqlServer,
                 _ => {

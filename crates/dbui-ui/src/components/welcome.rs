@@ -28,7 +28,7 @@ impl DbUi {
         let choices = Driver::ALL.map(|driver| {
             let hint = match driver {
                 Driver::Postgres => "Server · 5432",
-                Driver::MySql => "Server · 3306",
+                Driver::MySql | Driver::MariaDb => "Server · 3306",
                 Driver::Sqlite => "Local file",
                 Driver::Redis => "Key browser · 6379",
                 Driver::SqlServer => "Read only · 1433",

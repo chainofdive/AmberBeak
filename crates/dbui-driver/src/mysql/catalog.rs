@@ -142,6 +142,17 @@ pub const COLUMNS: &str = "
      ORDER BY ORDINAL_POSITION
 ";
 
+/// MariaDB already quotes string defaults. Preserve expressions and avoid
+/// double quoting a literal like 'ready' during schema editing.
+pub const MARIA_COLUMNS: &str = "
+    SELECT COLUMN_NAME AS column_name, COLUMN_TYPE AS data_type,
+           IS_NULLABLE AS is_nullable, COLUMN_DEFAULT AS column_default,
+           COLUMN_KEY AS column_key, CAST(ORDINAL_POSITION AS UNSIGNED) AS ordinal
+      FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
+     ORDER BY ORDINAL_POSITION
+";
+
 /// Single-column foreign keys on one table.
 ///
 /// The `HAVING count(*) = 1` is the composite-key filter: a key spanning two

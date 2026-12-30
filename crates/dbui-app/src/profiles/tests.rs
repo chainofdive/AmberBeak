@@ -272,3 +272,26 @@ fn sqlserver_jdbc_preserves_only_simple_endpoints_and_uses_verified_tls() {
     let unsupported = connection_url("jdbc:sqlserver://db.local;integratedSecurity=true").unwrap();
     assert!(!unsupported.problems.is_empty());
 }
+
+#[test]
+fn mariadb_imports_keep_the_driver_and_aurora_stays_mysql() {
+    let jdbc = connection_url("jdbc:mariadb://ops:ignored@db.internal/orders").unwrap();
+    let config = jdbc.config;
+    assert_eq!(config.driver, Driver::MariaDb);
+    assert!(config.read_only && config.password.is_empty());
+    assert_eq!(config.port, 3306);
+    assert_eq!(
+        serde_json::to_string(&config.driver).unwrap(),
+        r#""mariadb""#
+    );
+    assert!(config.validate().is_empty());
+    assert_eq!(
+        connection_url("jdbc:mariadb:aurora://ops@db.internal/orders")
+            .unwrap()
+            .config
+            .driver,
+        Driver::MySql
+    );
+    let source=read(Source::DBeaver,r#"{"connections":{"test":{"name":"Local","provider":"mariadb","configuration":{"host":"db.local","user":"dev","database":"team"}}}}"#).unwrap();
+    assert_eq!(source.candidates[0].config.driver, Driver::MariaDb);
+}

@@ -20,6 +20,7 @@ use sqlx::{AssertSqlSafe, Row as _, SqlSafeStr as _};
 use std::time::{Duration, Instant};
 
 pub struct MySqlDriver {
+    engine: Driver,
     pool: ClientPool<sqlx::MySql>,
     server_version: String,
     read_only: bool,
@@ -72,7 +73,7 @@ impl MySqlDriver {
             .after_connect(move |conn, _meta| {
                 Box::pin(async move {
                     if read_only {
-                        sqlx::query("SET SESSION transaction_read_only = 1")
+                        sqlx::query("SET SESSION TRANSACTION READ ONLY")
                             .execute(&mut *conn)
                             .await?;
                     }
@@ -88,16 +89,26 @@ impl MySqlDriver {
             .await
             .unwrap_or_else(|_| "MySQL".to_string());
 
+        // Profiles imported by older releases labelled MariaDB as MySQL.
+        // Detect the server without changing the persisted profile or its credentials.
+        let engine = if config.driver == Driver::MariaDb
+            || server_version.to_ascii_lowercase().contains("mariadb")
+        {
+            Driver::MariaDb
+        } else {
+            Driver::MySql
+        };
         Ok(Self {
+            engine,
             pool: ClientPool::new(pool, refresh, |pool, token| {
                 let options = pool.connect_options().as_ref().clone().password(token);
                 pool.set_connect_options(options);
             }),
-            sessions: Sessions::new(),
+            sessions: Sessions::new(engine),
             read_only,
             #[cfg(unix)]
             tunnel: None,
-            server_version: format!("MySQL {server_version}"),
+            server_version: format!("{engine} {server_version}"),
         })
     }
 
@@ -163,7 +174,7 @@ impl MySqlDriver {
 #[async_trait]
 impl DatabaseDriver for MySqlDriver {
     fn driver(&self) -> Driver {
-        Driver::MySql
+        self.engine
     }
 
     fn server_version(&self) -> &str {
@@ -285,7 +296,7 @@ impl DatabaseDriver for MySqlDriver {
         };
         let sql = format!(
             "SHOW CREATE {what} {}",
-            TableRef::new(&table.schema, &table.name).quoted(Driver::MySql)
+            TableRef::new(&table.schema, &table.name).quoted(self.engine)
         );
         let row = sqlx::query(AssertSqlSafe(sql.clone()))
             .fetch_one(self.pool.ready().await?)
@@ -312,21 +323,34 @@ impl DatabaseDriver for MySqlDriver {
             .acquire()
             .await
             .map_err(|e| DriverError::catalog(&e))?;
-        let rows = match sqlx::query(catalog::SESSIONS).fetch_all(&mut *conn).await {
+        // MariaDB has no equivalent to MySQL's statement/thread identities.
+        // Its activity list is informational. Do not offer cross-session signals.
+        let details = if self.engine == Driver::MariaDb {
+            catalog::SESSIONS_BASIC
+        } else {
+            catalog::SESSIONS
+        };
+        let rows = match sqlx::query(details).fetch_all(&mut *conn).await {
             Ok(rows) => rows,
             Err(_) => sqlx::query(catalog::SESSIONS_BASIC)
                 .fetch_all(&mut *conn)
                 .await
                 .map_err(|e| DriverError::query(catalog::SESSIONS_BASIC, &e))?,
         };
-        let waits: Option<Vec<(i64, i64)>> =
+        let waits: Option<Vec<(i64, i64)>> = if self.engine == Driver::MariaDb {
+            sqlx::query_as(catalog::WAITS_SYS)
+                .fetch_all(&mut *conn)
+                .await
+                .ok()
+        } else {
             match sqlx::query_as(catalog::WAITS).fetch_all(&mut *conn).await {
                 Ok(pairs) => Some(pairs),
                 Err(_) => sqlx::query_as(catalog::WAITS_SYS)
                     .fetch_all(&mut *conn)
                     .await
                     .ok(),
-            };
+            }
+        };
         Ok(rows
             .iter()
             .filter_map(|row| {
@@ -419,8 +443,8 @@ impl DatabaseDriver for MySqlDriver {
         };
         let sql = format!(
             "SHOW CREATE {what} {}.{}",
-            Driver::MySql.quote_identifier(&object.schema),
-            Driver::MySql.quote_identifier(&object.name)
+            self.engine.quote_identifier(&object.schema),
+            self.engine.quote_identifier(&object.name)
         );
         let row = sqlx::query(AssertSqlSafe(sql.clone()))
             .fetch_one(self.pool.ready().await?)
@@ -457,12 +481,16 @@ impl DatabaseDriver for MySqlDriver {
         // perfectly usable structure pane, just without the arrows.
         let keys = self.foreign_keys(table).await.unwrap_or_default();
 
-        let rows = sqlx::query(catalog::COLUMNS)
-            .bind(&table.schema)
-            .bind(&table.name)
-            .fetch_all(self.pool.ready().await?)
-            .await
-            .map_err(|error| DriverError::catalog(&error))?;
+        let rows = sqlx::query(if self.engine == Driver::MariaDb {
+            catalog::MARIA_COLUMNS
+        } else {
+            catalog::COLUMNS
+        })
+        .bind(&table.schema)
+        .bind(&table.name)
+        .fetch_all(self.pool.ready().await?)
+        .await
+        .map_err(|error| DriverError::catalog(&error))?;
 
         Ok(rows
             .iter()
@@ -486,7 +514,7 @@ impl DatabaseDriver for MySqlDriver {
                         .map(|key| key == "PRI")
                         .unwrap_or(false),
                     ordinal: row
-                        .try_get::<u32, _>("ordinal")
+                        .try_get::<u64, _>("ordinal")
                         .map(|n| n as i32)
                         .unwrap_or(0),
                     references: None,
@@ -523,7 +551,7 @@ impl DatabaseDriver for MySqlDriver {
         order: &[SortKey],
         token: &QueryToken,
     ) -> Result<ResultSet> {
-        let bound = sql_build::select_page_sql(Driver::MySql, table, where_clause, order);
+        let bound = sql_build::select_page_sql(self.engine, table, where_clause, order);
         // Not kept as a prepared statement: `SELECT *` is shaped by the table,
         // and after a column is added PostgreSQL refuses a cached plan whose
         // result type changed -- every later page of the table failed -- and
@@ -552,7 +580,7 @@ impl DatabaseDriver for MySqlDriver {
         where_clause: &str,
         token: &QueryToken,
     ) -> Result<i64> {
-        let bound = sql_build::count_sql(Driver::MySql, table, where_clause);
+        let bound = sql_build::count_sql(self.engine, table, where_clause);
         // The filter is freeform text spliced into the statement, so a count
         // has no parameters of its own -- the same trust model as the editor.
         debug_assert!(bound.binds.is_empty(), "count_sql binds nothing");
@@ -591,19 +619,19 @@ impl DatabaseDriver for MySqlDriver {
         let mut statements = Vec::with_capacity(batch.len());
         for row in &batch.inserts {
             statements.push(
-                sql_build::insert_sql(Driver::MySql, table, &row.values)
+                sql_build::insert_sql(self.engine, table, &row.values)
                     .map_err(|message| DriverError::message("INSERT", message))?,
             );
         }
         for row in &batch.updates {
             statements.push(
-                sql_build::update_sql(Driver::MySql, table, &row.changes, &row.pk)
+                sql_build::update_sql(self.engine, table, &row.changes, &row.pk)
                     .map_err(|message| DriverError::message("UPDATE", message))?,
             );
         }
         for row in &batch.deletes {
             statements.push(
-                sql_build::delete_sql(Driver::MySql, table, &row.pk)
+                sql_build::delete_sql(self.engine, table, &row.pk)
                     .map_err(|message| DriverError::message("DELETE", message))?,
             );
         }
@@ -631,7 +659,7 @@ impl DatabaseDriver for MySqlDriver {
         }
         let checks = crate::conflict::checks(batch);
         for rows in checks.chunks(64) {
-            let check = crate::conflict::select(Driver::MySql, table, rows)?;
+            let check = crate::conflict::select(self.engine, table, rows)?;
             let mut query = sqlx::query(AssertSqlSafe(check.sql.clone())).persistent(false);
             for value in &check.binds {
                 query = bind_value(query, value);
@@ -858,11 +886,19 @@ fn bind_value<'q>(
 
 async fn stop_own(pool: &sqlx::MySqlPool, target: Target) -> Result<bool> {
     let mut conn = pool.acquire().await.map_err(|e| DriverError::catalog(&e))?;
-    let instance: String = sqlx::query_scalar("SELECT @@GLOBAL.server_uuid")
+    if target.instance.is_empty() {
+        return Ok(false);
+    }
+    let identity = if target.instance.starts_with("mariadb:") {
+        "SELECT CONCAT('mariadb:', @@GLOBAL.server_uid)"
+    } else {
+        "SELECT @@GLOBAL.server_uuid"
+    };
+    let instance: String = sqlx::query_scalar(identity)
         .fetch_one(&mut *conn)
         .await
         .map_err(|e| DriverError::catalog(&e))?;
-    if target.instance.is_empty() || target.instance != instance {
+    if target.instance != instance {
         return Ok(false);
     }
     let kill = format!("KILL QUERY {}", target.id);
@@ -874,8 +910,30 @@ async fn stop_own(pool: &sqlx::MySqlPool, target: Target) -> Result<bool> {
 }
 
 impl SessionId for sqlx::MySql {
-    fn session_id(conn: &mut Self::Connection) -> SessionFuture<'_> {
+    fn session_id(conn: &mut Self::Connection, engine: Driver) -> SessionFuture<'_> {
         Box::pin(async move {
+            if engine == Driver::MariaDb {
+                let result=sqlx::query_as::<_,(u64,String)>("SELECT CAST(CONNECTION_ID() AS UNSIGNED), CONCAT('mariadb:', @@GLOBAL.server_uid)")
+                    .fetch_one(&mut *conn).await;
+                return match result {
+                    Ok((id, instance)) => Ok(Target { id, instance }),
+                    // Older MariaDB lacks server_uid. Never send KILL via another
+                    // socket when we cannot prove it belongs to the same server.
+                    Err(sqlx::Error::Database(e))
+                        if e.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>()
+                            .is_some_and(|e| e.number() == 1193) =>
+                    {
+                        let id = sqlx::query_scalar("SELECT CAST(CONNECTION_ID() AS UNSIGNED)")
+                            .fetch_one(conn)
+                            .await?;
+                        Ok(Target {
+                            id,
+                            instance: String::new(),
+                        })
+                    }
+                    Err(e) => Err(e),
+                };
+            }
             let (id, instance): (u64, String) =
                 sqlx::query_as("SELECT CONNECTION_ID(), @@GLOBAL.server_uuid")
                     .fetch_one(conn)
@@ -885,11 +943,22 @@ impl SessionId for sqlx::MySql {
     }
     fn transaction_state(
         conn: &mut Self::Connection,
+        engine: Driver,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = TransactionState> + Send + '_>> {
         Box::pin(async move {
+            if engine == Driver::MariaDb {
+                return match sqlx::query_scalar::<_, i64>(
+                    "SELECT CAST(@@SESSION.in_transaction AS SIGNED)",
+                )
+                .fetch_one(conn)
+                .await
+                {
+                    Ok(0) => TransactionState::Idle,
+                    _ => TransactionState::Open,
+                };
+            }
             // MySQL keeps no session variable for it; the performance schema
-            // does, on by default since 8.0. Without it -- or on MariaDB,
-            // which has no PS_CURRENT_THREAD_ID -- this cannot tell.
+            // does on MySQL, on by default since 8.0.
             let asked = sqlx::raw_sql(
                 "SELECT COUNT(*) FROM performance_schema.events_transactions_current \
                  WHERE THREAD_ID = PS_CURRENT_THREAD_ID() AND STATE = 'ACTIVE'",

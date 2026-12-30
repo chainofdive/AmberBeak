@@ -24,7 +24,7 @@
 //! into the page loads that borrow the other connections, and the console is
 //! never closed for being quiet, which would roll that transaction back.
 
-use dbui_domain::TransactionState;
+use dbui_domain::{Driver, TransactionState};
 use sqlx::{Connection, Database, Pool};
 use std::future::Future;
 use std::pin::Pin;
@@ -59,11 +59,11 @@ type StateFuture<'c> = Pin<Box<dyn Future<Output = TransactionState> + Send + 'c
 /// How an engine names the session a connection is, and says whether it is
 /// in a transaction.
 pub(crate) trait SessionId: Database {
-    fn session_id(conn: &mut Self::Connection) -> SessionFuture<'_>;
+    fn session_id(conn: &mut Self::Connection, engine: Driver) -> SessionFuture<'_>;
 
     /// Asked of the server: sqlx tracks the transactions it opened itself,
     /// not a `BEGIN` somebody typed. An engine that cannot tell says `Idle`.
-    fn transaction_state(conn: &mut Self::Connection) -> StateFuture<'_>;
+    fn transaction_state(conn: &mut Self::Connection, engine: Driver) -> StateFuture<'_>;
 
     /// Tell `session`, from a connection out of `pool`, to stop what it is
     /// running. Best-effort: a statement that already ended ignores it.
@@ -105,6 +105,7 @@ struct Idle<DB: Database> {
 
 /// The cache itself. One per driver, beside its pool.
 pub(crate) struct Sessions<DB: Database> {
+    engine: Driver,
     idle: Mutex<Vec<Idle<DB>>>,
     /// The editor's own connection, while it is not running anything.
     console: Mutex<Option<Idle<DB>>>,
@@ -147,8 +148,9 @@ impl<DB: Database> Sessions<DB> {
 }
 
 impl<DB: SessionId> Sessions<DB> {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(engine: Driver) -> Self {
         Self {
+            engine,
             idle: Mutex::new(Vec::new()),
             console: Mutex::new(None),
             console_state: Mutex::new(TransactionState::Idle),
@@ -232,7 +234,7 @@ impl<DB: SessionId> Sessions<DB> {
             .acquire()
             .await?
             .detach();
-        let session = DB::session_id(&mut conn).await?;
+        let session = DB::session_id(&mut conn, self.engine).await?;
         Ok(Lease {
             conn: Some(conn),
             session,
@@ -323,7 +325,8 @@ impl<DB: SessionId> Lease<'_, DB> {
         }
         let open = self.home.console_transaction() != TransactionState::Idle;
         if open || dbui_domain::may_change_transaction(sql) {
-            let state = DB::transaction_state(self.conn()).await;
+            let engine = self.home.engine;
+            let state = DB::transaction_state(self.conn(), engine).await;
             self.home.set_console_transaction(state);
         }
     }

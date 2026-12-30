@@ -28,7 +28,7 @@ pub fn split_statements_for(driver: Driver, sql: &str) -> Vec<Range<usize>> {
 }
 
 fn backslash_escapes(driver: Driver) -> bool {
-    matches!(driver, Driver::MySql)
+    driver.is_mysql_family()
 }
 
 /// The scan behind both. Besides quotes and comments it knows two things a

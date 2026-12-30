@@ -286,7 +286,7 @@ impl Value {
                 let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
                 match driver {
                     Driver::Postgres => format!("'\\x{hex}'"),
-                    Driver::MySql | Driver::Sqlite => format!("X'{hex}'"),
+                    Driver::MySql | Driver::MariaDb | Driver::Sqlite => format!("X'{hex}'"),
                     Driver::Redis => String::new(),
                     Driver::SqlServer => format!("0x{hex}"),
                 }
@@ -301,7 +301,7 @@ impl Value {
 fn quote_sql(text: &str, driver: Driver) -> String {
     let escaped = text.replace('\'', "''");
     match driver {
-        Driver::MySql => format!("'{}'", escaped.replace('\\', "\\\\")),
+        Driver::MySql | Driver::MariaDb => format!("'{}'", escaped.replace('\\', "\\\\")),
         Driver::SqlServer => format!("N'{escaped}'"),
         _ => format!("'{escaped}'"),
     }

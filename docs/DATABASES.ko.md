@@ -40,3 +40,15 @@
 cargo test --locked --workspace --test sqlserver -- --ignored
 cargo test --locked --workspace sqlserver_profile_prepares -- --test-threads=1
 ```
+
+## MariaDB
+
+**⌘N → MariaDB**를 선택한 다음 호스트, 포트(기본 3306), 사용자 이름과 암호를 넣으세요. Database를 비워 두면 접근할 수 있는 DB 목록을 봅니다. **Verify host**로 서버 인증서를 확인할 수 있습니다. 기존 MySQL 프로필로 MariaDB에 연결하면 서버 버전으로 엔진을 식별합니다. 저장된 프로필을 다시 쓰지 않습니다.
+
+MariaDB 10.11.20 및 11.4.14에서 테이블 탐색, 단일 열 외래 키, 문자열 기본값, 인덱스, 한글과 BIT 저장, SQL 편집기의 트랜잭션과 롤백, 읽기 전용 연결, 실행 중 쿼리 취소를 확인했습니다. 세션 목록은 조회 전용입니다. 서버 식별자를 제공하지 않는 구버전에서는 별도 연결로 KILL을 보내지 않습니다. MariaDB 프로필에는 RDS IAM 옵션을 제공하지 않습니다.
+
+개발자 테스트는 루프백에서 실행하는 임시 서버와 전용 DB `amber_workflows`, 이 DB에만 생성·변경 권한이 있는 `amber_test` 로그인을 사용합니다. 포트와 임시 비밀번호를 `AMBER_TEST_MARIA_PORT`, `MARIADB_PASSWORD`로 설정하고 아래 명령을 실행합니다. 테스트는 고유한 이름의 테이블을 생성하고 정상 종료 시 삭제합니다.
+
+```sh
+cargo test --locked --workspace --test mariadb -- --ignored
+```

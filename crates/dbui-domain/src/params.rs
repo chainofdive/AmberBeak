@@ -30,14 +30,14 @@ pub fn find(driver: Driver, sql: &str) -> Vec<Param> {
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
-            b'\'' => i = skip_quoted(bytes, i, b'\'', driver == Driver::MySql),
-            b'"' => i = skip_quoted(bytes, i, b'"', driver == Driver::MySql),
+            b'\'' => i = skip_quoted(bytes, i, b'\'', driver.is_mysql_family()),
+            b'"' => i = skip_quoted(bytes, i, b'"', driver.is_mysql_family()),
             b'`' => i = skip_quoted(bytes, i, b'`', false),
             b'[' if driver == Driver::SqlServer => i = skip_quoted(bytes, i, b']', false),
             b'-' if bytes.get(i + 1) == Some(&b'-') => {
                 i = memchr(b'\n', bytes, i).unwrap_or(bytes.len());
             }
-            b'#' if driver == Driver::MySql => {
+            b'#' if driver.is_mysql_family() => {
                 i = memchr(b'\n', bytes, i).unwrap_or(bytes.len());
             }
             b'/' if bytes.get(i + 1) == Some(&b'*') => {

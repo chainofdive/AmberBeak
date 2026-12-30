@@ -71,7 +71,7 @@ pub async fn connect(config: &ConnectionConfig) -> Result<Arc<dyn DatabaseDriver
     match config.driver {
         Driver::Postgres => Ok(Arc::new(postgres::PostgresDriver::connect(config).await?)),
         Driver::SqlServer => Ok(Arc::new(sqlserver::SqlServerDriver::connect(config).await?)),
-        Driver::MySql => Ok(Arc::new(mysql::MySqlDriver::connect(config).await?)),
+        Driver::MySql | Driver::MariaDb => Ok(Arc::new(mysql::MySqlDriver::connect(config).await?)),
         Driver::Sqlite => Ok(Arc::new(sqlite::SqliteDriver::connect(config).await?)),
         Driver::Redis => Err(DriverError::message(
             "",
@@ -122,7 +122,7 @@ async fn connect_through_ssh(config: &ConnectionConfig) -> Result<Arc<dyn Databa
             Ok(Arc::new(driver))
         }
         Driver::SqlServer => Err(DriverError::message("", "SQL Server requires direct TCP.")),
-        Driver::MySql => {
+        Driver::MySql | Driver::MariaDb => {
             let mut driver = mysql::MySqlDriver::connect(&through)
                 .await
                 .map_err(relabel)?;

@@ -84,7 +84,9 @@ fn plural(n: u64) -> &'static str {
 pub fn default_schemas(driver: Driver, catalog: &Catalog, database: &str) -> Vec<String> {
     let all = catalog.schemas.iter().map(|schema| schema.name.clone());
     match driver {
-        Driver::MySql if !database.is_empty() => all.filter(|name| name == database).collect(),
+        Driver::MySql | Driver::MariaDb if !database.is_empty() => {
+            all.filter(|name| name == database).collect()
+        }
         _ => all.collect(),
     }
 }
@@ -122,7 +124,7 @@ pub async fn dump(
     // the tables can come in any order. (Postgres adds its keys after the
     // data instead, so it needs no switch.)
     match engine {
-        Driver::MySql => w.statement("SET FOREIGN_KEY_CHECKS = 0")?,
+        Driver::MySql | Driver::MariaDb => w.statement("SET FOREIGN_KEY_CHECKS = 0")?,
         Driver::Sqlite => w.statement("PRAGMA foreign_keys = OFF")?,
         Driver::Postgres => {}
         Driver::Redis | Driver::SqlServer => {
@@ -149,7 +151,7 @@ pub async fn dump(
             // A MySQL schema is a database, and its tables are written
             // unqualified by the server's own CREATE TABLE -- so they land in
             // whichever database is in use.
-            Driver::MySql => {
+            Driver::MySql | Driver::MariaDb => {
                 w.statement(&format!(
                     "CREATE DATABASE IF NOT EXISTS {}",
                     engine.quote_identifier(schema_name)
@@ -257,7 +259,7 @@ pub async fn dump(
         }
         // MySQL's code goes in the database it came from; `USE` again, in
         // case the next schema's section moved on.
-        if engine == Driver::MySql && !code.is_empty() {
+        if engine.is_mysql_family() && !code.is_empty() {
             code.insert(0, format!("USE {}", engine.quote_identifier(schema_name)));
         }
         if !code.is_empty() {
@@ -276,7 +278,7 @@ pub async fn dump(
     }
 
     match engine {
-        Driver::MySql => w.statement("SET FOREIGN_KEY_CHECKS = 1")?,
+        Driver::MySql | Driver::MariaDb => w.statement("SET FOREIGN_KEY_CHECKS = 1")?,
         Driver::Sqlite => w.statement("PRAGMA foreign_keys = ON")?,
         Driver::Postgres => {}
         Driver::Redis | Driver::SqlServer => {

@@ -133,7 +133,7 @@ pub fn templates(driver: Driver, table: Option<&TableRef>) -> Vec<Template> {
 
     // Postgres and SQLite spell an upsert the same way; MySQL does not.
     let upsert = match driver {
-        Driver::MySql => format!(
+        Driver::MySql | Driver::MariaDb => format!(
             "INSERT INTO {name} (id, {column})\nVALUES (1, 'value')\n\
              ON DUPLICATE KEY UPDATE\n  {column} = VALUES({column});\n"
         ),
@@ -199,7 +199,7 @@ pub fn templates(driver: Driver, table: Option<&TableRef>) -> Vec<Template> {
         },
         Template {
             name: "INSERT or update",
-            about: if matches!(driver, Driver::MySql) {
+            about: if driver.is_mysql_family() {
                 "ON DUPLICATE KEY UPDATE"
             } else {
                 "ON CONFLICT DO UPDATE"

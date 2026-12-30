@@ -147,7 +147,7 @@ impl PostgresDriver {
                 let options = pool.connect_options().as_ref().clone().password(token);
                 pool.set_connect_options(options);
             }),
-            sessions: Sessions::new(),
+            sessions: Sessions::new(Driver::Postgres),
             read_only,
             #[cfg(unix)]
             tunnel: None,
@@ -912,7 +912,7 @@ async fn stop_own(pool: &sqlx::PgPool, target: Target) -> Result<bool> {
 }
 
 impl SessionId for sqlx::Postgres {
-    fn session_id(conn: &mut Self::Connection) -> SessionFuture<'_> {
+    fn session_id(conn: &mut Self::Connection, _: Driver) -> SessionFuture<'_> {
         Box::pin(async move {
             let (id, instance): (i32, String) = sqlx::query_as(catalog::CURRENT_SOCKET)
                 .fetch_one(conn)
@@ -925,6 +925,7 @@ impl SessionId for sqlx::Postgres {
     }
     fn transaction_state(
         conn: &mut Self::Connection,
+        _: Driver,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = TransactionState> + Send + '_>> {
         Box::pin(async move {
             // Outside a transaction block every statement is its own

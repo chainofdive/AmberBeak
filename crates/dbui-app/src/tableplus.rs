@@ -269,7 +269,8 @@ fn map_driver(label: &str) -> Option<Driver> {
     match label.trim().to_ascii_lowercase().as_str() {
         "postgresql" | "postgres" => Some(Driver::Postgres),
         "sqlserver" | "sql server" | "mssql" => Some(Driver::SqlServer),
-        "mysql" | "mariadb" => Some(Driver::MySql),
+        "mysql" => Some(Driver::MySql),
+        "mariadb" => Some(Driver::MariaDb),
         _ => None,
     }
 }

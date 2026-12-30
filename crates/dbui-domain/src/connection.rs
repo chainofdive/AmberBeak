@@ -16,15 +16,17 @@ pub enum Driver {
     Redis,
     #[serde(rename = "sqlserver", alias = "mssql")]
     SqlServer,
+    MariaDb,
 }
 
 impl Driver {
-    pub const ALL: [Driver; 5] = [
+    pub const ALL: [Driver; 6] = [
         Driver::Postgres,
         Driver::MySql,
         Driver::Sqlite,
         Driver::Redis,
         Driver::SqlServer,
+        Driver::MariaDb,
     ];
 
     /// Browsers without an implementation of the write contract must never
@@ -33,8 +35,15 @@ impl Driver {
         matches!(self, Driver::SqlServer)
     }
 
+    pub fn is_mysql_family(self) -> bool {
+        matches!(self, Driver::MySql | Driver::MariaDb)
+    }
+
     pub fn supports_database_switching(self) -> bool {
-        matches!(self, Driver::Postgres | Driver::MySql | Driver::SqlServer)
+        matches!(
+            self,
+            Driver::Postgres | Driver::MySql | Driver::MariaDb | Driver::SqlServer
+        )
     }
 
     pub fn supports_rds_iam(self) -> bool {
@@ -45,6 +54,7 @@ impl Driver {
         match self {
             Driver::Postgres => "PostgreSQL",
             Driver::MySql => "MySQL",
+            Driver::MariaDb => "MariaDB",
             Driver::Sqlite => "SQLite",
             Driver::Redis => "Redis",
             Driver::SqlServer => "SQL Server",
@@ -63,7 +73,7 @@ impl Driver {
     pub fn default_port(self) -> u16 {
         match self {
             Driver::Postgres => 5432,
-            Driver::MySql => 3306,
+            Driver::MySql | Driver::MariaDb => 3306,
             Driver::Redis => 6379,
             Driver::SqlServer => 1433,
             // Not a port at all; kept so the field has something in it.
@@ -79,7 +89,7 @@ impl Driver {
     pub fn default_database(self) -> &'static str {
         match self {
             Driver::Postgres => "postgres",
-            Driver::MySql => "",
+            Driver::MySql | Driver::MariaDb => "",
             Driver::Redis => "0",
             Driver::SqlServer => "",
             // For SQLite the "database" is the path to the file, and there is
@@ -96,7 +106,7 @@ impl Driver {
     pub fn quote_identifier(self, ident: &str) -> String {
         match self {
             Driver::Postgres => format!("\"{}\"", ident.replace('"', "\"\"")),
-            Driver::MySql => format!("`{}`", ident.replace('`', "``")),
+            Driver::MySql | Driver::MariaDb => format!("`{}`", ident.replace('`', "``")),
             // SQLite accepts both spellings; double quotes are the standard
             // one and match what the Postgres branch emits.
             Driver::Redis => String::new(),
@@ -401,7 +411,7 @@ impl ConnectionConfig {
             port: driver.default_port(),
             username: match driver {
                 Driver::Postgres => "postgres".into(),
-                Driver::MySql => "root".into(),
+                Driver::MySql | Driver::MariaDb => "root".into(),
                 Driver::Sqlite | Driver::Redis | Driver::SqlServer => String::new(),
             },
             password: String::new(),

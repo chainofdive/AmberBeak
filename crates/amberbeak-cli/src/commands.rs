@@ -323,7 +323,7 @@ pub fn open(name: &str, table: Option<&str>, schema: Option<&str>) -> Result<Val
         let schema = schema.unwrap_or(match c.driver {
             Driver::Postgres => "public",
             Driver::SqlServer => "dbo",
-            Driver::MySql => &c.database,
+            Driver::MySql | Driver::MariaDb => &c.database,
             Driver::Sqlite => "main",
             Driver::Redis => return Err("Redis has a key browser. Omit --table and --schema."),
         });

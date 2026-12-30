@@ -103,6 +103,7 @@ impl Theme {
         match driver {
             Driver::Postgres => rgb(0x4a90d9),
             Driver::MySql => rgb(0xe48e00),
+            Driver::MariaDb => rgb(0x5695a1),
             Driver::Sqlite => rgb(0x6bbf59),
             Driver::Redis => rgb(0xda4c41),
             Driver::SqlServer => rgb(0xca668c),

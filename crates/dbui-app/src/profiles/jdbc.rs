@@ -186,9 +186,10 @@ pub fn connection_url(text: &str) -> Result<Candidate> {
         .ok_or("Expected a supported database connection URL.")?;
     let normalized = scheme.to_ascii_lowercase();
     let driver = match normalized.strip_prefix("jdbc:").unwrap_or(&normalized) {
-        "mysql" | "mysql:aws" | "aws:mysql" | "aws-wrapper:mysql" | "mariadb"
-        | "mariadb:aurora" | "mysql:aurora" => Driver::MySql,
+        "mysql" | "mysql:aws" | "aws:mysql" | "aws-wrapper:mysql" | "mariadb:aurora"
+        | "mysql:aurora" => Driver::MySql,
         "postgresql" | "postgres" | "aws-wrapper:postgresql" => Driver::Postgres,
+        "mariadb" => Driver::MariaDb,
         "sqlserver" | "mssql" => Driver::SqlServer,
         "redis" | "rediss" => Driver::Redis,
         s if s.starts_with("redis:") || s.starts_with("redis+") => {

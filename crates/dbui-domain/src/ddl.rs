@@ -157,7 +157,7 @@ pub fn alter_column(
         }
         // MySQL has no "change just the nullability": MODIFY restates the
         // whole column, and anything left out of it is lost.
-        Driver::MySql => statements.push(format!(
+        Driver::MySql | Driver::MariaDb => statements.push(format!(
             "ALTER TABLE {target} MODIFY COLUMN {}",
             after.definition(driver)
         )),
@@ -231,7 +231,7 @@ pub fn create_index(
 pub fn drop_index(driver: Driver, table: &TableRef, name: &str) -> Vec<String> {
     vec![match driver {
         // MySQL's indexes belong to their table, and are dropped from it.
-        Driver::MySql => format!(
+        Driver::MySql | Driver::MariaDb => format!(
             "DROP INDEX {} ON {}",
             driver.quote_identifier(name),
             table.quoted(driver)

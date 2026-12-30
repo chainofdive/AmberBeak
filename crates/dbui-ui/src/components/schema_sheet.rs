@@ -787,7 +787,7 @@ impl DbUi {
                             )
                             .children(body)
                             .child(caption("SQL", theme))
-                            .when(driver==Driver::MySql,|sheet|sheet.child(div().text_size(metrics::text_size_small())
+                            .when(driver.is_mysql_family(),|sheet|sheet.child(div().text_size(metrics::text_size_small())
                                 .text_color(theme.warning).child("MySQL commits DDL immediately. Earlier statements can remain applied.")))
                             .child(
                                 div()

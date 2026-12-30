@@ -129,7 +129,7 @@ impl ReadGrant {
             )
             || !matches!(
                 config.driver,
-                Driver::Sqlite | Driver::Postgres | Driver::MySql
+                Driver::Sqlite | Driver::Postgres | Driver::MySql | Driver::MariaDb
             )
         {
             return Err("Choose a tagged, non-production, read-only SQL connection.");
