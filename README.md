@@ -2,7 +2,7 @@
 
 # AmberBeak
 
-[한국어](README.ko.md) · **[Mac download](https://github.com/chainofdive/AmberBeak/releases/latest)** · [SQLite demo](#try-the-sqlite-sample) · [dbui fork](#changes-from-dbui)
+[한국어](README.ko.md) · **[Mac download](https://github.com/chainofdive/AmberBeak/releases/latest)** · [SQLite demo](#try-the-sqlite-sample) · [Performance](docs/PERFORMANCE.md) · [dbui fork](#changes-from-dbui)
 
 A free, native desktop client for **PostgreSQL, MySQL, SQLite and standalone Redis**. Switch connections on the left to return to each database’s SQL and table tabs. Check the environment at the top before running a query.
 
@@ -58,7 +58,7 @@ AmberBeak is a community fork of [JosueRhea/dbui 0.6.0](https://github.com/Josue
 | Production colors and write confirmations | Production connections also disable automatic SQL history, draft restoration and the external assistant. |
 | Universal DMG with a built-in updater | Signed and notarized Apple Silicon ZIP with Sparkle updates from GitHub Releases. |
 
-[Validation and benchmarks](docs/VALIDATION.md) · [Build checks](https://github.com/chainofdive/AmberBeak/actions/workflows/desktop.yml)
+[Validation history](docs/VALIDATION.md) · [Build checks](https://github.com/chainofdive/AmberBeak/actions/workflows/desktop.yml)
 
 ## Install on a Mac
 

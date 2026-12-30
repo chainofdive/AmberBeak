@@ -1,5 +1,7 @@
 # Desktop preview validation
 
+See [AmberBeak 0.5.5 performance on macOS](PERFORMANCE.md) for memory use, startup, tab switching, table browsing and CSV export results.
+
 The performance measurements below cover the desktop preview on one development Mac before the rename to AmberBeak. The commands use the current package name. The supported file database is SQLite. See [build instructions](../README.md), [AWS setup](AWS.md) and [Desktop CI](https://github.com/chainofdive/AmberBeak/actions/workflows/desktop.yml).
 
 ## SQLite sample in the README

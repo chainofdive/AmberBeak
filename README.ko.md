@@ -2,7 +2,7 @@
 
 # AmberBeak
 
-[English](README.md) · **[Mac용 앱 받기](https://github.com/chainofdive/AmberBeak/releases/latest)** · [SQLite 체험](#sqlite-샘플로-체험하기) · [dbui와 비교](#원작-dbui와의-차이)
+[English](README.md) · **[Mac용 앱 받기](https://github.com/chainofdive/AmberBeak/releases/latest)** · [SQLite 체험](#sqlite-샘플로-체험하기) · [성능 측정](docs/PERFORMANCE.ko.md) · [dbui와 비교](#원작-dbui와의-차이)
 
 **PostgreSQL, MySQL, SQLite, 단일 서버 Redis**를 지원하는 무료 데스크톱 앱입니다. 왼쪽에서 연결을 전환해도 DB별로 SQL과 테이블 탭이 유지됩니다. 쿼리를 실행하기 전에 상단에서 접속 환경을 확인하세요.
 

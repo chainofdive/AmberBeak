@@ -1,0 +1,137 @@
+diff --git a/crates/dbui-ui/src/probe.rs b/crates/dbui-ui/src/probe.rs
+index f92ca9d..8c7d6f4 100644
+--- a/crates/dbui-ui/src/probe.rs
++++ b/crates/dbui-ui/src/probe.rs
+@@ -7,6 +7,8 @@ use dbui_app::domain::{ConnectionConfig, Driver, TableRef, TlsMode};
+ use gpui::{App, Entity, FocusHandle, ScrollStrategy, Window};
+ use std::time::{Duration, Instant};
+
++mod tabs;
++
+ const PAGES: usize = 20;
+ const STEPS: usize = 220;
+
+@@ -14,6 +16,7 @@ pub fn start(target: FocusHandle, root: Entity<DbUi>, window: &mut Window, cx: &
+     assert!(target.is_focused(window));
+     eprintln!("AMBERBEAK_FRAME_READY");
+     let driver = match std::env::var("AMBERBEAK_GRID_PROBE").as_deref() {
++        Ok("sqlite-tabs") => return tabs::start(root, window, cx),
+         Ok("pg") => Driver::Postgres,
+         Ok("mysql") => Driver::MySql,
+         _ => {
+diff --git a/crates/dbui-ui/src/probe/tabs.rs b/crates/dbui-ui/src/probe/tabs.rs
+new file mode 100644
+index 0000000..f16c372
+--- /dev/null
++++ b/crates/dbui-ui/src/probe/tabs.rs
+@@ -0,0 +1,110 @@
++//! The Python sampler creates an isolated SQLite file and acknowledges each
++//! checkpoint. A restored tab alone does not imply that its rows are loaded.
++use super::{App, ConnectionConfig, DbUi, Driver, Duration, Entity, Instant, TableRef, Window};
++use std::path::PathBuf;
++
++const TABLES: usize = 10;
++const SWITCHES: usize = 100;
++
++pub(super) fn start(root: Entity<DbUi>, window: &mut Window, cx: &mut App) {
++    let dir = PathBuf::from(std::env::var_os("AMBERBEAK_CONFIG_DIR").unwrap());
++    let path = dir.join("tabs.sqlite");
++    assert!(path.is_file());
++    let mut config = ConnectionConfig::new(Driver::Sqlite);
++    config.database = path.to_str().unwrap().to_owned();
++    config.read_only = true;
++    root.update(cx, |view, cx| {
++        assert!(view.workspace.is_empty());
++        let id = view.workspace.add(config);
++        view.connect(id, cx);
++    });
++    Run {
++        root,
++        dir,
++        start: Instant::now(),
++        phase: Phase::Connecting,
++        switches: Vec::with_capacity(SWITCHES),
++    }
++    .schedule(window);
++}
++
++enum Phase {
++    Connecting,
++    Fetching,
++    Painted,
++    Sampling(PathBuf),
++    Switching(Instant),
++}
++
++struct Run {
++    root: Entity<DbUi>,
++    dir: PathBuf,
++    start: Instant,
++    phase: Phase,
++    switches: Vec<f64>,
++}
++
++impl Run {
++    fn schedule(self, window: &mut Window) {
++        window.on_next_frame(move |window, cx| self.step(window, cx));
++        window.refresh();
++    }
++
++    fn load_next(&mut self, cx: &mut App) {
++        self.root.update(cx, |view, cx| {
++            let name = format!("grid_{}", view.tabs.items.len() + 1);
++            view.open_table_tab(TableRef::new("main", name), cx);
++        });
++        self.phase = Phase::Fetching;
++    }
++
++    fn switch(&mut self, cx: &mut App) {
++        let next = self.switches.len() % TABLES;
++        self.phase = Phase::Switching(Instant::now());
++        self.root.update(cx, |view, cx| view.activate_tab(next, cx));
++    }
++
++    fn step(mut self, window: &mut Window, cx: &mut App) {
++        let now = Instant::now();
++        assert!(
++            self.start.elapsed() < Duration::from_secs(60),
++            "tab probe timed out"
++        );
++        let view = self.root.read(cx);
++        let count = view.tabs.items.len();
++        match &self.phase {
++            Phase::Connecting if view.workspace.active_driver().is_some() => self.load_next(cx),
++            Phase::Fetching if view.loads_in_flight == 0 => self.phase = Phase::Painted,
++            Phase::Painted if matches!(count, 1 | 5 | TABLES) => {
++                for tab in &view.tabs.items {
++                    let result = tab.result().expect("resident table page");
++                    assert_eq!((result.set.rows.len(), result.set.columns.len()), (500, 20));
++                }
++                self.phase = Phase::Sampling(self.dir.join(format!("sampled-{count}")));
++                eprintln!("AMBERBEAK_LOADED {count}");
++            }
++            Phase::Painted => self.load_next(cx),
++            Phase::Sampling(ack) if ack.is_file() => {
++                if count < TABLES {
++                    self.load_next(cx);
++                } else {
++                    self.switch(cx);
++                }
++            }
++            Phase::Switching(start) => {
++                assert_eq!(view.tabs.active, self.switches.len() % TABLES);
++                assert_eq!(view.loads_in_flight, 0);
++                self.switches
++                    .push(now.duration_since(*start).as_secs_f64() * 1000.);
++                if self.switches.len() == SWITCHES {
++                    eprintln!("AMBERBEAK_SWITCH_MS {:?}", self.switches);
++                    cx.quit();
++                    return;
++                }
++                self.switch(cx);
++            }
++            _ => {}
++        }
++        self.schedule(window);
++    }
++}

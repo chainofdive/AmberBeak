@@ -1,0 +1,8 @@
+Running pg
+page_ms n=20 median=20.20 p95=53.93 max=57.02
+frame_ms n=220 median=10.00 p95=10.97 max=16.26
+AMBERBEAK_GRID_DONE
+Running mysql
+page_ms n=20 median=23.60 p95=40.54 max=50.31
+frame_ms n=220 median=10.00 p95=10.96 max=20.08
+AMBERBEAK_GRID_DONE
