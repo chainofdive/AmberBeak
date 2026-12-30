@@ -180,7 +180,10 @@ impl ReadGrant {
         if config != &self.config {
             return Err("This profile changed. Review it and restart the server.");
         }
-        if args.values().any(Value::is_null) || (tool == "read_schema" && args.len() != 1) {
+        if !matches!(tool, "read_schema" | "select_rows")
+            || args.values().any(Value::is_null)
+            || (tool == "read_schema" && args.len() != 1)
+        {
             return Err(INVALID);
         }
         let request: Select =
@@ -193,55 +196,137 @@ impl ReadGrant {
             0 => 10,
             v => u64::from(v.min(10)),
         });
-        crate::aws::runtime()?.block_on(async{
-            tokio::time::timeout(timeout,async {
-                let db=dbui_app::connect_driver(&config).await.map_err(|_|UNAVAILABLE)?;
-                let result=async{
-                    let columns=db.columns(&projection.table).await.map_err(|_|UNAVAILABLE)?;
-                    let mut public=Vec::new();
-                    for name in &projection.columns {
-                        let col=columns.iter().find(|c|c.name==*name).ok_or(UNAVAILABLE)?;
-                        public.push(json!({"name":col.name,"type":col.data_type,"nullable":col.nullable,"primary_key":col.is_primary_key}));
-                    }
-                    if tool=="read_schema" {
-                        let body=json!({"table":request.table,"columns":public});
-                        return if body.to_string().len()<=MAX_RESPONSE {Ok(body)} else {Err(UNAVAILABLE)};
-                    }
-                    let result=db.execute(&sql).await.map_err(|_|UNAVAILABLE)?;
-                    let set=result.rows().ok_or(UNAVAILABLE)?;
-                    let expected=request.columns.as_ref().unwrap_or(&projection.columns);
-                    if !set.columns.iter().map(|c|&c.name).eq(expected.iter()) {return Err(UNAVAILABLE);}
-                    let mut clipped=false;
-                    let rows=set.rows.iter().take(limit).map(|row|{
-                        row.0.iter().map(|v|match v {
-                            Cell::Null=>Value::Null,
-                            Cell::Bytes(bytes)=>{clipped=true;json!(format!("[{} bytes]",bytes.len()))},
-                            Cell::Unsupported(_)|Cell::Default=>{clipped=true;json!("[unsupported]")},
-                            _=>{
-                                let s=v.to_text();
-                                if s.len()<=512 {Value::String(s)} else {
-                                    clipped=true;
-                                    let mut end=512;
-                                    while !s.is_char_boundary(end){end-=1;}
-                                    json!(format!("{}…",&s[..end]))
-                                }
-                            }
-                        }).collect::<Vec<_>>()
-                    }).collect::<Vec<_>>();
-                    let body=json!({"columns":expected,"rows":rows,"has_more":set.truncated||set.rows.len()>limit,"cells_clipped":clipped});
-                    if body.to_string().len()>MAX_RESPONSE {return Err("Select fewer rows or columns.");}
-                    Ok(body)
-                }.await;
+        crate::aws::runtime()?.block_on(async {
+            let read = async {
+                let db = dbui_app::connect_driver(&config)
+                    .await
+                    .map_err(|_| UNAVAILABLE)?;
+                let result = projection
+                    .fetch(db.as_ref(), tool, &request, &sql, limit)
+                    .await;
                 db.close().await;
                 result
-            }).await.map_err(|_|"Read timed out. Reduce the request or check the connection.")?
+            };
+            tokio::time::timeout(timeout, read)
+                .await
+                .map_err(|_| "Read timed out. Reduce the request or check the connection.")?
         })
     }
+}
+
+impl Projection {
+    async fn fetch(
+        &self,
+        db: &dyn dbui_app::DatabaseDriver,
+        tool: &str,
+        request: &Select,
+        sql: &str,
+        limit: usize,
+    ) -> Result<Value> {
+        // Re-read metadata in case the database changed after startup. Do
+        // not include other columns or echo a database error to the host.
+        let columns = db.columns(&self.table).await.map_err(|_| UNAVAILABLE)?;
+        let mut public = Vec::with_capacity(self.columns.len());
+        for name in &self.columns {
+            let col = columns
+                .iter()
+                .find(|c| c.name == *name)
+                .ok_or(UNAVAILABLE)?;
+            if tool == "read_schema" {
+                public.push(json!({
+                    "name": col.name, "type": col.data_type,
+                    "nullable": col.nullable, "primary_key": col.is_primary_key
+                }));
+            }
+        }
+        if tool == "read_schema" {
+            let body = json!({"table":request.table,"columns":public});
+            return (body.to_string().len() <= MAX_RESPONSE)
+                .then_some(body)
+                .ok_or(UNAVAILABLE);
+        }
+        let result = db.execute(sql).await.map_err(|_| UNAVAILABLE)?;
+        let set = result.rows().ok_or(UNAVAILABLE)?;
+        let expected = request.columns.as_ref().unwrap_or(&self.columns);
+        if !set.columns.iter().map(|c| &c.name).eq(expected.iter()) {
+            return Err(UNAVAILABLE);
+        }
+        let mut clipped = false;
+        let mut rows = Vec::with_capacity(set.rows.len().min(limit));
+        for row in set.rows.iter().take(limit) {
+            if row.len() != expected.len() {
+                return Err(UNAVAILABLE);
+            }
+            rows.push(
+                row.0
+                    .iter()
+                    .map(|cell| response_cell(cell, &mut clipped))
+                    .collect::<Vec<_>>(),
+            );
+        }
+        let body = json!({
+            "columns": expected, "rows": rows,
+            "has_more": set.truncated || set.rows.len() > limit,
+            "cells_clipped": clipped
+        });
+        if body.to_string().len() > MAX_RESPONSE {
+            return Err("Select fewer rows or columns.");
+        }
+        Ok(body)
+    }
+}
+
+fn response_cell(cell: &Cell, clipped: &mut bool) -> Value {
+    const CAP: usize = 512;
+    let formatted;
+    let text = match cell {
+        Cell::Null => return Value::Null,
+        Cell::Bytes(bytes) => {
+            *clipped = true;
+            return json!(format!("[{} bytes]", bytes.len()));
+        }
+        Cell::Unsupported(_) | Cell::Default => {
+            *clipped = true;
+            return json!("[unsupported]");
+        }
+        Cell::Text(s) | Cell::Json(s) | Cell::Temporal(s) | Cell::Decimal(s) | Cell::Uuid(s) => s,
+        other => {
+            formatted = other.to_text();
+            &formatted
+        }
+    };
+    if text.len() <= CAP {
+        return Value::String(text.clone());
+    }
+    *clipped = true;
+    let end = text.floor_char_boundary(CAP - '…'.len_utf8());
+    Value::String(format!("{}…", &text[..end]))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mcp_cell_limit_includes_the_ellipsis_and_keeps_utf8_whole() {
+        let mut clipped = false;
+        assert_eq!(response_cell(&Cell::Null, &mut clipped), Value::Null);
+        assert_eq!(
+            response_cell(&Cell::Text("a".repeat(512)), &mut clipped),
+            "a".repeat(512)
+        );
+        assert!(!clipped);
+        for text in ["a".repeat(513), "가".repeat(200), "🍊".repeat(200)] {
+            let value = response_cell(&Cell::Text(text.clone()), &mut clipped);
+            let shown = value.as_str().unwrap();
+            assert!(clipped && shown.len() <= 512);
+            assert!(text.starts_with(shown.strip_suffix('…').unwrap()));
+        }
+        assert_eq!(
+            response_cell(&Cell::Bytes(vec![1, 2, 3]), &mut clipped),
+            "[3 bytes]"
+        );
+    }
+
     #[test]
     fn mcp_builds_only_bounded_reads_from_granted_columns() {
         let t = Projection::parse("main.line items:id,order,quoted\"name").unwrap();
