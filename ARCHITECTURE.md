@@ -44,7 +44,7 @@ See [AWS authentication](docs/AWS.md) for the required TLS settings.
 
 MongoDB documents retain their original fields in a relaxed Extended JSON column. The extra `_id` column supplies a key for comparisons. A bounded channel connects the cursor producer to the preview or export sink. Stopping a read drops the receiver and lets the active driver operation finish before releasing the cursor.
 
-`files` converts selected CSV, TSV, JSON, JSON Lines and visible XLSX sheets to a private SQLite file in a temporary directory. Its owner lives with a transient workspace entry. The file connection is read-only and excluded from the profile list, history and session.
+`files` converts selected CSV, TSV, JSON, JSON Lines and visible XLSX sheets to a private SQLite file in a temporary directory. Its owner lives with a transient workspace entry. The file connection is read-only and excluded from the profile list, history and session. If it was in front, the session records `start_disconnected`. Other tabs restore without a network connection until a user selects one. An explicit `--open-id` takes precedence.
 
 Redis uses a separate `keyspace::Browser` with a bounded set of typed
 operations. Literal key lookup reads type and TTL directly. Patterns use
@@ -182,6 +182,11 @@ combined with the current loopback tunnel.
   and a cancel followed by a new read in the same tab.
 - Set `DBUI_REDIS_TEST_PORT=56379` with the Compose fixture to exercise the
   Redis driver, CLI and GPUI browser against loopback on databases 12–14.
+- `python3 scripts/test-mariadb.py` exercises MariaDB 10.11 and 11.4,
+  including a filtered GPUI edit and a conflicting external change.
+  `python3 scripts/test-mongodb.py` checks a TLS-only MongoDB instance.
+  Both run on loopback and remove their containers. The SQL Server test
+  uses a provisioned [read-only fixture](docs/DATABASES.ko.md#microsoft-sql-server).
 - `scripts/test-tls.sh` provisions separate disposable instances and a
   temporary CA. It checks host verification and rotates synthetic credentials
   while an editor holds a transaction. A separate Redis fixture exercises

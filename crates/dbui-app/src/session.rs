@@ -92,6 +92,10 @@ pub struct Session {
     /// Index into `tabs`. Out of range is treated as "the first one".
     #[serde(default)]
     pub active: usize,
+    /// The front tab was temporary. Restore the remaining layout without
+    /// choosing another connection on the user's behalf.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub start_disconnected: bool,
 }
 
 impl Session {
@@ -118,6 +122,9 @@ impl Session {
 
     /// The connection in front, if there is one.
     pub fn active_connection(&self) -> Option<ConnectionId> {
+        if self.start_disconnected {
+            return None;
+        }
         self.tabs.get(self.active).map(|tab| tab.connection)
     }
 
@@ -216,6 +223,7 @@ mod tests {
         let session = Session {
             tabs: vec![first, tab_with(2, vec![table_tab("orders")])],
             active: 1,
+            start_disconnected: false,
         };
 
         save(&path, &session).unwrap();
@@ -270,10 +278,12 @@ mod tests {
         let first = Session {
             tabs: vec![tab_with(1, vec![table_tab("users")])],
             active: 0,
+            start_disconnected: false,
         };
         let second = Session {
             tabs: vec![tab_with(2, vec![table_tab("orders")])],
             active: 0,
+            start_disconnected: false,
         };
 
         save(&path, &first).unwrap();
@@ -303,6 +313,7 @@ mod tests {
                 tab_with(3, vec![]),
             ],
             active: 0,
+            start_disconnected: false,
         };
 
         session.prune(&[ConnectionId(1), ConnectionId(3)]);
@@ -328,6 +339,7 @@ mod tests {
                 tab_with(3, vec![]),
             ],
             active: 2,
+            start_disconnected: false,
         };
 
         session.prune(&[ConnectionId(2), ConnectionId(3)]);
@@ -347,6 +359,7 @@ mod tests {
                 child.clone(),
             ],
             active: 2,
+            start_disconnected: false,
         };
         session.prune(&[ConnectionId(1)]);
         assert_eq!(session.tabs, [tab_with(1, vec![]), child]);
@@ -363,6 +376,7 @@ mod tests {
                 tab_with(1, vec![table_tab("orders")]),
             ],
             active: 0,
+            start_disconnected: false,
         };
 
         session.prune(&[ConnectionId(1)]);
@@ -376,6 +390,7 @@ mod tests {
         let mut session = Session {
             tabs: vec![tab_with(1, vec![])],
             active: 9,
+            start_disconnected: false,
         };
         assert_eq!(session.active_connection(), None);
 

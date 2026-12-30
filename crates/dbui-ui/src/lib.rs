@@ -212,7 +212,7 @@ pub fn run() {
                     // SQL typed since the last structural change is only in the
                     // editor buffer; this is what gets it to disk.
                     cx.on_app_quit(|view: &mut DbUi, _cx| {
-                        view.persist_session();
+                        view.prepare_for_quit();
                         async {}
                     })
                     .detach();

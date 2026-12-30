@@ -57,6 +57,7 @@ pub(super) fn launch_target(
         session.tabs.len() - 1
     };
     session.active = pos;
+    session.start_disconnected = false;
     if let Some(option) = args.next() {
         let [Some(schema), Some(flag), Some(name), None] =
             [args.next(), args.next(), args.next(), args.next()]
@@ -116,6 +117,7 @@ mod tests {
         let mut session = Session {
             tabs: vec![other],
             active: 0,
+            start_disconnected: true,
         };
         launch_target(
             ["--open-id".to_owned(), config.id.0.to_string()].into_iter(),
@@ -124,6 +126,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(session.active, 1);
+        assert!(!session.start_disconnected);
         assert!(session.tabs[1].database.is_none());
     }
 
@@ -136,6 +139,7 @@ mod tests {
         let mut session = Session {
             tabs: vec![SavedConnectionTab::new(saved[0].id)],
             active: 0,
+            start_disconnected: false,
         };
         let id = saved[1].id.0.to_string();
         launch_target(

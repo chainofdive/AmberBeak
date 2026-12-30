@@ -263,7 +263,12 @@ impl Workspace {
     /// Used once at startup to apply a restored session. Anything unknown is
     /// skipped rather than rejected: a session naming a deleted connection
     /// should cost that one tab, not the restore.
-    pub fn restore_open(&mut self, ids: impl IntoIterator<Item = ConnectionId>, active: usize) {
+    /// Pass no active tab if the user was working in a temporary file.
+    pub fn restore_open(
+        &mut self,
+        ids: impl IntoIterator<Item = ConnectionId>,
+        active: Option<usize>,
+    ) {
         let mut open = Vec::new();
         for id in ids {
             if self.get(id).is_some() && !open.contains(&id) {
@@ -273,7 +278,7 @@ impl Workspace {
         if open.is_empty() {
             return;
         }
-        self.active = Some(open[active.min(open.len() - 1)]);
+        self.active = active.map(|index| open[index.min(open.len() - 1)]);
         self.open = open;
         self.open_table = None;
     }
@@ -587,7 +592,7 @@ mod tests {
         let mut workspace = workspace_with(3);
         let ids: Vec<_> = workspace.entries().iter().map(|e| e.id()).collect();
 
-        workspace.restore_open([ids[2], ids[0]], 1);
+        workspace.restore_open([ids[2], ids[0]], Some(1));
         assert_eq!(workspace.open_ids(), &[ids[2], ids[0]]);
         assert_eq!(workspace.active_id(), Some(ids[0]));
     }
@@ -599,7 +604,7 @@ mod tests {
         let mut workspace = workspace_with(2);
         let ids: Vec<_> = workspace.entries().iter().map(|e| e.id()).collect();
 
-        workspace.restore_open([ConnectionId(9_999), ids[1]], 1);
+        workspace.restore_open([ConnectionId(9_999), ids[1]], Some(1));
         assert_eq!(workspace.open_ids(), &[ids[1]]);
         assert_eq!(workspace.active_id(), Some(ids[1]));
     }
@@ -611,7 +616,7 @@ mod tests {
         let mut workspace = workspace_with(2);
         let ids: Vec<_> = workspace.entries().iter().map(|e| e.id()).collect();
 
-        workspace.restore_open([ids[0], ids[1]], 9);
+        workspace.restore_open([ids[0], ids[1]], Some(9));
         assert_eq!(workspace.active_id(), Some(ids[1]));
     }
 

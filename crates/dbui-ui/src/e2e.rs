@@ -12866,7 +12866,7 @@ fn connection_rail_and_work_tabs_reveal_the_selected_item_without_pinning_scroll
     let _layout = layout_lock();
     let mut workspace = saved_connections(18);
     let ids: Vec<_> = workspace.entries().iter().map(|entry| entry.id()).collect();
-    workspace.restore_open(ids.iter().copied(), 17);
+    workspace.restore_open(ids.iter().copied(), Some(17));
     let (view, cx) = open_with(cx, workspace);
     cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(600.)));
     let assert_visible = |ui: &DbUi| {
@@ -13635,6 +13635,71 @@ fn local_files_use_an_ephemeral_read_only_connection_in_the_grid(cx: &mut TestAp
             .all(|e| !e.sql.contains("SELECT city")));
         ui.close_active_connection_tab(cx);
         assert_eq!(ui.workspace.active_id(), Some(original));
+    });
+}
+
+#[gpui::test]
+fn local_files_quit_discards_data_and_never_redirects_to_a_saved_server(cx: &mut TestAppContext) {
+    let _layout = layout_lock();
+    let (view, first, _one, _two) = open_two_connected(cx, "file-restore");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("private.json");
+    let layout = dir.path().join("last.json");
+    std::fs::write(&path, r#"{"id":1,"name":"temporary-only"}"#).unwrap();
+    let (prod, dev) = view.update(first, |ui, cx| {
+        let ids = ui.workspace.open_ids();
+        let (prod, dev) = (ids[0], ids[1]);
+        ui.workspace.get_mut(prod).unwrap().config.environment =
+            dbui_app::domain::Environment::Production;
+        ui.open_connection_tab(dev, cx);
+        ui.put_sql_in_editor("SELECT 'saved draft'", cx);
+        ui.open_data_files(vec![path.clone()], cx);
+        (prod, dev)
+    });
+    settle_rows(&view, first);
+    let configs = view.update(first, |ui, _| {
+        let entry = ui.workspace.active().unwrap();
+        assert!(entry.is_temporary());
+        let temporary = std::path::PathBuf::from(&entry.config.database);
+        assert!(temporary.exists());
+        dbui_app::session::save(&layout, &ui.session_snapshot()).unwrap();
+        ui.prepare_for_quit();
+        assert!(!temporary.exists());
+        assert!(path.exists());
+        ui.workspace.configs()
+    });
+    let text = std::fs::read_to_string(&layout).unwrap();
+    assert!(text.contains("saved draft"));
+    assert!(!text.contains("temporary-only") && !text.contains("private.json"));
+    let mut session = dbui_app::session::load(&layout);
+    session.prune(&[prod, dev]);
+    assert_eq!(session.tabs.len(), 2);
+    assert!(session.start_disconnected && session.active_connection().is_none());
+    let mut workspace = Workspace::new();
+    workspace.remember(configs);
+    let (reopened, second) = open_with(cx, workspace);
+    reopened.update(second, |ui, _| {
+        assert_eq!(ui.restore_session(&session), None);
+        assert!(ui.connection_picker_open);
+        assert_eq!(ui.workspace.active_id(), None);
+        assert_eq!(ui.workspace.open_ids(), &[prod, dev]);
+        assert!(ui.session_snapshot().start_disconnected);
+    });
+    draw_at_every_size(&reopened, second);
+    reopened.update(second, |ui, cx| ui.pick_connection(dev, cx));
+    settle(&reopened, second, |ui| {
+        ui.workspace.active_driver().is_some()
+    });
+    reopened.read_with(second, |ui, _| {
+        assert_eq!(ui.workspace.active_id(), Some(dev));
+        assert!(!ui.workspace.get(prod).unwrap().status.is_connected());
+        let snapshot = ui.session_snapshot();
+        assert_eq!(snapshot.active_connection(), Some(dev));
+        assert!(!snapshot.start_disconnected);
+        assert!(
+            matches!(ui.tabs.active(), Some(WorkspaceTab::Sql { editor, .. })
+            if editor.text() == "SELECT 'saved draft'")
+        );
     });
 }
 

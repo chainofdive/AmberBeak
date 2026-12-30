@@ -6427,7 +6427,7 @@ impl DbUi {
     /// What is open right now, in the shape that survives a restart.
     pub(crate) fn session_snapshot(&self) -> Session {
         let active_id = self.workspace.active_id();
-        let tabs = self
+        let tabs: Vec<_> = self
             .workspace
             .open_entries()
             .filter(|entry| !entry.is_temporary())
@@ -6452,14 +6452,30 @@ impl DbUi {
             })
             .collect();
 
+        let active = self
+            .workspace
+            .open_entries()
+            .filter(|e| !e.is_temporary())
+            .position(|e| Some(e.id()) == active_id);
         Session {
+            start_disconnected: active.is_none() && !tabs.is_empty(),
             tabs,
-            active: self
-                .workspace
-                .open_entries()
-                .filter(|e| !e.is_temporary())
-                .position(|e| Some(e.id()) == active_id)
-                .unwrap_or(0),
+            active: active.unwrap_or(0),
+        }
+    }
+
+    /// Save the layout before closing transient entries. A platform quit
+    /// may terminate the process without dropping every GPUI entity.
+    pub(crate) fn prepare_for_quit(&mut self) {
+        self.persist_session();
+        let files = self
+            .workspace
+            .open_entries()
+            .filter(|e| e.is_temporary())
+            .map(|e| e.id())
+            .collect::<Vec<_>>();
+        for id in files {
+            self.workspace.close_connection(id);
         }
     }
 
@@ -6523,8 +6539,13 @@ impl DbUi {
             }
             resolved.push((id, saved));
         }
-        self.workspace
-            .restore_open(resolved.iter().map(|(id, _)| *id), active_index);
+        self.workspace.restore_open(
+            resolved.iter().map(|(id, _)| *id),
+            (!session.start_disconnected).then_some(active_index),
+        );
+        if session.start_disconnected {
+            self.connection_picker_open = true;
+        }
 
         let active = self.workspace.active_id();
         for (id, saved) in resolved {
