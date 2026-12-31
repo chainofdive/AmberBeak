@@ -31,13 +31,47 @@ pub enum Connected {
 
 /// Open a connection and read its catalog in one trip.
 pub fn connect(runtime: &DbRuntime, config: ConnectionConfig) -> Task<Outcome<Connected>> {
+    connect_with_reader(runtime, config, None)
+}
+
+/// Let a file tab close its SQLite reader even when the catalog or UI
+/// callback is still pending. Other connections need no extra channel.
+pub fn connect_entry(
+    runtime: &DbRuntime,
+    entry: &mut crate::ConnectionEntry,
+) -> Task<Outcome<Connected>> {
+    let config = entry.config.clone();
+    let Some(files) = entry.temporary.as_mut() else {
+        return connect(runtime, config);
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    files.reader = Some(rx);
+    connect_with_reader(runtime, config, Some(tx))
+}
+
+fn connect_with_reader(
+    runtime: &DbRuntime,
+    config: ConnectionConfig,
+    reader: Option<tokio::sync::oneshot::Sender<Arc<dyn DatabaseDriver>>>,
+) -> Task<Outcome<Connected>> {
     runtime.spawn(async move {
         if config.driver == dbui_domain::Driver::Redis {
             let redis = dbui_driver::keyspace::Browser::connect(&config).await?;
             return Ok(Connected::Redis(Arc::new(redis)));
         }
         let driver = dbui_driver::connect(&config).await?;
-        let catalog = driver.catalog().await?;
+        let catalog = match driver.catalog().await {
+            Ok(catalog) => catalog,
+            Err(error) => {
+                if reader.is_some() {
+                    driver.close().await;
+                }
+                return Err(error);
+            }
+        };
+        if let Some(reader) = reader {
+            let _ = reader.send(driver.clone());
+        }
         Ok(Connected::Sql(driver, catalog))
     })
 }
@@ -705,6 +739,27 @@ pub fn test_connection(runtime: &DbRuntime, config: ConnectionConfig) -> Task<Ou
         driver.close().await;
         Ok(version)
     })
+}
+
+/// Keep the directory through the asynchronous close. Dropping the pool
+/// alone can leave the SQLite worker holding a Windows file handle.
+pub fn disconnect_entry(
+    runtime: &DbRuntime,
+    entry: &mut crate::ConnectionEntry,
+) -> Option<Task<()>> {
+    let driver = entry.status.driver().cloned();
+    entry.disconnect();
+    let Some(files) = &mut entry.temporary else {
+        return driver.map(|db| disconnect(runtime, db));
+    };
+    let reader = files.reader.take()?;
+    let keep = files.data.clone();
+    Some(runtime.spawn(async move {
+        if let Ok(db) = reader.await {
+            db.close().await;
+        }
+        drop(keep);
+    }))
 }
 
 /// Close a pool without blocking the UI on it.

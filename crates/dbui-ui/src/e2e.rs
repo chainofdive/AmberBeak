@@ -13624,7 +13624,9 @@ fn local_files_use_an_ephemeral_read_only_connection_in_the_grid(cx: &mut TestAp
         ui.run_query(cx);
     });
     settle_rows(&view, cx);
-    view.update(cx, |ui, cx| {
+    let temporary = view.update(cx, |ui, cx| {
+        let temporary = std::path::PathBuf::from(&ui.workspace.active().unwrap().config.database);
+        assert!(temporary.exists());
         assert_eq!(grid_column(ui, 0), ["서울"]);
         assert_eq!(grid_column(ui, 1), ["12"]);
         assert!(!ui.can_save_snapshot());
@@ -13635,7 +13637,44 @@ fn local_files_use_an_ephemeral_read_only_connection_in_the_grid(cx: &mut TestAp
             .all(|e| !e.sql.contains("SELECT city")));
         ui.close_active_connection_tab(cx);
         assert_eq!(ui.workspace.active_id(), Some(original));
+        temporary
     });
+    settle(&view, cx, |_| !temporary.parent().unwrap().exists());
+    assert!(!temporary.parent().unwrap().exists());
+    assert!(dir.path().join("items.csv").exists() && dir.path().join("delivery.json").exists());
+}
+
+#[gpui::test]
+fn local_files_quit_waits_for_a_tab_closed_during_reconnect(cx: &mut TestAppContext) {
+    let _layout = layout_lock();
+    let (view, cx, _db) = open_connected(cx, "files-reconnect");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("stock.csv");
+    std::fs::write(&path, "id,qty\n1,18\n").unwrap();
+    view.update(cx, |ui, cx| ui.open_data_files(vec![path.clone()], cx));
+    settle_rows(&view, cx);
+    let (temporary, closing) = view.update(cx, |ui, cx| {
+        let entry = ui.workspace.active().unwrap();
+        assert!(entry.is_temporary());
+        let id = entry.id();
+        let temporary = std::path::PathBuf::from(&entry.config.database);
+        ui.disconnect(id, cx);
+        assert!(temporary.exists());
+        ui.connect(id, cx);
+        assert!(ui.workspace.get(id).unwrap().status.is_busy());
+        // Neither the catalog callback nor the tab's asynchronous close
+        // has to run on GPUI before the quit handler takes over.
+        ui.close_active_connection_tab(cx);
+        assert!(ui.workspace.get(id).is_none());
+        (temporary, ui.prepare_for_quit())
+    });
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(closing);
+    assert!(!temporary.parent().unwrap().exists());
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "id,qty\n1,18\n");
 }
 
 #[gpui::test]
@@ -13657,17 +13696,28 @@ fn local_files_quit_discards_data_and_never_redirects_to_a_saved_server(cx: &mut
         (prod, dev)
     });
     settle_rows(&view, first);
-    let configs = view.update(first, |ui, _| {
+    let (configs, temporary, reader, closing) = view.update(first, |ui, _| {
         let entry = ui.workspace.active().unwrap();
         assert!(entry.is_temporary());
+        let reader = entry.status.driver().unwrap().clone();
         let temporary = std::path::PathBuf::from(&entry.config.database);
         assert!(temporary.exists());
         dbui_app::session::save(&layout, &ui.session_snapshot()).unwrap();
-        ui.prepare_for_quit();
-        assert!(!temporary.exists());
-        assert!(path.exists());
-        ui.workspace.configs()
+        let closing = ui.prepare_for_quit();
+        (ui.workspace.configs(), temporary, reader, closing)
     });
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            closing.await;
+            // Retaining another driver reference must not keep the reader live.
+            assert!(reader.ping().await.is_err());
+        });
+    assert!(!temporary.exists());
+    assert!(!temporary.parent().unwrap().exists());
+    assert!(path.exists());
     let text = std::fs::read_to_string(&layout).unwrap();
     assert!(text.contains("saved draft"));
     assert!(!text.contains("temporary-only") && !text.contains("private.json"));

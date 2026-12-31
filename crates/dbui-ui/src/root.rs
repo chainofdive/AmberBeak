@@ -608,6 +608,8 @@ pub struct DbUi {
     pub(crate) redis_views:
         std::collections::HashMap<ConnectionId, crate::components::redis::RedisView>,
     connecting: std::collections::HashMap<ConnectionId, std::rc::Rc<()>>,
+    /// Includes file tabs closed just before the app quit.
+    closing_files: Option<dbui_app::Task<()>>,
     /// The value each `:name` was last given, to fill the sheet with next time.
     pub(crate) param_values: std::collections::HashMap<String, String>,
     /// Bumped each time a commit puts its "Committing…" line up, so the one
@@ -857,6 +859,7 @@ impl DbUi {
             migration: None,
             redis_views: Default::default(),
             connecting: Default::default(),
+            closing_files: None,
             param_values: std::collections::HashMap::new(),
             commit_stamp: 0,
             grid_scroll: UniformListScrollHandle::new(),
@@ -1548,14 +1551,13 @@ impl DbUi {
             return;
         }
 
-        let config = entry.config.clone();
         entry.status = ConnectionStatus::Connecting;
-        self.status = Status::busy(format!("Connecting to {}…", config.summary()));
+        self.status = Status::busy(format!("Connecting to {}…", entry.config.summary()));
 
         self.redis_views.remove(&id);
         let attempt = std::rc::Rc::new(());
         self.connecting.insert(id, attempt.clone());
-        let task = commands::connect(&self.runtime, config);
+        let task = commands::connect_entry(&self.runtime, entry);
         cx.spawn(async move |this, cx| {
             let landed = task.await;
             this.update(cx, |this, cx| {
@@ -1620,6 +1622,27 @@ impl DbUi {
         .detach();
     }
 
+    fn release_driver(&mut self, id: ConnectionId) {
+        self.connecting.remove(&id);
+        let Some(entry) = self.workspace.get_mut(id) else {
+            return;
+        };
+        let closing = commands::disconnect_entry(&self.runtime, entry);
+        if entry.is_temporary() {
+            if let Some(task) = closing {
+                // Each close is already running on Tokio. Keep one completion
+                // handle for quit without holding a history of closed tabs.
+                self.closing_files = Some(match self.closing_files.take() {
+                    None => task,
+                    Some(previous) => self.runtime.spawn(async move {
+                        previous.await;
+                        task.await;
+                    }),
+                });
+            }
+        }
+    }
+
     pub(crate) fn disconnect(&mut self, id: ConnectionId, cx: &mut Context<Self>) {
         if self.workspace.active_id() == Some(id)
             && self
@@ -1630,14 +1653,10 @@ impl DbUi {
             self.close_palette(cx);
         }
         self.redis_views.remove(&id);
-        self.connecting.remove(&id);
-        let Some(entry) = self.workspace.get_mut(id) else {
+        if self.workspace.get(id).is_none() {
             return;
-        };
-        if let Some(driver) = entry.status.driver().cloned() {
-            commands::disconnect(&self.runtime, driver);
         }
-        entry.disconnect();
+        self.release_driver(id);
         self.end_assistant(id);
 
         // The rows are stale, but the arrangement is not: what was open is
@@ -1845,20 +1864,12 @@ impl DbUi {
     /// draft away and had its question answered, so it does not stash again.
     pub(crate) fn close_connection_tab_now(&mut self, id: ConnectionId, cx: &mut Context<Self>) {
         self.redis_views.remove(&id);
-        self.connecting.remove(&id);
         if !self.workspace.is_open(id) {
             return;
         }
         let was_active = self.workspace.active_id() == Some(id);
 
-        if let Some(entry) = self.workspace.get(id) {
-            if let Some(driver) = entry.status.driver().cloned() {
-                commands::disconnect(&self.runtime, driver);
-            }
-        }
-        if let Some(entry) = self.workspace.get_mut(id) {
-            entry.disconnect();
-        }
+        self.release_driver(id);
 
         self.end_assistant(id);
         if self
@@ -6466,7 +6477,7 @@ impl DbUi {
 
     /// Save the layout before closing transient entries. A platform quit
     /// may terminate the process without dropping every GPUI entity.
-    pub(crate) fn prepare_for_quit(&mut self) {
+    pub(crate) fn prepare_for_quit(&mut self) -> impl std::future::Future<Output = ()> + 'static {
         self.persist_session();
         let files = self
             .workspace
@@ -6475,7 +6486,18 @@ impl DbUi {
             .map(|e| e.id())
             .collect::<Vec<_>>();
         for id in files {
+            self.release_driver(id);
             self.workspace.close_connection(id);
+        }
+        // GPUI can drop the window before polling its shutdown futures.
+        // Start all closes above so they can run concurrently on Tokio.
+        let runtime = self.runtime.clone();
+        let closing = self.closing_files.take();
+        async move {
+            if let Some(task) = closing {
+                task.await;
+            }
+            drop(runtime);
         }
     }
 

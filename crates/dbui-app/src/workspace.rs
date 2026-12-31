@@ -44,7 +44,7 @@ pub struct ConnectionEntry {
     /// and requests. Only config.id identifies the saved profile / credentials.
     id: ConnectionId,
     pub config: ConnectionConfig,
-    temporary: Option<dbui_driver::files::LocalData>,
+    pub(crate) temporary: Option<TemporaryDatabase>,
     pub status: ConnectionStatus,
     pub catalog: Option<Catalog>,
     /// Last known databases for this live connection only. Never persisted.
@@ -55,6 +55,13 @@ pub struct ConnectionEntry {
     /// are unfolded is where the user was, not what the server said. The
     /// catalog beside it is the opposite, and goes on disconnect.
     pub expanded: Vec<String>,
+}
+
+/// Every read-only connection to a file workspace keeps its directory alive
+/// until the underlying SQLite worker has released the file handle.
+pub(crate) struct TemporaryDatabase {
+    pub(crate) data: Arc<dbui_driver::files::LocalData>,
+    pub(crate) reader: Option<tokio::sync::oneshot::Receiver<Arc<dyn DatabaseDriver>>>,
 }
 
 impl ConnectionEntry {
@@ -215,7 +222,10 @@ impl Workspace {
     /// tab. It never enters the address book, backups or keychain.
     pub fn temporary_database(&mut self, data: dbui_driver::files::LocalData) -> ConnectionId {
         let mut entry = ConnectionEntry::new(data.config.clone());
-        entry.temporary = Some(data);
+        entry.temporary = Some(TemporaryDatabase {
+            data: Arc::new(data),
+            reader: None,
+        });
         let id = entry.id;
         self.databases.push(entry);
         id
