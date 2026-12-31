@@ -4,9 +4,9 @@
 
 [한국어](README.ko.md) · **[Mac download](https://github.com/chainofdive/AmberBeak/releases/latest)** · [SQLite demo](#try-the-sqlite-sample) · [Performance](docs/PERFORMANCE.md) · [dbui fork](#changes-from-dbui)
 
-A free, native desktop client for **PostgreSQL, MySQL, SQLite and standalone Redis**. Switch connections on the left to return to each database’s SQL and table tabs. Check the environment at the top before running a query.
+A free, native desktop client for **PostgreSQL, MySQL, MariaDB, SQLite and standalone Redis**, with **read-only SQL Server and MongoDB** support. Switch connections on the left to return to each database’s SQL and table tabs. Check the environment at the top before running a query.
 
-**Development preview** · [MIT](LICENSE) · Apple Silicon, macOS 12+ · No account, paid tiers or limits on connections and tabs.
+**AmberBeak 0.6.0** · [MIT](LICENSE) · Apple Silicon, macOS 12+ · No account, paid tiers or limits on connections and tabs.
 
 [![AmberBeak running a sales query across ten sample stores, with the selected result in Row details](docs/screenshots/sales-query.png)](docs/screenshots/sales-query.png)
 
@@ -45,12 +45,12 @@ To try editing, open **Table** → `products`, double-click the `stock` cell for
 
 ## Changes from dbui
 
-AmberBeak is a community fork of [JosueRhea/dbui 0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e). The original project provides the Rust and GPUI desktop app, SQL editor, editable grid, SSH tunnels and environment tags. This comparison covers the [changes from that revision through AmberBeak 0.5.5](https://github.com/chainofdive/AmberBeak/compare/878e60bef27403571b23301a9230be09a29e6d7e...v0.5.5).
+AmberBeak is a community fork of [JosueRhea/dbui 0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e). The original project provides the Rust and GPUI desktop app, SQL editor, editable grid, SSH tunnels and environment tags. This comparison covers the [changes from that revision through AmberBeak 0.6.0](https://github.com/chainofdive/AmberBeak/compare/878e60bef27403571b23301a9230be09a29e6d7e...v0.6.0).
 
-| dbui 0.6.0 | What changed in AmberBeak 0.5.5 |
+| dbui 0.6.0 | What changed in AmberBeak 0.6.0 |
 |---|---|
 | Connection tabs in the title bar | Connections move to the left. **SQL**, **DB** and **Table** stay at the top. On macOS, drag the empty title bar or the space after the tab bar’s **+** to move the window between displays. |
-| PostgreSQL, MySQL and SQLite | Adds a [standalone Redis browser](docs/REDIS.md) for keys, values and expiry. |
+| PostgreSQL, MySQL and SQLite | Adds [standalone Redis](docs/REDIS.md), editable MariaDB connections, and read-only SQL Server and MongoDB browsers. |
 | TablePlus import | Adds DataGrip, DBeaver and Sequel Ace imports with a preview and read-only defaults. |
 | Passwords, TLS and SSH tunnels | Adds [RDS and Aurora IAM](docs/AWS.md), AWS SSO login and TLS hostname verification. |
 | Review edits before committing | Checks for conflicting changes before updating or deleting rows. |
@@ -79,7 +79,7 @@ This installs the signed release in `~/Applications` and links its setup tool. *
 
 ## Build from source
 
-This branch includes changes after 0.5.5. MariaDB has its own profile and supports browsing, transactions and grid edits. SQL Server is available for read-only browsing and SELECT over direct TCP with SQL authentication. Use a SELECT-only login. MongoDB supports read-only browsing and JSON Find requests on one direct server. Both drivers default to verified TLS. See [database coverage and priorities (Korean)](docs/DATABASES.ko.md).
+MariaDB has its own profile and supports browsing, transactions and grid edits. SQL Server is available for read-only browsing and SELECT over direct TCP with SQL authentication. Use a SELECT-only login. MongoDB supports read-only browsing and JSON Find requests on one direct server. Both drivers default to verified TLS. See [database coverage and priorities (Korean)](docs/DATABASES.ko.md).
 
 Use Rust and Cargo **1.94.0 or newer** (1.100.0 used for development) and native build tools for your platform. The Cargo packages are `amberbeak` for the desktop and `amberbeak-cli` for setup.
 
@@ -93,7 +93,7 @@ On macOS install the Xcode command line tools and Python 3.9+, then run `make bu
 
 ## Start here
 
-Try the development build with two isolated Lagoon Coffee profiles using the [guided demo (Korean)](docs/WORKFLOWS.ko.md).
+[Try the guided demo (Korean)](docs/WORKFLOWS.ko.md) with two isolated Lagoon Coffee profiles. Compare stock counts, use Split, and join local files without touching a server.
 
 - Create a connection with **⌘N** or open a saved one from **Connections** on the left. Switch connections in the vertical list. Each has its own SQL and table tabs. Check the connection name and environment badge before running a query.
 - Hover over a toolbar button to see what it does and its keyboard shortcut, if available.

@@ -1,6 +1,6 @@
 # 데이터베이스 지원 범위와 우선순위
 
-이 문서는 개발 브랜치 기준입니다. 0.5.5 배포판에서는 PostgreSQL, MySQL, SQLite, 단일 서버 Redis를 사용할 수 있습니다.
+AmberBeak 0.6.0은 PostgreSQL, MySQL, SQLite, 단일 서버 Redis에 더해 MariaDB, SQL Server와 MongoDB를 지원합니다. SQL Server와 MongoDB는 읽기 전용입니다.
 
 ## 우선순위를 정한 기준
 

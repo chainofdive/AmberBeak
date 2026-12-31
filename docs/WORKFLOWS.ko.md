@@ -1,6 +1,12 @@
 # 샘플 주문으로 새 기능 확인하기
 
-개발 브랜치의 Mac 빌드에서 실행합니다. 설치된 앱을 교체할 필요가 없습니다. 아래 명령은 저장소 루트에서 실행하세요.
+AmberBeak 0.6.0 이상에서 사용할 수 있습니다. 이 저장소의 루트에서 아래 명령을 실행하세요. 이미 0.6.0 공식 배포판을 설치했다면 Python 3으로 데모를 바로 열 수 있습니다.
+
+```sh
+python3 scripts/demo-workflows.py --app "$HOME/Applications/AmberBeak.app"
+```
+
+모든 사용자용 폴더에 설치했다면 경로를 `/Applications/AmberBeak.app`으로 바꾸세요. 소스에서 별도 앱을 빌드하려면 아래 명령을 사용합니다.
 
 ```sh
 make bundle APP=build/previews/workflows/AmberBeak.app

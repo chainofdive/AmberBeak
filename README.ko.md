@@ -4,9 +4,9 @@
 
 [English](README.md) · **[Mac용 앱 받기](https://github.com/chainofdive/AmberBeak/releases/latest)** · [SQLite 체험](#sqlite-샘플로-체험하기) · [성능 측정](docs/PERFORMANCE.ko.md) · [dbui와 비교](#원작-dbui와의-차이)
 
-**PostgreSQL, MySQL, SQLite, 단일 서버 Redis**를 지원하는 무료 데스크톱 앱입니다. 왼쪽에서 연결을 전환해도 DB별로 SQL과 테이블 탭이 유지됩니다. 쿼리를 실행하기 전에 상단에서 접속 환경을 확인하세요.
+**PostgreSQL, MySQL, MariaDB, SQLite, 단일 서버 Redis**를 지원하는 무료 데스크톱 앱입니다. **SQL Server와 MongoDB**는 읽기 전용으로 지원합니다. 왼쪽에서 연결을 전환해도 DB별로 SQL과 테이블 탭이 유지됩니다. 쿼리를 실행하기 전에 상단에서 접속 환경을 확인하세요.
 
-**개발 미리보기** · [MIT](LICENSE) · Apple Silicon, macOS 12 이상 · 가입이나 결제가 필요 없고 연결·탭 수에 제한이 없습니다.
+**AmberBeak 0.6.0** · [MIT](LICENSE) · Apple Silicon, macOS 12 이상 · 가입이나 결제가 필요 없고 연결·탭 수에 제한이 없습니다.
 
 [![매장 10곳의 매출을 SQL로 집계하고 오른쪽에서 송도점의 상세 결과를 확인하는 화면](docs/screenshots/sales-query.png)](docs/screenshots/sales-query.png)
 
@@ -45,12 +45,12 @@ ORDER BY revenue_krw DESC;
 
 ## 원작 dbui와의 차이
 
-AmberBeak은 [JosueRhea의 dbui 0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e)을 포크한 프로젝트입니다. Rust와 GPUI로 만든 데스크톱 앱, SQL 편집기, 편집 가능한 그리드, SSH 터널과 환경 태그는 원작에서 이어받았습니다. 아래 표는 [포크 시점부터 AmberBeak 0.5.5까지의 변경 내역](https://github.com/chainofdive/AmberBeak/compare/878e60bef27403571b23301a9230be09a29e6d7e...v0.5.5)을 기준으로 작성했습니다.
+AmberBeak은 [JosueRhea의 dbui 0.6.0](https://github.com/JosueRhea/dbui/tree/878e60bef27403571b23301a9230be09a29e6d7e)을 포크한 프로젝트입니다. Rust와 GPUI로 만든 데스크톱 앱, SQL 편집기, 편집 가능한 그리드, SSH 터널과 환경 태그는 원작에서 이어받았습니다. 아래 표는 [포크 시점부터 AmberBeak 0.6.0까지의 변경 내역](https://github.com/chainofdive/AmberBeak/compare/878e60bef27403571b23301a9230be09a29e6d7e...v0.6.0)을 기준으로 작성했습니다.
 
-| dbui 0.6.0 | AmberBeak 0.5.5에서 달라진 점 |
+| dbui 0.6.0 | AmberBeak 0.6.0에서 달라진 점 |
 |---|---|
 | 상단 제목 표시줄에 연결 탭 배치 | 왼쪽에서 연결을 전환하고 상단에서 **SQL**, **DB**, **Table**을 선택합니다. macOS에서는 제목 표시줄이나 작업 탭의 **+** 오른쪽 빈 곳을 끌어 창을 다른 화면으로 옮길 수 있습니다. |
-| PostgreSQL, MySQL, SQLite 지원 | [단일 서버 Redis](docs/REDIS.ko.md)의 키, 값과 만료 시간을 조회하고 편집할 수 있습니다. |
+| PostgreSQL, MySQL, SQLite 지원 | [단일 서버 Redis](docs/REDIS.ko.md)와 MariaDB에서 조회·편집할 수 있고 SQL Server와 MongoDB는 읽기 전용으로 사용할 수 있습니다. |
 | TablePlus 연결 가져오기 | DataGrip, DBeaver, Sequel Ace도 지원합니다. 저장 전에 미리 볼 수 있고 기본값은 읽기 전용입니다. |
 | 비밀번호, TLS, SSH 터널 지원 | [RDS·Aurora IAM](docs/AWS.md), AWS SSO 로그인, TLS 호스트 이름 검증을 추가했습니다. |
 | 그리드 변경 내용 검토 후 저장 | 행을 수정하거나 삭제할 때 다른 세션의 변경과 충돌하는지 확인합니다. |
@@ -70,7 +70,7 @@ AmberBeak은 [JosueRhea의 dbui 0.6.0](https://github.com/JosueRhea/dbui/tree/87
 
 ## 소스에서 실행하기
 
-이 브랜치에는 0.5.5 이후의 기능이 포함됩니다. **MariaDB**에서 조회, 편집, 트랜잭션을 지원합니다. **SQL Server**와 **MongoDB**는 읽기 전용으로 사용할 수 있습니다. [DB별 지원 범위와 순서](docs/DATABASES.ko.md)에서 연결 방식과 제약을 확인하세요.
+**MariaDB**에서 조회, 편집, 트랜잭션을 지원합니다. **SQL Server**와 **MongoDB**는 읽기 전용으로 사용할 수 있습니다. [DB별 지원 범위와 순서](docs/DATABASES.ko.md)에서 연결 방식과 제약을 확인하세요.
 
 Xcode 명령줄 도구, **Rust와 Cargo 1.94.0 이상**, Python 3.9 이상을 준비합니다. 개발에는 Rust 1.100.0을 사용했습니다.
 
@@ -140,7 +140,7 @@ Windows에서는 MSVC 빌드 도구가 필요합니다. Linux 의존성은 [빌�
 
 ## 작업에 맞는 메뉴 고르기
 
-[실습 가이드](docs/WORKFLOWS.ko.md)에서 라군 커피의 재고를 비교하고 주문과 고객을 조인해 보세요. 개발 빌드 전용으로 분리한 샘플 연결 두 개를 사용합니다.
+[실습 가이드](docs/WORKFLOWS.ko.md)에서 라군 커피의 재고를 비교하고 주문과 고객을 조인해 보세요. 기존 설정과 분리한 샘플 연결 두 개로 화면을 나누고 파일을 조인해 볼 수 있습니다.
 
 - `SELECT * FROM orders o JOIN customers c ON `처럼 ON 뒤에 공백을 입력하면 단일 열 외래 키를 바탕으로 조인 조건을 제안합니다. JOIN 대상 테이블이나 별칭 뒤에 공백을 넣고 **Ctrl+Space**를 누르면 ON까지 제안합니다. **Tab**으로 선택하세요. 여러 스키마에 같은 테이블이 있으면 스키마 이름도 입력하세요.
 - **⌘O**(Windows·Linux에서는 Ctrl+O)로 UTF-8 CSV·TSV·JSON·JSON Lines와 Excel `.xlsx` 파일을 여러 개 열거나 창으로 드래그하세요. 임시 읽기 전용 SQLite DB에 파일 또는 표시 상태인 시트마다 테이블이 만들어집니다. JSON은 객체의 키를, CSV·TSV와 Excel은 첫 행을 열 이름으로 사용합니다. 중첩된 값은 `json_extract`로 꺼낼 수 있습니다. CSV·TSV 값은 텍스트이며 Excel 수식은 마지막 저장값만 읽습니다. SQL 탭에서 여러 테이블을 JOIN할 수 있습니다. 임시 연결을 닫거나 앱을 정상 종료하면 임시 DB를 정리합니다. 파일을 보다가 앱을 종료했다면 다음 시작 시 접속할 서버를 직접 고릅니다. 기존 테이블에 행을 추가하는 Import CSV와 구분하세요. 한 번에 32 MiB, 64개 테이블, 테이블당 512열, 전체 100만 셀까지 열 수 있습니다.
